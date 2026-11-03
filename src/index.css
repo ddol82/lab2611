@@ -66,7 +66,8 @@ a {
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  /* min(…, 100%): 아주 좁은 화면에서도 가로 스크롤이 생기지 않게 */
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
   gap: 16px;
 }
 
@@ -81,11 +82,19 @@ a {
   border-radius: 10px;
   color: var(--text);
   transition: border-color 0.15s, transform 0.15s;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.card:hover {
+.card:active {
   border-color: var(--accent);
-  transform: translateY(-2px);
+}
+
+/* 터치 기기에서 hover 가 눌린 채로 남는 걸 방지 */
+@media (hover: hover) {
+  .card:hover {
+    border-color: var(--accent);
+    transform: translateY(-2px);
+  }
 }
 
 .card h2 {
@@ -102,14 +111,21 @@ a {
 
 .card-foot {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
+  gap: 6px;
   font-size: 0.75rem;
   color: var(--muted);
 }
 
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .tag {
-  margin-right: 6px;
   padding: 2px 8px;
   border: 1px solid var(--border);
   border-radius: 999px;
@@ -146,4 +162,32 @@ a {
   width: 100%;
   height: 100%;
   display: block;
+}
+
+/* 모바일 (홈 화면 기준. 실험 화면은 아직 고려하지 않음) */
+@media (max-width: 600px) {
+  .app-header {
+    padding: 12px 16px;
+  }
+
+  .home {
+    padding: 16px;
+  }
+
+  .card-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .card {
+    padding: 14px;
+  }
+
+  .card p {
+    font-size: 0.95rem;
+  }
+
+  .notice {
+    padding: 20px 16px;
+  }
 }

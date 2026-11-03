@@ -19,7 +19,6 @@ export default function ExperimentPage() {
   return (
     <div className="experiment">
       <div className="experiment-bar">
-        <Link to="/">← 목록</Link>
         <strong>{title}</strong>
         <span className="muted">{description}</span>
       </div>
