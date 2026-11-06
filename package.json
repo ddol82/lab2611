@@ -10,7 +10,9 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "check": "npm run lint && npm run format:check && npm run build"
+    "check": "npm run lint && npm run format:check && npm run build",
+    "audit:gate": "npm audit --omit=dev --audit-level=high && npm audit --audit-level=critical",
+    "check:release": "npm run check && npm run audit:gate"
   },
   "engines": {
     "node": ">=24"

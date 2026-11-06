@@ -28,4 +28,5 @@ npm run build   # 타입 체크 + 프로덕션 빌드
 - [실험 추가하기](docs/experiments.md)
 - [브랜치 전략](docs/branching.md)
 - [코딩 규칙](docs/conventions.md)
+- [보안 점검 기준](docs/security.md)
 - [문제 해결 메모](docs/troubleshooting.md)
