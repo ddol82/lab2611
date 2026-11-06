@@ -1,6 +1,13 @@
 # lab2611
 
-Canvas / WebGL / 게임 등 웹 실험을 모아두는 개인 실험실. (Vite + React + TypeScript)
+Canvas / WebGL / 게임 등 웹 실험을 모아두는 실험실 사이트입니다.
+실험마다 폴더 하나를 추가하면 목록과 주소가 자동으로 생깁니다.
+
+**스택:** Vite · React · TypeScript · react-router
+
+## 실행
+
+Node.js 22.12 이상이 필요합니다.
 
 ```bash
 npm install
@@ -8,16 +15,17 @@ npm run dev     # http://localhost:5173
 npm run build   # 타입 체크 + 프로덕션 빌드
 ```
 
-## 실험 추가하기
+## 현재 실험
 
-`src/experiments/<slug>/` 폴더를 만들고 파일 두 개만 넣으면 홈 목록과 `/lab/<slug>` 라우트가 자동으로 생깁니다.
+- **파티클** — 마우스에 끌려오는 Canvas 2D 파티클
+- **WebGL 셰이더** — 화면을 덮는 삼각형 하나 + 프래그먼트 셰이더
+- **스네이크** — 방향키로 조작하는 고전 게임
 
-- `meta.ts` — `export default { title, description, tags, date } satisfies ExperimentMeta`
-- `index.tsx` — 실험 본체 (`export default` 컴포넌트)
+## 문서
 
-공용 훅: `useCanvas`(리사이즈/DPR), `useAnimationLoop`(rAF 루프), `useKeyboard`(키 입력) — `src/hooks/`.
+작업 규칙과 메모는 [`docs/`](docs/) 에 있습니다.
 
-## import 경로
-
-`src/` 안의 모듈은 상대 경로(`../../hooks/useCanvas`) 대신 `@/` 절대 경로(`@/hooks/useCanvas`)로 import 합니다.
-alias 는 `tsconfig.json`(`paths`)과 `vite.config.ts`(`resolve.alias`) 두 곳에 같이 설정돼 있습니다.
+- [실험 추가하기](docs/experiments.md)
+- [브랜치 전략](docs/branching.md)
+- [코딩 규칙](docs/conventions.md)
+- [문제 해결 메모](docs/troubleshooting.md)

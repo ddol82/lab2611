@@ -1,0 +1,26 @@
+# 실험 추가하기
+
+`src/experiments/<slug>/` 폴더를 만들고 파일 두 개만 넣으면 홈 목록과 `/lab/<slug>` 라우트가 자동으로 생깁니다.
+(`src/registry.ts` 가 `import.meta.glob` 으로 폴더를 수집하므로 라우터나 홈을 고칠 필요가 없습니다.)
+
+- `meta.ts` — `export default { title, description, tags, date } satisfies ExperimentMeta`
+  - `date` 는 `YYYY-MM-DD`, 홈 목록 정렬(최신순)에 쓰입니다.
+- `index.tsx` — 실험 본체 (`export default` 컴포넌트). `React.lazy` 로 코드 분할됩니다.
+
+브랜치는 `feature/<slug>` 로 만듭니다. ([branching.md](branching.md))
+
+## 공용 훅 (`src/hooks/`)
+
+| 훅 | 역할 |
+| --- | --- |
+| `useCanvas` | canvas ref + 리사이즈/DPR 처리. 최신 크기는 `sizeRef.current` |
+| `useAnimationLoop` | `requestAnimationFrame` 루프. `dt`(초, 최대 0.1) 제공, 언마운트 시 정리 |
+| `useKeyboard` | 눌린 키 집합 ref + keydown 콜백. 방향키/스페이스는 스크롤 방지 |
+
+## 작성 시 주의
+
+- **WebGL 정리:** StrictMode 가 같은 canvas 를 재마운트하므로 cleanup 에서 `loseContext()` 를 부르지 않습니다.
+  우리가 만든 프로그램/셰이더/버퍼만 해제합니다.
+- **프레임마다 React state 를 쓰지 않기:** 게임/애니메이션 상태는 `useRef` 에 두고 canvas 에 직접 그립니다.
+- **게임 로직은 고정 timestep:** `snake` 처럼 `dt` 를 누적해 일정 간격으로 스텝을 진행합니다.
+- 실험 화면은 아직 모바일 대응을 고려하지 않았습니다. (홈 화면만 반응형)
