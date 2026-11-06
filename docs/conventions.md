@@ -18,6 +18,22 @@
 - 저장소의 줄바꿈은 LF 로 통일합니다. `.gitattributes`(`* text=auto eol=lf`)가 Windows 의 `core.autocrlf` 설정과 상관없이 적용됩니다.
 - 들여쓰기·인코딩 등 기본 에디터 설정은 `.editorconfig` 를 따릅니다.
 
+## 린트 / 포맷
+
+- 포맷은 Prettier, 린트는 ESLint 를 씁니다.
+
+  ```bash
+  npm run format        # 전체 포맷 적용
+  npm run format:check  # 검사만
+  npm run lint
+  ```
+
+- Prettier 설정(`.prettierrc.json`): 세미콜론 없음, 작은따옴표, 한 줄 100자.
+- **TypeScript 는 6.0.x 로 고정**합니다. `typescript-eslint` 가 지원하는 TypeScript 범위가 6.1 미만이라 7 을 쓰면 설치가 막힙니다.
+  typescript-eslint 가 TypeScript 7 을 지원하게 되면 그때 올립니다.
+- React 훅 규칙(`react-hooks`)이 엄격해서, 컴포넌트 안에서 `useRef` 값(배열·객체)의 내부를 직접 수정하면 `react-hooks/immutability` 에러가 납니다.
+  갱신 로직은 `snake`, `canvas-particles` 처럼 컴포넌트 밖의 일반 함수로 빼서 인자로 넘깁니다.
+
 ## 환경 변수
 
 - `.env` 파일은 프로젝트 루트(`lab2611/`)에 둡니다. (Vite 가 루트에서 읽습니다)

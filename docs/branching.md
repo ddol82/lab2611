@@ -2,12 +2,12 @@
 
 git-flow 에서 `release` 를 뺀 간단한 구성입니다.
 
-| 브랜치 | 용도 | 분기 | 병합 대상 |
-| --- | --- | --- | --- |
-| `main` | 안정 버전 | - | - |
-| `develop` | 통합 브랜치 | `main` | `main` |
-| `feature/<slug>` | 실험(기능) 하나 | `develop` | `develop` |
-| `hotfix/<이름>` | 긴급 수정 | `main` | `main` + `develop` |
+| 브랜치           | 용도            | 분기      | 병합 대상          |
+| ---------------- | --------------- | --------- | ------------------ |
+| `main`           | 안정 버전       | -         | -                  |
+| `develop`        | 통합 브랜치     | `main`    | `main`             |
+| `feature/<slug>` | 실험(기능) 하나 | `develop` | `develop`          |
+| `hotfix/<이름>`  | 긴급 수정       | `main`    | `main` + `develop` |
 
 ## 규칙
 
