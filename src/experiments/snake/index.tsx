@@ -27,7 +27,11 @@ function randomFood(snake: Vec[]): Vec {
 }
 
 function newGame() {
-  const snake = [{ x: 10, y: 10 }, { x: 9, y: 10 }, { x: 8, y: 10 }]
+  const snake = [
+    { x: 10, y: 10 },
+    { x: 9, y: 10 },
+    { x: 8, y: 10 },
+  ]
   return {
     snake,
     dir: { x: 1, y: 0 } as Vec,

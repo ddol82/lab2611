@@ -7,7 +7,7 @@ Canvas / WebGL / 게임 등 웹 실험을 모아두는 실험실 사이트입니
 
 ## 실행
 
-Node.js 22.12 이상이 필요합니다.
+Node.js 24 이상이 필요합니다. (`.nvmrc` 참고)
 
 ```bash
 npm install
@@ -28,4 +28,5 @@ npm run build   # 타입 체크 + 프로덕션 빌드
 - [실험 추가하기](docs/experiments.md)
 - [브랜치 전략](docs/branching.md)
 - [코딩 규칙](docs/conventions.md)
+- [보안 점검 기준](docs/security.md)
 - [문제 해결 메모](docs/troubleshooting.md)

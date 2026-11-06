@@ -1,0 +1,17 @@
+#!/bin/sh
+# main 브랜치에서 병합 커밋을 만들기 직전에 main 병합 기준을 검사한다.
+# 기준: docs/branching.md, docs/security.md
+# 다른 브랜치(develop, feature/*)에서의 병합은 검사하지 않는다.
+
+branch=$(git symbolic-ref --short HEAD 2>/dev/null)
+[ "$branch" = "main" ] || exit 0
+
+echo "[pre-merge-commit] main 병합 전 검사를 실행합니다: npm run check:release"
+
+if ! npm run check:release; then
+  echo "" >&2
+  echo "[pre-merge-commit] 검사에 실패해서 병합 커밋을 만들지 않았습니다." >&2
+  echo "  - 병합을 취소하려면: git merge --abort" >&2
+  echo "  - 문서화된 예외라면(docs/security.md): git merge --no-verify <브랜치>" >&2
+  exit 1
+fi
