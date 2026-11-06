@@ -7,13 +7,10 @@ export interface Experiment extends ExperimentMeta {
 }
 
 // src/experiments/<slug>/{meta.ts,index.tsx} 를 자동으로 수집한다.
-const metas = import.meta.glob<{ default: ExperimentMeta }>(
-  './experiments/*/meta.ts',
-  { eager: true },
-)
-const components = import.meta.glob<{ default: ComponentType }>(
-  './experiments/*/index.tsx',
-)
+const metas = import.meta.glob<{ default: ExperimentMeta }>('./experiments/*/meta.ts', {
+  eager: true,
+})
+const components = import.meta.glob<{ default: ComponentType }>('./experiments/*/index.tsx')
 
 const slugOf = (path: string) => path.match(/experiments\/([^/]+)\//)![1]
 
@@ -27,7 +24,15 @@ export const experiments: Experiment[] = Object.entries(metas)
     }
     return [{ ...mod.default, slug, Component: lazy(load) }]
   })
-  .sort((a, b) => b.date.localeCompare(a.date))
+  // 최신 date 가 먼저, 같은 date 안에서는 id 가 큰(나중에 만든) 실험이 먼저
+  .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id || a.slug.localeCompare(b.slug))
 
-export const findExperiment = (slug: string | undefined) =>
-  experiments.find((e) => e.slug === slug)
+// id 는 병합할 때 겹치기 쉬우므로 개발 중에 바로 알 수 있게 경고한다.
+const slugById = new Map<number, string>()
+for (const e of experiments) {
+  const other = slugById.get(e.id)
+  if (other) console.warn(`[registry] id ${e.id} 가 중복됩니다: ${other}, ${e.slug}`)
+  slugById.set(e.id, e.slug)
+}
+
+export const findExperiment = (slug: string | undefined) => experiments.find((e) => e.slug === slug)
