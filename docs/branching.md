@@ -25,12 +25,11 @@ git-flow 에서 `release` 를 뺀 간단한 구성입니다.
 
 ## `main` 병합 기준
 
-`develop` 이 안정화됐다고 보는 기준은 아래 세 가지가 모두 통과하는 것입니다. `main` 에 병합하기 전에 `develop` 에서 확인합니다.
+`develop` 이 안정화됐다고 보는 기준은 `lint`, `format:check`, `build` 세 가지가 모두 통과하는 것입니다.
+`main` 에 병합하기 전에 `develop` 에서 아래 명령 하나로 확인합니다. 세 가지를 차례로 실행하고, 하나라도 실패하면 거기서 멈춥니다.
 
 ```bash
-npm run lint
-npm run format:check
-npm run build
+npm run check
 ```
 
 ## 흐름

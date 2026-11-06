@@ -26,6 +26,7 @@
   npm run format        # 전체 포맷 적용
   npm run format:check  # 검사만
   npm run lint
+  npm run check         # lint + format:check + build 를 한 번에 (main 병합 전 확인용)
   ```
 
 - Prettier 설정(`.prettierrc.json`): 세미콜론 없음, 작은따옴표, 한 줄 100자.
