@@ -1,12 +1,18 @@
 # 문제 해결 메모
 
-## Node 22.11 에서 `vite build` 가 rolldown 네이티브 바인딩 오류로 실패
+## Node 버전이 낮을 때 `vite build` 가 rolldown 네이티브 바인딩 오류로 실패
 
 - **증상:** `Cannot find module '@rolldown/binding-win32-x64-msvc'`
-- **원인:** Vite 8(rolldown)은 Node `^20.19.0 || >=22.12.0` 이 필요한데, 낮은 Node 에서는 npm 이 optional dependency 인 네이티브 바인딩 설치를 건너뜁니다.
-- **현재 조치:** `package.json` 의 `optionalDependencies` 에 `@rolldown/binding-win32-x64-msvc` 를 고정해 두었고, `engines` 로 요구 버전을 명시했습니다. Node 버전 경고는 계속 나옵니다.
-- **근본 해결:** Node 를 22.12 이상으로 올리면 경고와 우회가 모두 필요 없어집니다. 올린 뒤에는 `optionalDependencies` 항목을 지워도 됩니다.
-- Windows 가 아닌 환경에서는 해당 optional 패키지를 자동으로 건너뜁니다.
+- **원인:** Vite 8(rolldown)은 Node `^20.19.0 || >=22.12.0` 이 필요한데, 낮은 Node(예: 22.11)에서는 npm 이 optional dependency 인 네이티브 바인딩 설치를 건너뜁니다.
+- **해결:** 이 프로젝트는 Node 24 를 씁니다(`.nvmrc`, `package.json` 의 `engines`). Node 를 24 로 올린 뒤 `node_modules` 를 지우고 `npm ci` 로 다시 설치하면 해결됩니다.
+- 예전에 Node 22.11 에서 쓰던 우회(`optionalDependencies` 로 바인딩 고정)는 Node 24 로 올리며 제거했습니다.
+- ESLint 10 도 Node `^22.13.0 || >=24` 가 필요합니다. 낮은 Node 에서 설치하면 npm 이 지원 종료된 ESLint 9 로 내려 설치할 수 있으니 주의합니다.
+
+## `npm audit` 에서 `minimatch` 경고
+
+- **내용:** `minimatch` 의 서비스 거부(DoS) 취약점(GHSA-g3hv-75wg-m249)이 `eslint`, `typescript-eslint` 의존 체인에서 보고됩니다.
+- **영향:** 린트 도구(devDependencies)에만 해당하고 배포 코드에는 들어가지 않습니다. `npm audit --omit=dev` 는 0건입니다.
+- **조치:** `npm audit fix --force` 는 ESLint 를 9 로 내리라고 제안하므로 쓰지 않습니다. 상위 패키지가 `minimatch` 를 올리면 `npm update` 로 해소합니다.
 
 ## `vite.config.ts` 에서 `Cannot find name 'node:url'` (TS 2591)
 

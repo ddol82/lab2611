@@ -7,7 +7,7 @@ Canvas / WebGL / 게임 등 웹 실험을 모아두는 실험실 사이트입니
 
 ## 실행
 
-Node.js 22.12 이상이 필요합니다.
+Node.js 24 이상이 필요합니다. (`.nvmrc` 참고)
 
 ```bash
 npm install
