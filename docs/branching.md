@@ -32,6 +32,21 @@ git-flow 에서 `release` 를 뺀 간단한 구성입니다.
 npm run check:release
 ```
 
+### 자동 검사 (git 훅)
+
+`main` 에서 병합 커밋을 만들 때 위 검사가 `.githooks/pre-merge-commit` 훅으로 **자동 실행**됩니다.
+통과하지 못하면 병합 커밋이 만들어지지 않습니다. 미리 고쳐 두고 싶으면 `develop` 에서 `npm run check:release` 를 먼저 실행합니다.
+
+- **설정:** `npm install` 때 `prepare` 스크립트(`scripts/setup-hooks.js`)가 `core.hooksPath` 를 `.githooks` 로 설정합니다.
+  수동으로 하려면 `node scripts/setup-hooks.js` 를 실행합니다.
+- **대상:** `main` 에서만 검사합니다. `develop`, `feature/*` 에서의 병합은 건너뜁니다.
+- **실패했을 때:** 병합이 "진행 중" 상태로 남습니다. 취소하려면 `git merge --abort`, 원인을 고친 뒤 다시 병합합니다.
+- **예외:** [security.md](security.md) 에 기록한 예외라면 `git merge --no-verify <브랜치>` 로 훅을 건너뜁니다.
+- **한계**
+  - 충돌을 직접 해결하고 `git commit` 으로 마무리하는 병합은 훅이 돌지 않습니다. 이때는 커밋 전에 직접 `npm run check:release` 를 실행합니다.
+  - fast-forward 병합은 병합 커밋이 없어 훅이 돌지 않습니다. 그래서 항상 `--no-ff` 로 병합합니다.
+  - 훅은 이 PC 안의 안전장치라 `--no-verify` 로 건너뛸 수 있습니다. 취약점 검사는 네트워크가 필요합니다.
+
 ## 흐름
 
 ```bash
@@ -44,7 +59,7 @@ git switch develop
 git merge --no-ff feature/my-experiment
 git branch -d feature/my-experiment   # 병합 직후 삭제
 
-# 안정화되면(위 `main` 병합 기준 통과) main 에 병합
+# 안정화되면 main 에 병합 (훅이 check:release 를 자동 실행, 실패하면 병합 커밋 안 만들어짐)
 git switch main
 git merge --no-ff develop
 

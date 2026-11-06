@@ -12,7 +12,8 @@
     "format:check": "prettier --check .",
     "check": "npm run lint && npm run format:check && npm run build",
     "audit:gate": "npm audit --omit=dev --audit-level=high && npm audit --audit-level=critical",
-    "check:release": "npm run check && npm run audit:gate"
+    "check:release": "npm run check && npm run audit:gate",
+    "prepare": "node scripts/setup-hooks.js"
   },
   "engines": {
     "node": ">=24"
