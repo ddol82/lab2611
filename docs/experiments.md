@@ -3,19 +3,29 @@
 `src/experiments/<slug>/` 폴더를 만들고 파일 두 개만 넣으면 홈 목록과 `/lab/<slug>` 라우트가 자동으로 생깁니다.
 (`src/registry.ts` 가 `import.meta.glob` 으로 폴더를 수집하므로 라우터나 홈을 고칠 필요가 없습니다.)
 
-- `meta.ts` — `export default { title, description, tags, date } satisfies ExperimentMeta`
-  - `date` 는 `YYYY-MM-DD`, 홈 목록 정렬(최신순)에 쓰입니다.
+- `meta.ts` — `export default { id, title, description, tags, date } satisfies ExperimentMeta`
+  - `id` 는 내부 번호입니다. 1부터 생성 순서대로 매기며, **새 실험 = 현재 최대 id + 1** 입니다.
+  - `date` 는 `YYYY-MM-DD` 입니다.
+  - 홈 목록 정렬: `date` 가 최신인 것이 먼저, 같은 날짜 안에서는 `id` 가 큰(나중에 만든) 것이 먼저입니다.
+  - 병합할 때 id 가 겹치면 개발 서버 콘솔에 경고가 뜹니다. 나중에 병합하는 쪽이 번호를 올려 주세요.
 - `index.tsx` — 실험 본체 (`export default` 컴포넌트). `React.lazy` 로 코드 분할됩니다.
 
 브랜치는 `feature/<slug>` 로 만듭니다. ([branching.md](branching.md))
 
+## 의존성(라이브러리) 추가
+
+- 라이브러리는 그 실험의 `feature/<slug>` 브랜치에서만 추가합니다.
+- 실험 브랜치끼리 병합할 때 `package.json` / `package-lock.json` 이 충돌하면,
+  `package.json` 은 두 쪽 변경을 모두 살려 직접 합치고 `package-lock.json` 은 **한쪽을 그대로 채택한 뒤 `npm install` 로 다시 생성**합니다.
+  (lockfile 을 손으로 합치지 않습니다.)
+
 ## 공용 훅 (`src/hooks/`)
 
-| 훅 | 역할 |
-| --- | --- |
-| `useCanvas` | canvas ref + 리사이즈/DPR 처리. 최신 크기는 `sizeRef.current` |
+| 훅                 | 역할                                                                    |
+| ------------------ | ----------------------------------------------------------------------- |
+| `useCanvas`        | canvas ref + 리사이즈/DPR 처리. 최신 크기는 `sizeRef.current`           |
 | `useAnimationLoop` | `requestAnimationFrame` 루프. `dt`(초, 최대 0.1) 제공, 언마운트 시 정리 |
-| `useKeyboard` | 눌린 키 집합 ref + keydown 콜백. 방향키/스페이스는 스크롤 방지 |
+| `useKeyboard`      | 눌린 키 집합 ref + keydown 콜백. 방향키/스페이스는 스크롤 방지          |
 
 ## 작성 시 주의
 
