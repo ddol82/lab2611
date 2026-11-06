@@ -22,7 +22,7 @@
 
 ```bash
 npm run audit:gate      # 위 차단 기준만 검사. 걸리면 실패(종료 코드 1)
-npm run check:release   # npm run check + audit:gate. main 병합 전에 이걸 실행
+npm run check:release   # npm run check + audit:gate. main 병합 시 훅이 자동으로 실행
 npm audit               # 전체 목록(경고 포함)을 보고 싶을 때
 ```
 
@@ -40,8 +40,8 @@ npm audit               # 전체 목록(경고 포함)을 보고 싶을 때
 
 ## 예외 (고칠 수 없거나 오탐인 경우)
 
-`npm audit` 에는 특정 권고만 무시하는 기능이 없어서, 예외가 있으면 `audit:gate` 가 계속 실패합니다.
-이 경우 아래 표에 **권고 ID, 사유, 재확인 시점**을 적은 뒤 직접 판단해서 병합합니다.
+`npm audit` 에는 특정 권고만 무시하는 기능이 없어서, 예외가 있으면 `audit:gate` 가 계속 실패하고 `main` 병합 훅도 막습니다.
+이 경우 아래 표에 **권고 ID, 사유, 재확인 시점**을 적은 뒤 `git merge --no-verify <브랜치>` 로 훅을 건너뛰어 병합합니다.
 (수정 버전이 아직 없거나, 해당 코드 경로를 쓰지 않는다는 것을 확인한 경우에만 씁니다.)
 
 | 권고   | 패키지 | 등급 | 사유 | 재확인 |
