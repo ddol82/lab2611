@@ -715,4 +715,34 @@ check('generate: 만들 수 없는 설정(시작방 40개, maxRetries 3)은 시�
   assert(message.includes('7K3F9QZ2'), `시드가 들어간 오류가 아님: "${message}"`)
 })
 
+// ---- 최종 검토 반영: 고정 시드의 기대 결과 ----
+/** 지도 모양 글자를 짧게 비교하려고 32비트 숫자(16진수)로 줄인다 (FNV-1a) */
+function fnv1a(text: string): string {
+  let hash = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i)
+    hash = Math.imul(hash, 0x01000193)
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0')
+}
+
+// 같은 시드가 코드 변경 뒤에도 같은 던전을 만드는지 지키는 값. 공유한 링크가 조용히 다른 던전을
+// 보여 주지 않게 한다. 의도한 변경이면 값을 갱신하고 커밋 메시지에 "같은 시드의 결과가 달라짐"을 적는다.
+const GOLDEN: Record<string, string> = {
+  '000009IX': '19ba5835', // 고리 없음
+  '0AZ3G776': '75b42066', // 고리만 있음
+  '017WE19M': '3344a103', // 큰 방 있음
+  '00000000': '30a7409f', // 규칙적인 시드
+}
+
+check('generate: 고정 시드 4개의 결과가 기대값과 같음', () => {
+  for (const [seed, expected] of Object.entries(GOLDEN)) {
+    equal(
+      fnv1a(signature(generateDungeon(seed))),
+      expected,
+      `${seed}: 같은 시드의 결과가 달라졌습니다. 의도한 변경이면 GOLDEN 값을 갱신하고 커밋 메시지에 "같은 시드의 결과가 달라짐"을 적으세요.\n   `,
+    )
+  }
+})
+
 report()
