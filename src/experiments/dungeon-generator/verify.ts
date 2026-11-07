@@ -2,6 +2,7 @@
 // 테스트 도구 없이 Node 가 TypeScript 를 바로 실행한다. (node:* import 와 process 는 쓰지 않는다)
 import { addLoops } from './addLoops.ts'
 import { DUNGEON_CONFIG, specialTotal } from './config.ts'
+import { generateDungeon } from './generate.ts'
 import { growTree } from './growTree.ts'
 import { findBigRoomCandidates, mergeBigRoom } from './mergeBigRoom.ts'
 import { placeSpecials } from './placeSpecials.ts'
@@ -611,6 +612,107 @@ check('1~4단계: 시드 200개 결과가 규칙 위반 0건', () => {
     const violations = validateDungeon(result, DUNGEON_CONFIG)
     assert(violations.length === 0, `${seed}: ${violations.join(' / ')}`)
   }
+})
+
+// ---- Task 5: 파이프라인과 전체 검증 ----
+/** 지도 모양을 글자로 만든 것(방 종류·칸·연결). 같은 던전이면 같은 글자 */
+const signature = (d: Dungeon) =>
+  JSON.stringify([
+    d.rooms.map((r) => [r.kind, r.cells.map(cellKey)]),
+    d.connections.map((c) => [c.a, c.b]),
+  ])
+
+check('generate: 같은 시드 두 번은 JSON이 완전히 같음', () => {
+  for (const seed of SAMPLE) {
+    equal(JSON.stringify(generateDungeon(seed)), JSON.stringify(generateDungeon(seed)), seed)
+  }
+})
+
+interface Stats {
+  count: number
+  ms: number
+  attempts: Map<number, number>
+  kinds: Record<'고리 없음' | '고리만 있음' | '큰 방 있음', number>
+  samples: Record<string, string>
+}
+// check 안에서 채우므로 객체에 담아 둔다(지역 변수는 TS 가 null 로만 추론함)
+const collected: { stats: Stats | null } = { stats: null }
+
+check('generate: 시드 10,000개 모두 규칙 위반 0건, 오류 없음', () => {
+  const COUNT = 10000
+  const attempts = new Map<number, number>()
+  const kinds = { '고리 없음': 0, '고리만 있음': 0, '큰 방 있음': 0 }
+  const samples: Record<string, string> = {}
+  const started = Date.now()
+  for (let i = 0; i < COUNT; i++) {
+    const seed = seedFromIndex(i)
+    const dungeon = generateDungeon(seed)
+    const violations = validateDungeon(dungeon, DUNGEON_CONFIG)
+    assert(violations.length === 0, `${seed}: ${violations.join(' / ')}`)
+    attempts.set(dungeon.attempts, (attempts.get(dungeon.attempts) ?? 0) + 1)
+    const kind = dungeon.rooms.some((r) => r.cells.length === 4)
+      ? '큰 방 있음'
+      : dungeon.connections.length > dungeon.rooms.length - 1
+        ? '고리만 있음'
+        : '고리 없음'
+    kinds[kind]++
+    samples[kind] ??= seed
+  }
+  collected.stats = { count: COUNT, ms: Date.now() - started, attempts, kinds, samples }
+})
+
+if (collected.stats !== null) {
+  const s = collected.stats
+  const average = [...s.attempts].reduce((sum, [n, c]) => sum + n * c, 0) / s.count
+  console.log(`  통계: ${s.count}개, ${s.ms}ms, 평균 시도 ${average.toFixed(2)}회`)
+  console.log(
+    `  시도 분포: ${[...s.attempts]
+      .sort((a, b) => a[0] - b[0])
+      .map(([n, c]) => `${n}회 ${c}`)
+      .join(', ')}`,
+  )
+  console.log(
+    `  종류: ${Object.entries(s.kinds)
+      .map(([k, c]) => `${k} ${((c / s.count) * 100).toFixed(1)}%`)
+      .join(', ')}`,
+  )
+  console.log(
+    `  샘플 시드: ${Object.entries(s.samples)
+      .map(([k, seed]) => `${k}=${seed}`)
+      .join(', ')}`,
+  )
+}
+
+check('generate: 시드 1,000개의 지도 모양이 95% 이상 서로 다름', () => {
+  const shapes = new Set(
+    Array.from({ length: 1000 }, (_, i) => signature(generateDungeon(seedFromIndex(i)))),
+  )
+  assert(shapes.size >= 950, `서로 다른 모양이 ${shapes.size}개뿐`)
+})
+
+check('generate: 패턴 시드 5개는 서로 다른 던전이고 규칙을 지킴', () => {
+  const seeds = ['00000000', 'AAAAAAAA', 'ZZZZZZZZ', '12345678', '00000001']
+  const dungeons = seeds.map((seed) => generateDungeon(seed))
+  for (const d of dungeons) {
+    const violations = validateDungeon(d, DUNGEON_CONFIG)
+    assert(violations.length === 0, `${d.seed}: ${violations.join(' / ')}`)
+  }
+  equal(new Set(dungeons.map(signature)).size, seeds.length, '같은 던전이 나온 패턴 시드가 있음')
+})
+
+check('generate: 만들 수 없는 설정(시작방 40개, maxRetries 3)은 시드가 들어간 오류로 끝남', () => {
+  const impossible = {
+    ...DUNGEON_CONFIG,
+    specials: [{ kind: 'start' as const, count: 40, allowedInLoop: false }],
+    maxRetries: 3,
+  }
+  let message = ''
+  try {
+    generateDungeon('7K3F9QZ2', impossible)
+  } catch (e) {
+    message = e instanceof Error ? e.message : String(e)
+  }
+  assert(message.includes('7K3F9QZ2'), `시드가 들어간 오류가 아님: "${message}"`)
 })
 
 report()

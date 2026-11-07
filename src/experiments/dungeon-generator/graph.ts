@@ -47,17 +47,44 @@ export function isConnected(roomCount: number, connections: readonly Connection[
   return seen.size === roomCount
 }
 
-/** 고리(돌아가는 길)에 속한 방: 그 연결을 빼도 여전히 모두 이어지는 연결선의 양 끝 방 */
+/**
+ * 고리(돌아가는 길)에 속한 방: 다리(끊으면 둘로 갈라지는 연결선)가 아닌 연결선의 양 끝 방.
+ * 한 번의 깊이 우선 탐색(lowlink)으로 다리를 찾는다.
+ */
 export function findLoopRoomIds(
   roomCount: number,
   connections: readonly Connection[],
 ): Set<number> {
+  const edgesOf: [next: number, edge: number][][] = Array.from({ length: roomCount }, () => [])
+  connections.forEach((cn, edge) => {
+    edgesOf[cn.a].push([cn.b, edge])
+    edgesOf[cn.b].push([cn.a, edge])
+  })
+
+  const order = new Array<number>(roomCount).fill(-1) // 방문 순서
+  const low = new Array<number>(roomCount).fill(0) // 되돌아갈 수 있는 가장 이른 방문 순서
+  const bridges = new Set<number>()
+  let clock = 0
+  const visit = (room: number, viaEdge: number) => {
+    order[room] = low[room] = clock++
+    for (const [next, edge] of edgesOf[room]) {
+      if (edge === viaEdge) continue
+      if (order[next] === -1) {
+        visit(next, edge)
+        low[room] = Math.min(low[room], low[next])
+        if (low[next] > order[room]) bridges.add(edge)
+      } else {
+        low[room] = Math.min(low[room], order[next])
+      }
+    }
+  }
+  for (let room = 0; room < roomCount; room++) if (order[room] === -1) visit(room, -1)
+
   const ids = new Set<number>()
-  connections.forEach((connection, i) => {
-    const rest = connections.filter((_, j) => j !== i)
-    if (isConnected(roomCount, rest)) {
-      ids.add(connection.a)
-      ids.add(connection.b)
+  connections.forEach((cn, edge) => {
+    if (!bridges.has(edge)) {
+      ids.add(cn.a)
+      ids.add(cn.b)
     }
   })
   return ids
