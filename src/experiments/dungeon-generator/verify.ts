@@ -1,6 +1,8 @@
 // 던전 생성기 검증 스크립트. `npm run verify:dungeon` 으로 실행한다.
 // 테스트 도구 없이 Node 가 TypeScript 를 바로 실행한다. (node:* import 와 process 는 쓰지 않는다)
-import { DUNGEON_CONFIG } from './config.ts'
+import { addLoops } from './addLoops.ts'
+import { DUNGEON_CONFIG, specialTotal } from './config.ts'
+import { growTree } from './growTree.ts'
 import {
   adjacencyList,
   areAdjacent,
@@ -344,6 +346,119 @@ check("rules: 합치지 않은 기준 던전은 '큰 방 없이 2×2 고리 없�
     hasViolation(violations, '큰 방 없이 2×2 고리 없음'),
     `위반이 없음: ${violations.join(' / ')}`,
   )
+})
+
+// ---- Task 3: 가지 나무 키우기, 고리 만들기 ----
+/** i 로 만든 8자리 36진수 시드. 곱할 수가 36^8 과 서로소라서 서로 다른 i 는 서로 다른 시드가 된다 */
+function seedFromIndex(i: number): string {
+  const n = (BigInt(i) * 2654435761n + 12345n) % 36n ** 8n
+  return n.toString(36).toUpperCase().padStart(8, '0')
+}
+
+const SAMPLE = Array.from({ length: 200 }, (_, i) => seedFromIndex(i))
+
+check('seedFromIndex: 8자리 유효 시드이고 서로 다름', () => {
+  assert(SAMPLE.every(isValidSeed), '유효하지 않은 시드가 있음')
+  equal(new Set(SAMPLE).size, SAMPLE.length, '중복 시드')
+})
+
+check('growTree: 31칸, 연결 30개, 모두 이어진 나무', () => {
+  let nulls = 0
+  for (const seed of SAMPLE) {
+    const tree = growTree(createRng(seed, 0), DUNGEON_CONFIG)
+    if (tree === null) {
+      nulls++
+      continue
+    }
+    equal(tree.rooms.length, 31, `${seed} 방 수`)
+    equal(tree.connections.length, 30, `${seed} 연결 수`)
+    equal(isConnected(tree.rooms.length, tree.connections), true, `${seed} 연결성`)
+  }
+  assert(
+    nulls <= SAMPLE.length * 0.05,
+    `31칸을 못 채운 경우가 너무 많음: ${nulls}/${SAMPLE.length}`,
+  )
+})
+
+check('growTree: 연결은 이웃한 칸끼리, 칸 겹침 없음, 격자 안', () => {
+  for (const seed of SAMPLE) {
+    const tree = growTree(createRng(seed, 0), DUNGEON_CONFIG)
+    if (tree === null) continue
+    const seen = new Set<string>()
+    for (const room of tree.rooms) {
+      const cell = room.cells[0]
+      assert(cell.row >= 0 && cell.row < 8 && cell.col >= 0 && cell.col < 8, `${seed} 격자 밖`)
+      assert(!seen.has(cellKey(cell)), `${seed} 칸 겹침`)
+      seen.add(cellKey(cell))
+    }
+    for (const cn of tree.connections)
+      assert(areAdjacent(cn.from, cn.to), `${seed} 이웃하지 않은 연결`)
+  }
+})
+
+check('growTree: 같은 rng 시드면 같은 결과', () => {
+  for (const seed of SAMPLE.slice(0, 30)) {
+    const a = JSON.stringify(growTree(createRng(seed, 0), DUNGEON_CONFIG))
+    const b = JSON.stringify(growTree(createRng(seed, 0), DUNGEON_CONFIG))
+    equal(a, b, seed)
+  }
+})
+
+/** 시드별로 가지 나무에 고리를 더한 초안. 나무를 못 만든 시드는 건너뛴다 */
+function withLoops(config = DUNGEON_CONFIG) {
+  return SAMPLE.flatMap((seed) => {
+    const rng = createRng(seed, 0)
+    const tree = growTree(rng, config)
+    return tree === null ? [] : [{ seed, tree, looped: addLoops(rng, tree, config) }]
+  })
+}
+
+check('addLoops: 연결이 30개 이상, 중복 연결 없음, 모두 이어짐', () => {
+  for (const { seed, looped } of withLoops()) {
+    assert(looped.connections.length >= 30, `${seed} 연결이 줄었음`)
+    const pairs = looped.connections.map((cn) => `${Math.min(cn.a, cn.b)}-${Math.max(cn.a, cn.b)}`)
+    equal(new Set(pairs).size, pairs.length, `${seed} 중복 연결`)
+    equal(isConnected(looped.rooms.length, looped.connections), true, `${seed} 연결성`)
+    for (const cn of looped.connections)
+      assert(areAdjacent(cn.from, cn.to), `${seed} 이웃하지 않은 연결`)
+  }
+})
+
+check('addLoops: 고리 밖 방이 항상 특수방 수(6) 이상', () => {
+  for (const { seed, looped } of withLoops()) {
+    const outside =
+      looped.rooms.length - findLoopRoomIds(looped.rooms.length, looped.connections).size
+    assert(outside >= specialTotal(DUNGEON_CONFIG), `${seed} 고리 밖 방이 ${outside}개`)
+  }
+})
+
+check('addLoops: 입력 draft는 바뀌지 않음', () => {
+  for (const seed of SAMPLE.slice(0, 50)) {
+    const rng = createRng(seed, 0)
+    const tree = growTree(rng, DUNGEON_CONFIG)
+    if (tree === null) continue
+    const before = JSON.stringify(tree)
+    addLoops(rng, tree, DUNGEON_CONFIG)
+    equal(JSON.stringify(tree), before, seed)
+  }
+})
+
+check('addLoops: 200개 중 고리가 있는 던전과 없는 던전이 모두 있음', () => {
+  const all = withLoops()
+  const looped = all.filter(({ looped }) => looped.connections.length > 30).length
+  assert(looped > 0, '고리가 있는 던전이 하나도 없음')
+  assert(looped < all.length, '고리가 없는 던전이 하나도 없음')
+})
+
+check('addLoops: 특수방 자리가 모자라지면 고리를 모두 취소', () => {
+  const config = {
+    ...DUNGEON_CONFIG,
+    specials: [{ kind: 'start' as const, count: 30, allowedInLoop: false }],
+    loops: { minAttempts: 4, maxAttempts: 4 },
+  }
+  for (const { seed, looped } of withLoops(config).slice(0, 50)) {
+    equal(looped.connections.length, 30, `${seed} 고리가 취소되지 않음`)
+  }
 })
 
 report()
