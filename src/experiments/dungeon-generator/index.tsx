@@ -3,7 +3,14 @@ import { useSearchParams } from 'react-router-dom'
 import DungeonMap from '@/experiments/dungeon-generator/DungeonMap'
 import RoomPreview from '@/experiments/dungeon-generator/RoomPreview'
 import SeedBar, { type CopyState } from '@/experiments/dungeon-generator/SeedBar'
-import HistoryList from '@/experiments/dungeon-generator/HistoryList'
+import SeedList from '@/experiments/dungeon-generator/SeedList'
+import {
+  FAVORITE_LIMIT,
+  canToggleFavorite,
+  loadFavorites,
+  saveFavorites,
+  toggleFavorite,
+} from '@/experiments/dungeon-generator/favoriteSeeds'
 import { generateDungeon } from '@/experiments/dungeon-generator/generate'
 import { isValidSeed, randomSeed, resolveSeedParam } from '@/experiments/dungeon-generator/seed'
 import {
@@ -32,6 +39,10 @@ export default function DungeonGenerator() {
   // 처음 보는 시드는 맨 앞에 넣는다. 이미 목록에 있는 시드(히스토리에서 고른 것 포함)는 자리를 옮기지 않는다
   if (!history.includes(applied)) setHistory(addToHistory(history, applied))
   useEffect(() => saveHistory(browserStorage(), history), [history])
+
+  // 관심 시드: 직접 넣고 뺀다. 최근 시드와 달리 가득 차면 새 시드를 받지 않는다. 마찬가지로 이 브라우저에 저장된다
+  const [favorites, setFavorites] = useState(() => loadFavorites(browserStorage()))
+  useEffect(() => saveFavorites(browserStorage(), favorites), [favorites])
 
   // 주소가 비었거나 형식이 틀렸거나 소문자면 지금 쓰는 시드로 고쳐 쓴다. 주소 기록은 쌓지 않는다
   useEffect(() => {
@@ -72,17 +83,32 @@ export default function DungeonGenerator() {
         value={input}
         canGenerate={isValidSeed(input)}
         copyState={copyState}
+        isFavorite={favorites.includes(applied)}
+        favoriteBlockedMessage={
+          canToggleFavorite(favorites, applied) ? null : `관심 시드는 최대 ${FAVORITE_LIMIT}개예요`
+        }
         onChange={(text) => setDraft({ base: applied, text })}
         onGenerate={() => apply(input)}
         onRandom={() => apply(randomSeed())}
         onCopyLink={copyLink}
+        onToggleFavorite={() => setFavorites(toggleFavorite(favorites, applied))}
       />
-      <HistoryList
-        history={history}
-        current={applied}
-        onPick={apply}
-        onClear={() => setHistory([applied])}
-      />
+      <div className={styles.lists}>
+        <SeedList
+          title={`관심 시드 ${favorites.length}/${FAVORITE_LIMIT}`}
+          seeds={favorites}
+          current={applied}
+          onPick={apply}
+          emptyText="☆ 관심 추가 버튼으로 지금 보는 시드를 남겨 둘 수 있어요"
+        />
+        <SeedList
+          title="최근 시드"
+          seeds={history}
+          current={applied}
+          onPick={apply}
+          onClear={() => setHistory([applied])}
+        />
+      </div>
       <div className={styles.body}>
         <div className={styles.mapWrap}>
           {result.dungeon ? (
