@@ -12,12 +12,14 @@ export interface Rule {
 const cellsOfKind = (d: DungeonDraft, kind: RoomKind) =>
   d.rooms.filter((r) => r.kind === kind).reduce((sum, r) => sum + r.cells.length, 0)
 
+/** side×side 칸이 겹침 없이 붙어서 한 정사각형을 이루는지 */
 function isSquare(cells: readonly Cell[], side: number): boolean {
   if (cells.length !== side * side) return false
-  const rows = new Set(cells.map((c) => c.row))
-  const cols = new Set(cells.map((c) => c.col))
-  const keys = new Set(cells.map(cellKey))
-  return rows.size === side && cols.size === side && keys.size === cells.length
+  const rows = cells.map((c) => c.row)
+  const cols = cells.map((c) => c.col)
+  // 행·열이 각각 side 칸 폭 안에 모여 있고, 칸이 서로 다르면 정사각형을 빈틈없이 채운다
+  const compact = (values: number[]) => Math.max(...values) - Math.min(...values) === side - 1
+  return compact(rows) && compact(cols) && new Set(cells.map(cellKey)).size === cells.length
 }
 
 export const DUNGEON_RULES: readonly Rule[] = [

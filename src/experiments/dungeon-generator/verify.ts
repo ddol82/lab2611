@@ -745,4 +745,18 @@ check('generate: 고정 시드 4개의 결과가 기대값과 같음', () => {
   }
 })
 
+// ---- 최종 검토 후속 ----
+check("rules: 흩어진 4칸은 2×2 큰 방이 아니어서 '큰 방 모양과 개수'", () => {
+  const d = merged()
+  const big = d.rooms.find((r) => r.cells.length === 4)!
+  big.cells = [
+    { row: 0, col: 0 },
+    { row: 0, col: 5 },
+    { row: 5, col: 0 },
+    { row: 5, col: 5 },
+  ]
+  const violations = validateDungeon(d, DUNGEON_CONFIG)
+  assert(hasViolation(violations, '큰 방 모양과 개수'), `위반이 없음: ${violations.join(' / ')}`)
+})
+
 report()
