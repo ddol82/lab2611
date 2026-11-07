@@ -21,6 +21,9 @@ npm run verify:dungeon
 - `npm run check` 에 포함돼 있어 `main` 병합 전 확인에서도 자동으로 돌지만, 규칙이나 `config.ts` 의 값을 고치는 중에는 단독으로 자주 실행합니다.
 - 고정 시드 4개의 결과를 기대값(`verify.ts` 의 `GOLDEN`)과 비교하므로, 같은 시드의 결과가 달라지는 변경은 이 검사가 실패해서 알려 줍니다.
   의도한 변경이면 값을 갱신하고 커밋 메시지에 "같은 시드의 결과가 달라짐"을 적습니다.
+- 고리에 속한 방을 찾는 `findLoopRoomIds` 와 합칠 수 있는 2×2 자리를 찾는 `findBigRoomCandidates` 는 던전을 만들 때와 규칙 검사에서 같이 쓰입니다.
+  이 함수에 실수가 있으면 둘이 같이 틀려 규칙 검사로는 잡히지 않으므로, `verify.ts` 가 정의 그대로 쓴 느린 독립 구현과 시드 10,000개로 답을 맞춰 봅니다.
+  두 탐색 함수를 고칠 때는 이 교차 확인이 통과하는지 꼭 봅니다.
 - 설계: [docs/designs/2026-11-07-dungeon-generator-design.md](designs/2026-11-07-dungeon-generator-design.md)
 
 ## 커밋

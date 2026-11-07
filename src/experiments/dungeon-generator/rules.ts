@@ -86,6 +86,20 @@ export const DUNGEON_RULES: readonly Rule[] = [
     },
   },
   {
+    name: '중복 연결 없음',
+    check: (d) => {
+      // 같은 두 방 사이의 연결은 방향과 상관없이 하나뿐이어야 한다. 겹치면 고리 판정이 틀어진다
+      const seen = new Set<string>()
+      const messages: string[] = []
+      for (const cn of d.connections) {
+        const key = `${Math.min(cn.a, cn.b)}-${Math.max(cn.a, cn.b)}`
+        if (seen.has(key)) messages.push(`방 ${key} 사이 연결이 둘 이상`)
+        seen.add(key)
+      }
+      return messages
+    },
+  },
+  {
     name: '모든 방이 이어짐',
     check: (d) => (isConnected(d.rooms.length, d.connections) ? [] : ['떨어진 방이 있음']),
   },
