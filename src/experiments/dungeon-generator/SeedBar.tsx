@@ -1,11 +1,20 @@
-import { SEED_LENGTH } from '@/experiments/dungeon-generator/seed'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {
+  SEED_LENGTH,
+  canTypeIntoSeed,
+  normalizeSeedWithCaret,
+} from '@/experiments/dungeon-generator/seed'
 import styles from './DungeonGenerator.module.css'
 
+export type CopyState = 'idle' | 'copied' | 'failed'
+
 interface SeedBarProps {
+  /** 입력창에 보일 글자 (이미 정리된 값) */
   value: string
   canGenerate: boolean
-  copyState: 'idle' | 'copied' | 'failed'
-  onChange(raw: string): void
+  copyState: CopyState
+  /** 정리된 값을 돌려준다 */
+  onChange(value: string): void
   onGenerate(): void
   onRandom(): void
   onCopyLink(): void
@@ -21,6 +30,30 @@ export default function SeedBar({
   onRandom,
   onCopyLink,
 }: SeedBarProps) {
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  // 정리된 값을 다시 쓰면 브라우저가 커서를 끝으로 보내므로, 정리 뒤에 원래 자리로 돌려 놓는다.
+  // 같은 자리를 다시 요청해도 효과가 돌도록 매번 새 객체를 담는다.
+  const [caret, setCaret] = useState<{ position: number } | null>(null)
+  useLayoutEffect(() => {
+    if (caret !== null) inputRef.current?.setSelectionRange(caret.position, caret.position)
+  }, [caret])
+
+  // 키보드로 친 글자 중 허용되지 않는 문자와, 8자가 찬 상태에서 넘치는 글자는 아예 막는다.
+  // (붙여넣기·지우기·한글 조합은 그대로 두고 onChange 에서 정리한다)
+  useEffect(() => {
+    const input = inputRef.current
+    if (input === null) return
+    const onBeforeInput = (event: InputEvent) => {
+      if (event.inputType !== 'insertText' || event.data === null) return
+      const start = input.selectionStart ?? input.value.length
+      const end = input.selectionEnd ?? start
+      if (!canTypeIntoSeed(input.value, start, end, event.data)) event.preventDefault()
+    }
+    input.addEventListener('beforeinput', onBeforeInput)
+    return () => input.removeEventListener('beforeinput', onBeforeInput)
+  }, [])
+
   return (
     <form
       className={styles.seedBar}
@@ -31,10 +64,16 @@ export default function SeedBar({
     >
       <div className={styles.seedRow}>
         <input
+          ref={inputRef}
           className={styles.seedInput}
           aria-label="시드"
           value={value}
-          onChange={(event) => onChange(event.target.value)}
+          onChange={(event) => {
+            const raw = event.target.value
+            const next = normalizeSeedWithCaret(raw, event.target.selectionStart ?? raw.length)
+            onChange(next.value)
+            setCaret({ position: next.caret })
+          }}
           spellCheck={false}
           autoComplete="off"
           autoCapitalize="characters"

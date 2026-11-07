@@ -13,6 +13,35 @@ export function normalizeSeedInput(raw: string): string {
     .slice(0, SEED_LENGTH)
 }
 
+/**
+ * 입력 내용을 정리하면서 커서 위치도 같이 옮긴다. caret 은 정리 전 글자 기준의 위치이고,
+ * 정리된 값에서 그 앞에 남은 글자 수가 새 커서 위치가 된다.
+ */
+export function normalizeSeedWithCaret(
+  raw: string,
+  caret: number,
+): { value: string; caret: number } {
+  const value = normalizeSeedInput(raw)
+  const before = normalizeSeedInput(raw.slice(0, caret)).length
+  return { value, caret: Math.min(before, value.length) }
+}
+
+/**
+ * 키보드로 한 글자를 칠 때 받아 줄지 판단한다. 허용되지 않는 문자이거나,
+ * 선택한 글자를 바꾸고도 8자를 넘으면 막는다. (넘치는 입력이 끝 글자를 조용히 밀어내지 않게)
+ */
+export function canTypeIntoSeed(
+  current: string,
+  selectionStart: number,
+  selectionEnd: number,
+  typed: string,
+): boolean {
+  const accepted = normalizeSeedInput(typed).length
+  if (accepted === 0) return false
+  const remaining = current.length - (selectionEnd - selectionStart)
+  return remaining + accepted <= SEED_LENGTH
+}
+
 export function isValidSeed(s: string): boolean {
   return VALID_SEED.test(s)
 }

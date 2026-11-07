@@ -16,7 +16,14 @@ import {
 } from './graph.ts'
 import { createRng } from './rng.ts'
 import { DUNGEON_RULES, validateDungeon } from './rules.ts'
-import { isValidSeed, normalizeSeedInput, randomSeed, resolveSeedParam } from './seed.ts'
+import {
+  canTypeIntoSeed,
+  isValidSeed,
+  normalizeSeedInput,
+  normalizeSeedWithCaret,
+  randomSeed,
+  resolveSeedParam,
+} from './seed.ts'
 import type { Connection, Dungeon, Room, RoomKind } from './types.ts'
 
 const results: { name: string; error?: string }[] = []
@@ -757,6 +764,27 @@ check("rules: 흩어진 4칸은 2×2 큰 방이 아니어서 '큰 방 모양과 
   ]
   const violations = validateDungeon(d, DUNGEON_CONFIG)
   assert(hasViolation(violations, '큰 방 모양과 개수'), `위반이 없음: ${violations.join(' / ')}`)
+})
+
+check('seed: normalizeSeedWithCaret — 정리 뒤에도 커서가 입력한 자리 근처에 남음', () => {
+  const at = (raw: string, caret: number) => JSON.stringify(normalizeSeedWithCaret(raw, caret))
+  const out = (value: string, caret: number) => JSON.stringify({ value, caret })
+  equal(at('AB1C', 2), out('AB1C', 2), '정리할 게 없으면 그대로')
+  equal(at('abXc', 3), out('ABXC', 3), '가운데에 소문자를 치면 대문자로 바뀌어도 그 자리')
+  equal(at('A-BC', 2), out('ABC', 1), '가운데에 허용되지 않는 문자를 치면 그 문자만 빠짐')
+  equal(at('1234567890', 5), out('12345678', 5), '길면 8자로 자르되 커서는 앞쪽 유지')
+  equal(at('1234567890', 10), out('12345678', 8), '끝에서 붙여넣으면 커서는 8자 끝')
+  equal(at('ABC', 10), out('ABC', 3), '커서가 글자 수보다 크면 끝으로')
+  equal(at('가A', 1), out('A', 0), '한글만 있던 앞쪽이 지워지면 커서는 맨 앞')
+})
+
+check('seed: canTypeIntoSeed — 한 글자를 칠 수 있는지', () => {
+  equal(canTypeIntoSeed('ABCD1234', 2, 2, 'X'), false, '8자가 찬 상태에서 가운데에 넣으면 막음')
+  equal(canTypeIntoSeed('ABCD1234', 2, 3, 'X'), true, '선택한 글자를 바꾸는 건 허용')
+  equal(canTypeIntoSeed('ABC', 3, 3, '-'), false, '허용되지 않는 문자는 막음')
+  equal(canTypeIntoSeed('ABC', 3, 3, '가'), false, '한글은 막음')
+  equal(canTypeIntoSeed('ABC', 3, 3, 'z'), true, '소문자는 대문자로 바뀌므로 허용')
+  equal(canTypeIntoSeed('ABC', 0, 0, '7'), true, '숫자는 허용')
 })
 
 report()
