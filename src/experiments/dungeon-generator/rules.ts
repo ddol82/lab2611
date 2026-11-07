@@ -1,4 +1,4 @@
-import { specialTotal, type DungeonConfig } from './config.ts'
+import { specialTotal, type DungeonConfig, type SpecialKind } from './config.ts'
 import {
   adjacencyList,
   areAdjacent,
@@ -35,6 +35,25 @@ export const DUNGEON_RULES: readonly Rule[] = [
     check: (d, c) => {
       const total = d.rooms.reduce((sum, r) => sum + r.cells.length, 0)
       return total === c.totalCells ? [] : [`칸이 ${total}개 (기대 ${c.totalCells}개)`]
+    },
+  },
+  {
+    name: '구성이 허용 범위 안',
+    check: (d, c) => {
+      // 시드마다 달라지는 구성(variation)이 후보 안에 있는지. (정확한 개수는 '칸 수'·'종류별 개수'가 본다)
+      if (c.variation === null) return []
+      const messages: string[] = []
+      const total = d.rooms.reduce((sum, r) => sum + r.cells.length, 0)
+      if (!c.variation.totalCells.some((choice) => choice.count === total)) {
+        messages.push(`총 ${total}칸은 후보 밖`)
+      }
+      for (const kind of Object.keys(c.variation.specials) as SpecialKind[]) {
+        const got = cellsOfKind(d, kind)
+        if (!c.variation.specials[kind]!.some((choice) => choice.count === got)) {
+          messages.push(`${kind} ${got}칸은 후보 밖`)
+        }
+      }
+      return messages
     },
   },
   {
