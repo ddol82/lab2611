@@ -1,7 +1,15 @@
 // 던전 생성기 검증 스크립트. `npm run verify:dungeon` 으로 실행한다.
 // 테스트 도구 없이 Node 가 TypeScript 를 바로 실행한다. (node:* import 와 process 는 쓰지 않는다)
 import { addLoops } from './addLoops.ts'
-import { DUNGEON_CONFIG, specialTotal } from './config.ts'
+import {
+  FAVORITE_LIMIT,
+  canToggleFavorite,
+  loadFavorites,
+  saveFavorites,
+  toggleFavorite,
+} from './favoriteSeeds.ts'
+import { compositionOf, resolveConfig, rollComposition } from './composition.ts'
+import { DUNGEON_CONFIG, DUNGEON_VARIATION, specialTotal, uniformChoices } from './config.ts'
 import { generateDungeon } from './generate.ts'
 import { growTree } from './growTree.ts'
 import { findBigRoomCandidates, mergeBigRoom } from './mergeBigRoom.ts'
@@ -225,6 +233,71 @@ check('history: 저장소를 쓸 수 없어도 던지지 않음', () => {
   saveHistory(null, ['AAAAAAAA'])
 })
 
+// ---- 관심 시드 ----
+check('favorites: 추가하면 맨 앞에 들어가고, 한 번 더 토글하면 빠짐', () => {
+  const added = toggleFavorite(['AAAAAAAA', 'BBBBBBBB'], 'CCCCCCCC')
+  equal(added.join(), 'CCCCCCCC,AAAAAAAA,BBBBBBBB')
+  equal(toggleFavorite(added, 'CCCCCCCC').join(), 'AAAAAAAA,BBBBBBBB')
+  equal(toggleFavorite(added, 'AAAAAAAA').join(), 'CCCCCCCC,BBBBBBBB', '가운데 것도 제거')
+  equal(toggleFavorite([], 'AAAAAAAA').join(), 'AAAAAAAA')
+})
+
+check('favorites: 10개가 차면 새 시드는 들어가지 않고 목록은 그대로', () => {
+  equal(FAVORITE_LIMIT, 10)
+  let favorites: string[] = []
+  for (let i = 0; i < 10; i++) favorites = toggleFavorite(favorites, seedOf(i))
+  equal(favorites.length, 10)
+  equal(favorites[0], seedOf(9), '가장 최근에 넣은 것이 맨 앞')
+  const blocked = toggleFavorite(favorites, seedOf(99))
+  equal(blocked.join(), favorites.join(), '가득 차면 오래된 것을 밀어내지 않고 그대로')
+  assert(!blocked.includes(seedOf(99)), '넘치는 시드가 들어감')
+  equal(canToggleFavorite(favorites, seedOf(99)), false, '가득 차서 추가 불가')
+  equal(canToggleFavorite(favorites, seedOf(3)), true, '이미 있는 시드는 해제할 수 있음')
+  equal(canToggleFavorite(favorites.slice(1), seedOf(99)), true, '9개면 추가 가능')
+  // 가득 찬 목록에서 하나를 빼면 다시 추가할 수 있다
+  const freed = toggleFavorite(favorites, seedOf(3))
+  equal(freed.length, 9)
+  equal(toggleFavorite(freed, seedOf(99))[0], seedOf(99))
+})
+
+check('favorites: toggleFavorite 는 입력 배열을 바꾸지 않음', () => {
+  const original = ['AAAAAAAA', 'BBBBBBBB']
+  toggleFavorite(original, 'AAAAAAAA')
+  toggleFavorite(original, 'CCCCCCCC')
+  equal(original.join(), 'AAAAAAAA,BBBBBBBB')
+})
+
+check('favorites: 저장하고 다시 읽으면 같은 목록, 망가진 값은 걸러 냄', () => {
+  const storage = fakeStorage()
+  saveFavorites(storage, ['CCCCCCCC', 'BBBBBBBB', 'AAAAAAAA'])
+  equal(loadFavorites(storage).join(), 'CCCCCCCC,BBBBBBBB,AAAAAAAA')
+  equal(loadFavorites(fakeStorage()).length, 0, '저장한 적 없으면 빈 목록')
+  const key = [...storage.data.keys()][0]
+  const broken = (raw: string) => loadFavorites(fakeStorage({ [key]: raw })).join()
+  equal(broken('{깨진 json'), '', '깨진 JSON')
+  equal(broken('{"a":1}'), '', '배열이 아님')
+  equal(broken(JSON.stringify(['AAAAAAAA', 5, 'abc', 'AAAAAAAA', 'BBBBBBBB'])), 'AAAAAAAA,BBBBBBBB')
+  const many = Array.from({ length: 30 }, (_, i) => seedOf(i))
+  equal(broken(JSON.stringify(many)).split(',').length, 10, '10개로 자름')
+})
+
+check('favorites: 최근 시드와 같은 저장소에 따로 저장됨', () => {
+  const storage = fakeStorage()
+  saveHistory(storage, ['AAAAAAAA', 'BBBBBBBB'])
+  saveFavorites(storage, ['CCCCCCCC'])
+  equal(storage.data.size, 2, '저장 키가 서로 달라야 함')
+  equal(loadHistory(storage).join(), 'AAAAAAAA,BBBBBBBB')
+  equal(loadFavorites(storage).join(), 'CCCCCCCC')
+})
+
+check('favorites: 저장소를 쓸 수 없어도 던지지 않음', () => {
+  const broken = fakeStorage({}, true)
+  equal(loadFavorites(broken).length, 0, '읽기')
+  saveFavorites(broken, ['AAAAAAAA']) // 던지면 검사 실패
+  equal(loadFavorites(null).length, 0, '저장소가 없는 환경')
+  saveFavorites(null, ['AAAAAAAA'])
+})
+
 // ---- Task 2: 기준 던전(손으로 만든 정답) ----
 type CellSpec = [number, number, RoomKind]
 type Link = [number, number, number, number]
@@ -329,7 +402,8 @@ const merged = () => buildDungeon(fixtureCells(), LINKS, [5, 0])
 const unmerged = () => buildDungeon(fixtureCells(), LINKS)
 // 손으로 만든 기준 던전은 31칸이다. 실제 설정(DUNGEON_CONFIG)의 칸 수를 바꿔도 이 검사들이
 // 깨지지 않도록, 기준 던전을 검증할 때는 칸 수를 31로 맞춘 이 설정을 쓴다.
-const FIXTURE_CONFIG = { ...DUNGEON_CONFIG, totalCells: 31 }
+// 구성 가변(variation)은 끄고 31칸·고정 개수로 검사한다.
+const FIXTURE_CONFIG = { ...DUNGEON_CONFIG, totalCells: 31, variation: null }
 const hasViolation = (violations: string[], rule: string) =>
   violations.some((v) => v.startsWith(`[${rule}]`))
 
@@ -407,7 +481,7 @@ check('rules: 기준 던전은 위반 0건', () => {
 check('rules: 규칙 목록의 이름이 계획과 같음', () => {
   equal(
     DUNGEON_RULES.map((r) => r.name).join(','),
-    '칸 수,종류별 개수,격자 안·칸 겹침 없음,연결은 이웃한 칸끼리,중복 연결 없음,모든 방이 이어짐,고리에는 허용된 방만,막다른 방 전용 종류,떨어져 있어야 하는 종류,큰 방 모양과 개수,큰 방 없이 2×2 고리 없음',
+    '칸 수,구성이 허용 범위 안,종류별 개수,격자 안·칸 겹침 없음,연결은 이웃한 칸끼리,중복 연결 없음,모든 방이 이어짐,고리에는 허용된 방만,막다른 방 전용 종류,떨어져 있어야 하는 종류,큰 방 모양과 개수,큰 방 없이 2×2 고리 없음',
   )
 })
 
@@ -755,8 +829,14 @@ check('generate: 시드 10,000개 모두 규칙 위반 0건, 오류 없음', () 
   for (let i = 0; i < COUNT; i++) {
     const seed = seedFromIndex(i)
     const dungeon = generateDungeon(seed)
-    const violations = validateDungeon(dungeon, DUNGEON_CONFIG)
+    const violations = validateDungeon(dungeon, resolveConfig(seed, DUNGEON_CONFIG))
     assert(violations.length === 0, `${seed}: ${violations.join(' / ')}`)
+    // 재시도로 배치가 바뀌어도 구성은 시드에서 정한 그대로여야 한다
+    equal(
+      JSON.stringify(compositionOf(dungeon, DUNGEON_VARIATION)),
+      JSON.stringify(rollComposition(seed, DUNGEON_VARIATION)),
+      `${seed} 구성`,
+    )
     attempts.set(dungeon.attempts, (attempts.get(dungeon.attempts) ?? 0) + 1)
     const kind = dungeon.rooms.some((r) => r.cells.length === 4)
       ? '큰 방 있음'
@@ -802,7 +882,7 @@ check('generate: 패턴 시드 5개는 서로 다른 던전이고 규칙을 지�
   const seeds = ['00000000', 'AAAAAAAA', 'ZZZZZZZZ', '12345678', '00000001']
   const dungeons = seeds.map((seed) => generateDungeon(seed))
   for (const d of dungeons) {
-    const violations = validateDungeon(d, DUNGEON_CONFIG)
+    const violations = validateDungeon(d, resolveConfig(d.seed, DUNGEON_CONFIG))
     assert(violations.length === 0, `${d.seed}: ${violations.join(' / ')}`)
   }
   equal(new Set(dungeons.map(signature)).size, seeds.length, '같은 던전이 나온 패턴 시드가 있음')
@@ -812,6 +892,7 @@ check('generate: 만들 수 없는 설정(시작방 40개, maxRetries 3)은 시�
   const impossible = {
     ...DUNGEON_CONFIG,
     specials: [{ kind: 'start' as const, count: 40, allowedInLoop: false }],
+    variation: null,
     maxRetries: 3,
   }
   let message = ''
@@ -821,6 +902,150 @@ check('generate: 만들 수 없는 설정(시작방 40개, maxRetries 3)은 시�
     message = e instanceof Error ? e.message : String(e)
   }
   assert(message.includes('7K3F9QZ2'), `시드가 들어간 오류가 아님: "${message}"`)
+})
+
+// ---- 가변 구성: 시드마다 방 개수·보스·이벤트 수가 정해짐 ----
+const COMPOSITION_SAMPLES = 10000
+const rolledSamples = () =>
+  Array.from({ length: COMPOSITION_SAMPLES }, (_, i) =>
+    rollComposition(seedFromIndex(i), DUNGEON_VARIATION),
+  )
+
+check('composition: 같은 시드는 항상 같은 구성', () => {
+  for (const seed of SAMPLE) {
+    equal(
+      JSON.stringify(rollComposition(seed, DUNGEON_VARIATION)),
+      JSON.stringify(rollComposition(seed, DUNGEON_VARIATION)),
+      seed,
+    )
+  }
+})
+
+check('composition: 시드 10,000개가 모두 범위 안이고 양 끝값이 나옴', () => {
+  const seen = { total: new Set<number>(), boss: new Set<number>(), event: new Set<number>() }
+  for (const c of rolledSamples()) {
+    assert(c.totalCells >= 20 && c.totalCells <= 28, `방 개수 ${c.totalCells}`)
+    assert(c.specials.boss === 0 || c.specials.boss === 1, `중간 보스 ${c.specials.boss}`)
+    assert(c.specials.event === 1 || c.specials.event === 2, `이벤트 ${c.specials.event}`)
+    seen.total.add(c.totalCells)
+    seen.boss.add(c.specials.boss!)
+    seen.event.add(c.specials.event!)
+  }
+  equal([...seen.total].sort((a, b) => a - b).join(), '20,21,22,23,24,25,26,27,28', '방 개수')
+  equal([...seen.boss].sort().join(), '0,1', '중간 보스')
+  equal([...seen.event].sort().join(), '1,2', '이벤트')
+})
+
+check('composition: 확률이 설정대로 (보스 50%, 이벤트 1개 20%·2개 80%, 방 개수 균등)', () => {
+  const samples = rolledSamples()
+  const share = (pick: (c: (typeof samples)[number]) => number | undefined, value: number) =>
+    samples.filter((c) => pick(c) === value).length / samples.length
+  const near = (actual: number, expected: number, label: string) =>
+    assert(
+      Math.abs(actual - expected) < 0.02,
+      `${label}: 기대 ${expected}, 실제 ${actual.toFixed(3)}`,
+    )
+  near(
+    share((c) => c.specials.boss, 1),
+    0.5,
+    '보스 1개',
+  )
+  near(
+    share((c) => c.specials.event, 1),
+    0.2,
+    '이벤트 1개',
+  )
+  near(
+    share((c) => c.specials.event, 2),
+    0.8,
+    '이벤트 2개',
+  )
+  for (let total = 20; total <= 28; total++) {
+    near(
+      share((c) => c.totalCells, total),
+      1 / 9,
+      `방 ${total}개`,
+    )
+  }
+})
+
+check('composition: 구성이 변하는 종류만 바뀌고 나머지(입구·출구·비밀방)는 1칸 그대로', () => {
+  const kinds = Object.keys(DUNGEON_VARIATION.specials).sort().join()
+  equal(kinds, 'boss,event')
+  const resolved = resolveConfig('7K3F9QZ2', DUNGEON_CONFIG)
+  for (const kind of ['start', 'end', 'secret'] as const) {
+    equal(resolved.specials.find((s) => s.kind === kind)?.count, 1, kind)
+  }
+})
+
+check('composition: resolveConfig 는 구성을 채운 새 설정을 주고 원본은 바꾸지 않음', () => {
+  const roll = rollComposition('7K3F9QZ2', DUNGEON_VARIATION)
+  const resolved = resolveConfig('7K3F9QZ2', DUNGEON_CONFIG)
+  equal(resolved.totalCells, roll.totalCells, '방 개수')
+  equal(resolved.specials.find((s) => s.kind === 'boss')?.count, roll.specials.boss, '보스')
+  equal(resolved.specials.find((s) => s.kind === 'event')?.count, roll.specials.event, '이벤트')
+  equal(DUNGEON_CONFIG.totalCells, 24, '원본 칸 수')
+  equal(DUNGEON_CONFIG.specials.find((s) => s.kind === 'event')?.count, 2, '원본 이벤트 수')
+  assert(resolved !== DUNGEON_CONFIG, '새 객체여야 함')
+  assert(resolveConfig('7K3F9QZ2', FIXTURE_CONFIG) === FIXTURE_CONFIG, 'variation 이 없으면 그대로')
+})
+
+check('composition: 시드를 다시 입력하면 구성과 지도가 모두 같음', () => {
+  for (const seed of SAMPLE.slice(0, 50)) {
+    const first = generateDungeon(seed)
+    const second = generateDungeon(seed)
+    equal(JSON.stringify(first), JSON.stringify(second), seed)
+    equal(
+      JSON.stringify(compositionOf(first, DUNGEON_VARIATION)),
+      JSON.stringify(compositionOf(second, DUNGEON_VARIATION)),
+      `${seed} 구성`,
+    )
+  }
+})
+
+check("rules: 구성이 허용 범위를 벗어나면 '구성이 허용 범위 안'", () => {
+  const fixture = merged() // 31칸, 중간 보스 1, 이벤트 2
+  const within = {
+    ...FIXTURE_CONFIG,
+    variation: {
+      totalCells: uniformChoices(28, 34),
+      specials: { boss: uniformChoices(0, 1), event: uniformChoices(1, 2) },
+    },
+  }
+  assert(
+    !hasViolation(validateDungeon(fixture, within), '구성이 허용 범위 안'),
+    '범위 안인데 위반으로 잡힘',
+  )
+  const tooBig = {
+    ...within,
+    variation: { ...within.variation, totalCells: uniformChoices(20, 28) },
+  }
+  assert(
+    hasViolation(validateDungeon(fixture, tooBig), '구성이 허용 범위 안'),
+    '방 개수 초과를 못 잡음',
+  )
+  const noBoss = {
+    ...within,
+    variation: {
+      ...within.variation,
+      specials: { boss: uniformChoices(0, 0), event: uniformChoices(1, 2) },
+    },
+  }
+  assert(
+    hasViolation(validateDungeon(fixture, noBoss), '구성이 허용 범위 안'),
+    '보스 초과를 못 잡음',
+  )
+  const oneEvent = {
+    ...within,
+    variation: {
+      ...within.variation,
+      specials: { boss: uniformChoices(0, 1), event: uniformChoices(1, 1) },
+    },
+  }
+  assert(
+    hasViolation(validateDungeon(fixture, oneEvent), '구성이 허용 범위 안'),
+    '이벤트 초과를 못 잡음',
+  )
 })
 
 // ---- 최종 검토 반영: 고정 시드의 기대 결과 ----
@@ -837,10 +1062,10 @@ function fnv1a(text: string): string {
 // 같은 시드가 코드 변경 뒤에도 같은 던전을 만드는지 지키는 값. 공유한 링크가 조용히 다른 던전을
 // 보여 주지 않게 한다. 의도한 변경이면 값을 갱신하고 커밋 메시지에 "같은 시드의 결과가 달라짐"을 적는다.
 const GOLDEN: Record<string, string> = {
-  '000009IX': '7f2ba899', // 고리 없음
-  '063HX48E': '6e49f992', // 고리만 있음
-  '017WE19M': 'f826497e', // 큰 방 있음
-  '00000000': 'b6fac70b', // 규칙적인 시드
+  '07BEAVZ3': '5ae2cd1e', // 고리 없음 (22칸, 보스 1, 이벤트 2)
+  '09R72FGH': 'ca7cf9f7', // 고리만 있음 (22칸, 보스 1, 이벤트 1)
+  '000009IX': '8588f4ed', // 큰 방 있음 (22칸, 보스 0, 이벤트 2)
+  '00000000': '21e3b848', // 규칙적인 시드 (21칸, 보스 0, 이벤트 2)
 }
 
 check('generate: 고정 시드 4개의 결과가 기대값과 같음', () => {

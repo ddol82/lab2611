@@ -13,22 +13,30 @@ interface SeedBarProps {
   value: string
   canGenerate: boolean
   copyState: CopyState
+  /** 지금 보는 시드가 관심 시드인지 */
+  isFavorite: boolean
+  /** 관심 시드를 넣을 수 없는 이유(가득 참 등). 있으면 버튼을 막고 이 글을 보여 준다 */
+  favoriteBlockedMessage: string | null
   /** 정리된 값을 돌려준다 */
   onChange(value: string): void
   onGenerate(): void
   onRandom(): void
   onCopyLink(): void
+  onToggleFavorite(): void
 }
 
-/** 시드 입력창과 [생성] [🎲 랜덤] [링크 복사] 버튼 */
+/** 시드 입력창과 [생성] [🎲 랜덤] [링크 복사] [☆ 관심 추가] 버튼 */
 export default function SeedBar({
   value,
   canGenerate,
   copyState,
+  isFavorite,
+  favoriteBlockedMessage,
   onChange,
   onGenerate,
   onRandom,
   onCopyLink,
+  onToggleFavorite,
 }: SeedBarProps) {
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -87,9 +95,23 @@ export default function SeedBar({
         <button type="button" className={styles.button} onClick={onCopyLink}>
           링크 복사
         </button>
+        <button
+          type="button"
+          className={`${styles.button} ${isFavorite ? styles.favoriteOn : ''}`}
+          disabled={favoriteBlockedMessage !== null}
+          aria-describedby={favoriteBlockedMessage !== null ? 'favorite-blocked' : undefined}
+          onClick={onToggleFavorite}
+        >
+          {isFavorite ? '★ 관심 해제' : '☆ 관심 추가'}
+        </button>
         {copyState !== 'idle' && (
           <span role="status" className={styles.status}>
             {copyState === 'copied' ? '복사됨' : '복사 실패'}
+          </span>
+        )}
+        {favoriteBlockedMessage !== null && (
+          <span id="favorite-blocked" className={styles.status}>
+            {favoriteBlockedMessage}
           </span>
         )}
       </div>
