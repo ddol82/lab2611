@@ -15,10 +15,17 @@ export interface SpecialRoomSpec {
   deadEndOnly?: boolean
 }
 
+/** 서로 일정 거리 이상 떨어져 있어야 하는 두 종류 (격자 맨해튼 거리) */
+export interface SeparationSpec {
+  kinds: [Exclude<RoomKind, 'normal'>, Exclude<RoomKind, 'normal'>]
+  minDistance: number
+}
+
 export interface DungeonConfig {
   size: number
   totalCells: number
   specials: SpecialRoomSpec[]
+  separations: SeparationSpec[]
   styles: Record<RoomKind, RoomStyle>
   growth: {
     /** 가장 최근 방을 이어 늘릴 확률. 높을수록 긴 복도 */
@@ -36,12 +43,14 @@ export const DUNGEON_CONFIG: DungeonConfig = {
   size: 8,
   totalCells: 24,
   specials: [
-    { kind: 'start', count: 1, allowedInLoop: false },
-    { kind: 'end', count: 1, allowedInLoop: false },
+    // 입구와 출구는 던전의 끝자락(막다른 방)에 두고, 아래 separations 로 서로 멀리 떨어뜨린다
+    { kind: 'start', count: 1, allowedInLoop: false, deadEndOnly: true },
+    { kind: 'end', count: 1, allowedInLoop: false, deadEndOnly: true },
     { kind: 'boss', count: 1, allowedInLoop: false },
     { kind: 'event', count: 2, allowedInLoop: false },
     { kind: 'secret', count: 1, allowedInLoop: false, deadEndOnly: true },
   ],
+  separations: [{ kinds: ['start', 'end'], minDistance: 6 }],
   styles: {
     start: { label: '시작방', emoji: '🚪', color: '#2e9e5b' },
     end: { label: '도착방', emoji: '🪜', color: '#d4a017' },

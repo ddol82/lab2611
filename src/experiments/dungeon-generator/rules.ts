@@ -1,5 +1,12 @@
 import { specialTotal, type DungeonConfig } from './config.ts'
-import { adjacencyList, areAdjacent, cellKey, findLoopRoomIds, isConnected } from './graph.ts'
+import {
+  adjacencyList,
+  areAdjacent,
+  cellKey,
+  findLoopRoomIds,
+  isConnected,
+  roomDistance,
+} from './graph.ts'
 import { findBigRoomCandidates } from './mergeBigRoom.ts'
 import type { Cell, DungeonDraft, RoomKind } from './types.ts'
 
@@ -130,6 +137,26 @@ export const DUNGEON_RULES: readonly Rule[] = [
         .map(
           (room) => `방 ${room.id}(${room.kind}) 의 연결이 ${degree[room.id]}개 (막다른 방은 1개)`,
         )
+    },
+  },
+  {
+    name: '떨어져 있어야 하는 종류',
+    check: (d, c) => {
+      // 예: 입구와 출구는 격자 거리가 minDistance 이상이어야 한다. 너무 붙으면 던전이 짧아 보인다
+      const messages: string[] = []
+      for (const { kinds, minDistance } of c.separations) {
+        for (const a of d.rooms.filter((room) => room.kind === kinds[0])) {
+          for (const b of d.rooms.filter((room) => room.kind === kinds[1])) {
+            const distance = roomDistance(a.cells, b.cells)
+            if (distance < minDistance) {
+              messages.push(
+                `방 ${a.id}(${a.kind})와 방 ${b.id}(${b.kind})의 거리가 ${distance} (최소 ${minDistance})`,
+              )
+            }
+          }
+        }
+      }
+      return messages
     },
   },
   {

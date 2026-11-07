@@ -136,7 +136,7 @@ type CellSpec = [number, number, RoomKind]
 type Link = [number, number, number, number]
 
 const SPECIAL_CELLS: CellSpec[] = [
-  [7, 1, 'start'],
+  [7, 4, 'start'], // 막다른 방 (입구와 출구는 막다른 방에 둔다)
   [1, 7, 'end'],
   [3, 0, 'event'],
   [4, 6, 'event'],
@@ -166,9 +166,9 @@ const NORMAL_CELLS: [number, number][] = [
   [4, 5],
   [0, 5],
   [0, 4],
+  [7, 1],
   [7, 2],
   [7, 3],
-  [7, 4],
 ]
 /** "행,열-행,열 행,열-행,열 …" 형태의 글자를 연결 목록으로 바꾼다 */
 function parseLinks(text: string): Link[] {
@@ -313,7 +313,7 @@ check('rules: 기준 던전은 위반 0건', () => {
 check('rules: 규칙 목록의 이름이 계획과 같음', () => {
   equal(
     DUNGEON_RULES.map((r) => r.name).join(','),
-    '칸 수,종류별 개수,격자 안·칸 겹침 없음,연결은 이웃한 칸끼리,중복 연결 없음,모든 방이 이어짐,고리에는 허용된 방만,막다른 방 전용 종류,큰 방 모양과 개수,큰 방 없이 2×2 고리 없음',
+    '칸 수,종류별 개수,격자 안·칸 겹침 없음,연결은 이웃한 칸끼리,중복 연결 없음,모든 방이 이어짐,고리에는 허용된 방만,막다른 방 전용 종류,떨어져 있어야 하는 종류,큰 방 모양과 개수,큰 방 없이 2×2 고리 없음',
   )
 })
 
@@ -743,10 +743,10 @@ function fnv1a(text: string): string {
 // 같은 시드가 코드 변경 뒤에도 같은 던전을 만드는지 지키는 값. 공유한 링크가 조용히 다른 던전을
 // 보여 주지 않게 한다. 의도한 변경이면 값을 갱신하고 커밋 메시지에 "같은 시드의 결과가 달라짐"을 적는다.
 const GOLDEN: Record<string, string> = {
-  '000009IX': '4b3dc18d', // 고리 없음
-  '08JAONPS': 'bf4f146a', // 고리만 있음
-  '017WE19M': '4ea11368', // 큰 방 있음
-  '00000000': 'fcd2bc33', // 규칙적인 시드
+  '000009IX': '7f2ba899', // 고리 없음
+  '063HX48E': '6e49f992', // 고리만 있음
+  '017WE19M': 'f826497e', // 큰 방 있음
+  '00000000': 'b6fac70b', // 규칙적인 시드
 }
 
 check('generate: 고정 시드 4개의 결과가 기대값과 같음', () => {
@@ -911,7 +911,8 @@ check('교차 확인: 고리 방·큰 방 후보 탐색이 느린 독립 구현�
     if (loops.length > 0) withLoops++
     if (candidates.length > 0) withCandidates++
   }
-  assert(compared >= 9500, `비교한 던전이 너무 적음: ${compared}`)
+  // 첫 시도에 특수방 배치까지 성공한 던전만 비교한다 (입구·출구 조건 때문에 약 92%)
+  assert(compared >= 9000, `비교한 던전이 너무 적음: ${compared}`)
   assert(withLoops > 0 && withCandidates > 0, '고리나 후보가 하나도 없어서 의미 없는 비교')
 })
 
@@ -1017,6 +1018,59 @@ check('placeSpecials: 막다른 방이 하나도 없으면 null', () => {
     placeSpecials(createRng('7K3F9QZ2', 0), draft, DUNGEON_CONFIG),
     null,
     '막다른 방이 없는데 배치가 성공함',
+  )
+})
+
+// ---- 입구와 출구는 막다른 방에, 서로 멀리 ----
+/** 입구와 출구 사이에 요구하는 최소 격자 거리(맨해튼). config.ts 의 separations 와 같아야 한다 */
+const START_END_MIN_DISTANCE = 6
+const manhattan = (a: { row: number; col: number }, b: { row: number; col: number }) =>
+  Math.abs(a.row - b.row) + Math.abs(a.col - b.col)
+
+check("rules: 입구와 출구가 너무 가까우면 '떨어져 있어야 하는 종류'", () => {
+  // 기준 던전에서 출구를 (1,7) 대신 입구 (7,4) 바로 옆 (7,3) 으로 옮긴다
+  const cells = fixtureCells({ '1,7': 'normal', '7,3': 'end' })
+  const violations = validateDungeon(buildDungeon(cells, LINKS, [5, 0]), FIXTURE_CONFIG)
+  assert(
+    hasViolation(violations, '떨어져 있어야 하는 종류'),
+    `위반이 없음: ${violations.join(' / ')}`,
+  )
+})
+
+check('rules: 멀리 떨어진 기준 던전의 입구·출구는 위반이 아님', () => {
+  const violations = validateDungeon(merged(), FIXTURE_CONFIG)
+  assert(!hasViolation(violations, '떨어져 있어야 하는 종류'), '오탐')
+})
+
+check('placeSpecials: 입구와 출구는 막다른 방이고 서로 6칸 이상 떨어짐', () => {
+  const drafts = placedDrafts()
+  assert(drafts.length >= SAMPLE.length * 0.8, `배치에 성공한 시드가 너무 적음: ${drafts.length}`)
+  for (const { seed, placed } of drafts) {
+    const start = placed.rooms.find((r) => r.kind === 'start')!
+    const end = placed.rooms.find((r) => r.kind === 'end')!
+    equal(degreeOf(placed, start.id), 1, `${seed} 입구의 연결 수`)
+    equal(degreeOf(placed, end.id), 1, `${seed} 출구의 연결 수`)
+    const distance = manhattan(start.cells[0], end.cells[0])
+    assert(distance >= START_END_MIN_DISTANCE, `${seed} 입구-출구 거리 ${distance}`)
+  }
+})
+
+check('placeSpecials: 막다른 방끼리 모두 가까우면 null', () => {
+  // 3×3 안에 모인 나무: 막다른 방이 5개 있지만 서로 멀어야 6칸 이상이라 입구와 출구를 놓을 수 없다
+  const cells: CellSpec[] = [
+    [2, 3, 'normal'],
+    [2, 2, 'normal'],
+    [2, 4, 'normal'],
+    [3, 3, 'normal'],
+    [4, 3, 'normal'],
+    [3, 2, 'normal'],
+    [3, 4, 'normal'],
+  ]
+  const draft = buildDungeon(cells, parseLinks('2,3-2,2 2,3-2,4 2,3-3,3 3,3-4,3 3,3-3,2 3,3-3,4'))
+  equal(
+    placeSpecials(createRng('7K3F9QZ2', 0), draft, DUNGEON_CONFIG),
+    null,
+    '가까운 막다른 방에 놓임',
   )
 })
 
