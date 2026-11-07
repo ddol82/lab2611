@@ -233,6 +233,9 @@ function buildDungeon(cells: CellSpec[], links: Link[], bigRoomAt?: [number, num
 
 const merged = () => buildDungeon(fixtureCells(), LINKS, [5, 0])
 const unmerged = () => buildDungeon(fixtureCells(), LINKS)
+// 손으로 만든 기준 던전은 31칸이다. 실제 설정(DUNGEON_CONFIG)의 칸 수를 바꿔도 이 검사들이
+// 깨지지 않도록, 기준 던전을 검증할 때는 칸 수를 31로 맞춘 이 설정을 쓴다.
+const FIXTURE_CONFIG = { ...DUNGEON_CONFIG, totalCells: 31 }
 const hasViolation = (violations: string[], rule: string) =>
   violations.some((v) => v.startsWith(`[${rule}]`))
 
@@ -303,7 +306,7 @@ check('graph: findLoopRoomIds — 합치기 전 12칸, 합친 뒤 8칸, 시작�
 
 // ---- Task 2: 규칙 검사 ----
 check('rules: 기준 던전은 위반 0건', () => {
-  const violations = validateDungeon(merged(), DUNGEON_CONFIG)
+  const violations = validateDungeon(merged(), FIXTURE_CONFIG)
   assert(violations.length === 0, violations.join(' / '))
 })
 
@@ -316,31 +319,31 @@ check('rules: 규칙 목록의 이름이 계획과 같음', () => {
 
 check("rules: 보스방이 고리 안이면 '고리에는 허용된 방만'", () => {
   const cells = fixtureCells({ '2,1': 'normal', '3,4': 'boss' })
-  const violations = validateDungeon(buildDungeon(cells, LINKS, [5, 0]), DUNGEON_CONFIG)
+  const violations = validateDungeon(buildDungeon(cells, LINKS, [5, 0]), FIXTURE_CONFIG)
   assert(hasViolation(violations, '고리에는 허용된 방만'), `위반이 없음: ${violations.join(' / ')}`)
 })
 
 check("rules: 연결을 끊으면 '모든 방이 이어짐'", () => {
   const links = LINKS.filter((l) => !(l[0] === 2 && l[1] === 3 && l[2] === 2 && l[3] === 2))
-  const violations = validateDungeon(buildDungeon(fixtureCells(), links, [5, 0]), DUNGEON_CONFIG)
+  const violations = validateDungeon(buildDungeon(fixtureCells(), links, [5, 0]), FIXTURE_CONFIG)
   assert(hasViolation(violations, '모든 방이 이어짐'), `위반이 없음: ${violations.join(' / ')}`)
 })
 
 check("rules: 떨어진 칸 연결은 '연결은 이웃한 칸끼리'", () => {
   const links: Link[] = [...LINKS, [7, 4, 5, 6]]
-  const violations = validateDungeon(buildDungeon(fixtureCells(), links, [5, 0]), DUNGEON_CONFIG)
+  const violations = validateDungeon(buildDungeon(fixtureCells(), links, [5, 0]), FIXTURE_CONFIG)
   assert(hasViolation(violations, '연결은 이웃한 칸끼리'), `위반이 없음: ${violations.join(' / ')}`)
 })
 
 check("rules: 일반방 하나를 빼면 '칸 수'", () => {
   const cells = fixtureCells().filter(([r, c]) => !(r === 7 && c === 4))
   const links = LINKS.filter((l) => !(l[2] === 7 && l[3] === 4))
-  const violations = validateDungeon(buildDungeon(cells, links, [5, 0]), DUNGEON_CONFIG)
+  const violations = validateDungeon(buildDungeon(cells, links, [5, 0]), FIXTURE_CONFIG)
   assert(hasViolation(violations, '칸 수'), `위반이 없음: ${violations.join(' / ')}`)
 })
 
 check("rules: 큰 방이 최대 개수를 넘으면 '큰 방 모양과 개수'", () => {
-  const config = { ...DUNGEON_CONFIG, bigRoom: { ...DUNGEON_CONFIG.bigRoom, maxCount: 0 } }
+  const config = { ...FIXTURE_CONFIG, bigRoom: { ...FIXTURE_CONFIG.bigRoom, maxCount: 0 } }
   const violations = validateDungeon(merged(), config)
   assert(hasViolation(violations, '큰 방 모양과 개수'), `위반이 없음: ${violations.join(' / ')}`)
 })
@@ -349,12 +352,12 @@ check("rules: 큰 방이 2×2 모양이 아니면 '큰 방 모양과 개수'", (
   const d = merged()
   const big = d.rooms.find((r) => r.cells.length === 4)!
   big.cells = [0, 1, 2, 3].map((col) => ({ row: 5, col }))
-  const violations = validateDungeon(d, DUNGEON_CONFIG)
+  const violations = validateDungeon(d, FIXTURE_CONFIG)
   assert(hasViolation(violations, '큰 방 모양과 개수'), `위반이 없음: ${violations.join(' / ')}`)
 })
 
 check("rules: 합치지 않은 기준 던전은 '큰 방 없이 2×2 고리 없음'", () => {
-  const violations = validateDungeon(unmerged(), DUNGEON_CONFIG)
+  const violations = validateDungeon(unmerged(), FIXTURE_CONFIG)
   assert(
     hasViolation(violations, '큰 방 없이 2×2 고리 없음'),
     `위반이 없음: ${violations.join(' / ')}`,
@@ -375,7 +378,7 @@ check('seedFromIndex: 8자리 유효 시드이고 서로 다름', () => {
   equal(new Set(SAMPLE).size, SAMPLE.length, '중복 시드')
 })
 
-check('growTree: 31칸, 연결 30개, 모두 이어진 나무', () => {
+check('growTree: 목표 칸 수만큼의 방, 연결은 칸 수 - 1개, 모두 이어진 나무', () => {
   let nulls = 0
   for (const seed of SAMPLE) {
     const tree = growTree(createRng(seed, 0), DUNGEON_CONFIG)
@@ -383,8 +386,8 @@ check('growTree: 31칸, 연결 30개, 모두 이어진 나무', () => {
       nulls++
       continue
     }
-    equal(tree.rooms.length, 31, `${seed} 방 수`)
-    equal(tree.connections.length, 30, `${seed} 연결 수`)
+    equal(tree.rooms.length, DUNGEON_CONFIG.totalCells, `${seed} 방 수`)
+    equal(tree.connections.length, DUNGEON_CONFIG.totalCells - 1, `${seed} 연결 수`)
     equal(isConnected(tree.rooms.length, tree.connections), true, `${seed} 연결성`)
   }
   assert(
@@ -426,9 +429,9 @@ function withLoops(config = DUNGEON_CONFIG) {
   })
 }
 
-check('addLoops: 연결이 30개 이상, 중복 연결 없음, 모두 이어짐', () => {
+check('addLoops: 연결이 칸 수 - 1개 이상, 중복 연결 없음, 모두 이어짐', () => {
   for (const { seed, looped } of withLoops()) {
-    assert(looped.connections.length >= 30, `${seed} 연결이 줄었음`)
+    assert(looped.connections.length >= DUNGEON_CONFIG.totalCells - 1, `${seed} 연결이 줄었음`)
     const pairs = looped.connections.map((cn) => `${Math.min(cn.a, cn.b)}-${Math.max(cn.a, cn.b)}`)
     equal(new Set(pairs).size, pairs.length, `${seed} 중복 연결`)
     equal(isConnected(looped.rooms.length, looped.connections), true, `${seed} 연결성`)
@@ -458,7 +461,9 @@ check('addLoops: 입력 draft는 바뀌지 않음', () => {
 
 check('addLoops: 200개 중 고리가 있는 던전과 없는 던전이 모두 있음', () => {
   const all = withLoops()
-  const looped = all.filter(({ looped }) => looped.connections.length > 30).length
+  const looped = all.filter(
+    ({ looped }) => looped.connections.length > DUNGEON_CONFIG.totalCells - 1,
+  ).length
   assert(looped > 0, '고리가 있는 던전이 하나도 없음')
   assert(looped < all.length, '고리가 없는 던전이 하나도 없음')
 })
@@ -466,11 +471,13 @@ check('addLoops: 200개 중 고리가 있는 던전과 없는 던전이 모두 �
 check('addLoops: 특수방 자리가 모자라지면 고리를 모두 취소', () => {
   const config = {
     ...DUNGEON_CONFIG,
-    specials: [{ kind: 'start' as const, count: 30, allowedInLoop: false }],
+    specials: [
+      { kind: 'start' as const, count: DUNGEON_CONFIG.totalCells - 1, allowedInLoop: false },
+    ],
     loops: { minAttempts: 4, maxAttempts: 4 },
   }
   for (const { seed, looped } of withLoops(config).slice(0, 50)) {
-    equal(looped.connections.length, 30, `${seed} 고리가 취소되지 않음`)
+    equal(looped.connections.length, DUNGEON_CONFIG.totalCells - 1, `${seed} 고리가 취소되지 않음`)
   }
 })
 
@@ -486,14 +493,14 @@ function placedDrafts() {
   })
 }
 
-check('placeSpecials: 종류별 개수와 일반방 25칸', () => {
+check('placeSpecials: 종류별 개수와 나머지 일반방', () => {
   const drafts = placedDrafts()
   assert(drafts.length >= SAMPLE.length * 0.9, `배치에 성공한 시드가 너무 적음: ${drafts.length}`)
   for (const { seed, placed } of drafts) {
     const count = (kind: RoomKind) => placed.rooms.filter((r) => r.kind === kind).length
     equal(
       ['start', 'end', 'boss', 'event', 'secret', 'normal'].map((k) => count(k as RoomKind)).join(),
-      '1,1,1,2,1,25',
+      `1,1,1,2,1,${DUNGEON_CONFIG.totalCells - specialTotal(DUNGEON_CONFIG)}`,
       seed,
     )
   }
@@ -762,7 +769,7 @@ check("rules: 흩어진 4칸은 2×2 큰 방이 아니어서 '큰 방 모양과 
     { row: 5, col: 0 },
     { row: 5, col: 5 },
   ]
-  const violations = validateDungeon(d, DUNGEON_CONFIG)
+  const violations = validateDungeon(d, FIXTURE_CONFIG)
   assert(hasViolation(violations, '큰 방 모양과 개수'), `위반이 없음: ${violations.join(' / ')}`)
 })
 
@@ -791,7 +798,7 @@ check("rules: 같은 방 쌍에 연결이 둘이면 '중복 연결 없음' (방�
   const same = merged()
   same.connections.push({ ...same.connections[0] })
   assert(
-    hasViolation(validateDungeon(same, DUNGEON_CONFIG), '중복 연결 없음'),
+    hasViolation(validateDungeon(same, FIXTURE_CONFIG), '중복 연결 없음'),
     '같은 방향의 중복이 잡히지 않음',
   )
 
@@ -799,13 +806,13 @@ check("rules: 같은 방 쌍에 연결이 둘이면 '중복 연결 없음' (방�
   const first = reversed.connections[0]
   reversed.connections.push({ a: first.b, b: first.a, from: first.to, to: first.from })
   assert(
-    hasViolation(validateDungeon(reversed, DUNGEON_CONFIG), '중복 연결 없음'),
+    hasViolation(validateDungeon(reversed, FIXTURE_CONFIG), '중복 연결 없음'),
     '반대 방향의 중복이 잡히지 않음',
   )
 })
 
 check('rules: 중복이 없는 기준 던전에는 중복 연결 위반이 없음', () => {
-  assert(!hasViolation(validateDungeon(merged(), DUNGEON_CONFIG), '중복 연결 없음'), '오탐')
+  assert(!hasViolation(validateDungeon(merged(), FIXTURE_CONFIG), '중복 연결 없음'), '오탐')
 })
 
 // ---- 탐색 함수 교차 확인 ----
@@ -921,13 +928,13 @@ function touchingPairs(d: DungeonDraft): number {
   return pairs / 2
 }
 
-check('growTree: touchChance 0 이면 모든 방이 부모와만 닿음 (닿는 쌍 = 연결 30개)', () => {
+check('growTree: touchChance 0 이면 모든 방이 부모와만 닿음 (닿는 쌍 = 연결 수)', () => {
   const strict = { ...DUNGEON_CONFIG, growth: { ...DUNGEON_CONFIG.growth, touchChance: 0 } }
   let checked = 0
   for (const seed of SAMPLE) {
     const tree = growTree(createRng(seed, 0), strict)
     if (tree === null) continue
-    equal(touchingPairs(tree), 30, `${seed} 닿는 쌍`)
+    equal(touchingPairs(tree), DUNGEON_CONFIG.totalCells - 1, `${seed} 닿는 쌍`)
     checked++
   }
   assert(checked >= SAMPLE.length * 0.5, `검사한 시드가 너무 적음: ${checked}`)
@@ -961,12 +968,12 @@ const degreeOf = (d: DungeonDraft, id: number) =>
 check("rules: 비밀방이 길 중간(연결 2개 이상)이면 '막다른 방 전용 종류'", () => {
   // 기준 던전에서 비밀방을 막다른 방 (0,3) 대신 길 중간 (0,4) 로 옮긴다
   const cells = fixtureCells({ '0,3': 'normal', '0,4': 'secret' })
-  const violations = validateDungeon(buildDungeon(cells, LINKS, [5, 0]), DUNGEON_CONFIG)
+  const violations = validateDungeon(buildDungeon(cells, LINKS, [5, 0]), FIXTURE_CONFIG)
   assert(hasViolation(violations, '막다른 방 전용 종류'), `위반이 없음: ${violations.join(' / ')}`)
 })
 
 check('rules: 막다른 방에 있는 비밀방은 위반이 아님', () => {
-  assert(!hasViolation(validateDungeon(merged(), DUNGEON_CONFIG), '막다른 방 전용 종류'), '오탐')
+  assert(!hasViolation(validateDungeon(merged(), FIXTURE_CONFIG), '막다른 방 전용 종류'), '오탐')
 })
 
 check('placeSpecials: 비밀방은 항상 연결이 하나뿐인 막다른 방', () => {
