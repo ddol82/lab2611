@@ -1,5 +1,6 @@
 import { specialTotal, type DungeonConfig } from './config.ts'
 import { areAdjacent, cellKey, findLoopRoomIds, isConnected } from './graph.ts'
+import { findBigRoomCandidates } from './mergeBigRoom.ts'
 import type { Cell, DungeonDraft, RoomKind } from './types.ts'
 
 export interface Rule {
@@ -10,8 +11,6 @@ export interface Rule {
 
 const cellsOfKind = (d: DungeonDraft, kind: RoomKind) =>
   d.rooms.filter((r) => r.kind === kind).reduce((sum, r) => sum + r.cells.length, 0)
-
-const pairKey = (a: number, b: number) => (a < b ? `${a}-${b}` : `${b}-${a}`)
 
 function isSquare(cells: readonly Cell[], side: number): boolean {
   if (cells.length !== side * side) return false
@@ -121,29 +120,11 @@ export const DUNGEON_RULES: readonly Rule[] = [
   },
   {
     name: '큰 방 없이 2×2 고리 없음',
-    check: (d) => {
+    check: (d, c) => {
       if (d.rooms.some((r) => r.cells.length > 1)) return []
-      const roomAt = new Map<string, number>()
-      for (const room of d.rooms) for (const cell of room.cells) roomAt.set(cellKey(cell), room.id)
-      const linked = new Set(d.connections.map((cn) => pairKey(cn.a, cn.b)))
-      const messages: string[] = []
-      for (let row = 0; row < d.size - 1; row++) {
-        for (let col = 0; col < d.size - 1; col++) {
-          // 좌상 → 우상 → 우하 → 좌하 순서로 둘레를 한 바퀴
-          const ring = [
-            roomAt.get(cellKey({ row, col })),
-            roomAt.get(cellKey({ row, col: col + 1 })),
-            roomAt.get(cellKey({ row: row + 1, col: col + 1 })),
-            roomAt.get(cellKey({ row: row + 1, col })),
-          ]
-          if (ring.some((id) => id === undefined)) continue
-          const ids = ring as number[]
-          if (ids.every((id, i) => linked.has(pairKey(id, ids[(i + 1) % 4])))) {
-            messages.push(`합치지 않은 2×2 고리 (${row},${col})`)
-          }
-        }
-      }
-      return messages
+      return findBigRoomCandidates(d, c).map(
+        ({ row, col }) => `합치지 않은 2×2 고리 (${row},${col})`,
+      )
     },
   },
 ]

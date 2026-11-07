@@ -3,6 +3,8 @@
 import { addLoops } from './addLoops.ts'
 import { DUNGEON_CONFIG, specialTotal } from './config.ts'
 import { growTree } from './growTree.ts'
+import { findBigRoomCandidates, mergeBigRoom } from './mergeBigRoom.ts'
+import { placeSpecials } from './placeSpecials.ts'
 import {
   adjacencyList,
   areAdjacent,
@@ -160,13 +162,16 @@ const NORMAL_CELLS: [number, number][] = [
   [7, 3],
   [7, 4],
 ]
-const LINKS: Link[] = (
+/** "행,열-행,열 행,열-행,열 …" 형태의 글자를 연결 목록으로 바꾼다 */
+function parseLinks(text: string): Link[] {
+  return text.split(' ').map((s) => s.split('-').flatMap((p) => p.split(',').map(Number)) as Link)
+}
+
+const LINKS: Link[] = parseLinks(
   '7,1-6,1 6,1-5,1 5,1-5,2 5,2-5,3 5,3-4,3 4,3-3,3 3,3-3,4 3,4-3,5 3,5-2,5 2,5-1,5 1,5-1,6 1,6-1,7 ' +
-  '6,1-6,0 6,0-5,0 5,0-4,0 4,0-3,0 5,3-5,4 5,4-5,5 5,5-5,6 5,6-4,6 3,3-2,3 2,3-2,2 2,2-2,1 3,5-4,5 ' +
-  '1,5-0,5 0,5-0,4 0,4-0,3 7,1-7,2 7,2-7,3 7,3-7,4 5,0-5,1 4,5-5,5'
+    '6,1-6,0 6,0-5,0 5,0-4,0 4,0-3,0 5,3-5,4 5,4-5,5 5,5-5,6 5,6-4,6 3,3-2,3 2,3-2,2 2,2-2,1 3,5-4,5 ' +
+    '1,5-0,5 0,5-0,4 0,4-0,3 7,1-7,2 7,2-7,3 7,3-7,4 5,0-5,1 4,5-5,5',
 )
-  .split(' ')
-  .map((s) => s.split('-').flatMap((p) => p.split(',').map(Number)) as Link)
 
 /** 기준 칸 목록. overrides 는 "행,열" → 종류로 일부 칸의 종류를 바꾼다 */
 function fixtureCells(overrides: Record<string, RoomKind> = {}): CellSpec[] {
@@ -458,6 +463,153 @@ check('addLoops: 특수방 자리가 모자라지면 고리를 모두 취소', (
   }
   for (const { seed, looped } of withLoops(config).slice(0, 50)) {
     equal(looped.connections.length, 30, `${seed} 고리가 취소되지 않음`)
+  }
+})
+
+// ---- Task 4: 특수방 고르기, 큰 방 합치기 ----
+/** 가지 나무 → 고리 → 특수방까지 만든 초안. 나무나 배치에 실패한 시드는 건너뛴다 */
+function placedDrafts() {
+  return SAMPLE.flatMap((seed) => {
+    const rng = createRng(seed, 0)
+    const tree = growTree(rng, DUNGEON_CONFIG)
+    if (tree === null) return []
+    const placed = placeSpecials(rng, addLoops(rng, tree, DUNGEON_CONFIG), DUNGEON_CONFIG)
+    return placed === null ? [] : [{ seed, rng, placed }]
+  })
+}
+
+check('placeSpecials: 종류별 개수와 일반방 25칸', () => {
+  const drafts = placedDrafts()
+  assert(drafts.length >= SAMPLE.length * 0.9, `배치에 성공한 시드가 너무 적음: ${drafts.length}`)
+  for (const { seed, placed } of drafts) {
+    const count = (kind: RoomKind) => placed.rooms.filter((r) => r.kind === kind).length
+    equal(
+      ['start', 'end', 'boss', 'event', 'secret', 'normal'].map((k) => count(k as RoomKind)).join(),
+      '1,1,1,2,1,25',
+      seed,
+    )
+  }
+})
+
+check('placeSpecials: 특수방은 모두 고리 밖', () => {
+  for (const { seed, placed } of placedDrafts()) {
+    const loops = findLoopRoomIds(placed.rooms.length, placed.connections)
+    for (const room of placed.rooms) {
+      assert(
+        room.kind === 'normal' || !loops.has(room.id),
+        `${seed} 방 ${room.id}(${room.kind}) 가 고리 안`,
+      )
+    }
+  }
+})
+
+check('placeSpecials: 고리 밖 방이 모자라면 null', () => {
+  // 8칸 고리 + 5칸 꼬리: 고리 밖 방이 5개뿐이라 특수방 6개를 놓을 수 없다
+  const ring: CellSpec[] = [
+    [0, 0, 'normal'],
+    [0, 1, 'normal'],
+    [0, 2, 'normal'],
+    [1, 2, 'normal'],
+    [2, 2, 'normal'],
+    [2, 1, 'normal'],
+    [2, 0, 'normal'],
+    [1, 0, 'normal'],
+  ]
+  const tail: CellSpec[] = [3, 4, 5, 6, 7].map((row): CellSpec => [row, 0, 'normal'])
+  const draft = buildDungeon(
+    [...ring, ...tail],
+    parseLinks(
+      '0,0-0,1 0,1-0,2 0,2-1,2 1,2-2,2 2,2-2,1 2,1-2,0 2,0-1,0 1,0-0,0 ' +
+        '2,0-3,0 3,0-4,0 4,0-5,0 5,0-6,0 6,0-7,0',
+    ),
+  )
+  equal(placeSpecials(createRng('7K3F9QZ2', 0), draft, DUNGEON_CONFIG), null)
+})
+
+check('findBigRoomCandidates: 기준 던전의 합치기 전 초안에서 후보가 (5,0) 하나', () => {
+  equal(
+    JSON.stringify(findBigRoomCandidates(unmerged(), DUNGEON_CONFIG)),
+    JSON.stringify([{ row: 5, col: 0 }]),
+  )
+})
+
+// 2×3 칸이 모두 이어진 초안: 2×2 후보가 (0,0)과 (0,1) 두 개로 겹친다
+const BLOCK_2X3 = () =>
+  buildDungeon(
+    [0, 1].flatMap((row) => [0, 1, 2].map((col): CellSpec => [row, col, 'normal'])),
+    parseLinks('0,0-0,1 0,1-0,2 1,0-1,1 1,1-1,2 0,0-1,0 0,1-1,1 0,2-1,2'),
+  )
+
+check('mergeBigRoom: 겹치는 2×3 초안에서 (0,0) 또는 (0,1)이 합쳐짐', () => {
+  equal(
+    JSON.stringify(findBigRoomCandidates(BLOCK_2X3(), DUNGEON_CONFIG)),
+    JSON.stringify([
+      { row: 0, col: 0 },
+      { row: 0, col: 1 },
+    ]),
+  )
+  const chosen = new Set<string>()
+  for (const seed of SAMPLE.slice(0, 20)) {
+    const draft = BLOCK_2X3()
+    const result = mergeBigRoom(createRng(seed, 0), draft, DUNGEON_CONFIG)
+    const bigRooms = result.rooms.filter((r) => r.cells.length === 4)
+    equal(bigRooms.length, 1, `${seed} 큰 방 수`)
+    equal(
+      result.rooms.reduce((sum, r) => sum + r.cells.length, 0),
+      6,
+      `${seed} 칸 수 보존`,
+    )
+    equal(result.rooms.map((r) => r.id).join(), '0,1,2', `${seed} 방 번호`)
+    chosen.add(cellKey(bigRooms[0].cells[0]))
+  }
+  equal([...chosen].sort().join('|'), '0,0|0,1', '두 후보가 모두 골라져야 함')
+})
+
+check('mergeBigRoom: 합친 뒤 안쪽 연결과 중복 연결이 없음', () => {
+  for (const draft of [BLOCK_2X3(), unmerged()]) {
+    const result = mergeBigRoom(createRng('7K3F9QZ2', 0), draft, DUNGEON_CONFIG)
+    const pairs = result.connections.map((cn) => `${Math.min(cn.a, cn.b)}-${Math.max(cn.a, cn.b)}`)
+    equal(new Set(pairs).size, pairs.length, '중복 연결')
+    assert(
+      result.connections.every((cn) => cn.a !== cn.b),
+      '큰 방 안쪽 연결이 남음',
+    )
+    equal(isConnected(result.rooms.length, result.connections), true)
+  }
+})
+
+check('mergeBigRoom: 후보가 없으면 입력 그대로', () => {
+  const tree = growTree(createRng(SAMPLE[0], 0), DUNGEON_CONFIG)!
+  const result = mergeBigRoom(createRng(SAMPLE[0], 1), tree, DUNGEON_CONFIG)
+  equal(JSON.stringify(result), JSON.stringify(tree))
+})
+
+check('mergeBigRoom: 같은 시드의 rng면 같은 결과', () => {
+  for (const seed of SAMPLE.slice(0, 20)) {
+    const a = JSON.stringify(mergeBigRoom(createRng(seed, 0), BLOCK_2X3(), DUNGEON_CONFIG))
+    const b = JSON.stringify(mergeBigRoom(createRng(seed, 0), BLOCK_2X3(), DUNGEON_CONFIG))
+    equal(a, b, seed)
+  }
+})
+
+check('mergeBigRoom: maxCount 0 이면 합치지 않고, side 가 2가 아니면 오류', () => {
+  const none = { ...DUNGEON_CONFIG, bigRoom: { side: 2, maxCount: 0 } }
+  equal(mergeBigRoom(createRng('7K3F9QZ2', 0), unmerged(), none).rooms.length, 31)
+  const wide = { ...DUNGEON_CONFIG, bigRoom: { side: 3, maxCount: 1 } }
+  let threw = false
+  try {
+    mergeBigRoom(createRng('7K3F9QZ2', 0), unmerged(), wide)
+  } catch {
+    threw = true
+  }
+  assert(threw, 'side 3 에서 오류가 나지 않음')
+})
+
+check('1~4단계: 시드 200개 결과가 규칙 위반 0건', () => {
+  for (const { seed, rng, placed } of placedDrafts()) {
+    const result = mergeBigRoom(rng, placed, DUNGEON_CONFIG)
+    const violations = validateDungeon(result, DUNGEON_CONFIG)
+    assert(violations.length === 0, `${seed}: ${violations.join(' / ')}`)
   }
 })
 
