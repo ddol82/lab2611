@@ -2,26 +2,25 @@ import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import DungeonMap from '@/experiments/dungeon-generator/DungeonMap'
 import RoomPreview from '@/experiments/dungeon-generator/RoomPreview'
-import SeedBar from '@/experiments/dungeon-generator/SeedBar'
+import SeedBar, { type CopyState } from '@/experiments/dungeon-generator/SeedBar'
 import { generateDungeon } from '@/experiments/dungeon-generator/generate'
-import {
-  isValidSeed,
-  normalizeSeedInput,
-  randomSeed,
-  resolveSeedParam,
-} from '@/experiments/dungeon-generator/seed'
+import { isValidSeed, randomSeed, resolveSeedParam } from '@/experiments/dungeon-generator/seed'
 import styles from './DungeonGenerator.module.css'
-
-type CopyState = 'idle' | 'copied' | 'failed'
 
 export default function DungeonGenerator() {
   const [params, setParams] = useSearchParams()
-  // 주소에 유효한 시드가 있으면 그 시드로, 없거나 형식이 틀리면 랜덤 시드로 시작한다
-  const [applied, setApplied] = useState(() => resolveSeedParam(params.get('seed')) ?? randomSeed())
-  const [input, setInput] = useState(applied)
+  // 주소에 시드가 없거나 형식이 틀릴 때 대신 쓸 랜덤 시드. 이 화면이 열려 있는 동안 같은 값이다
+  const [fallbackSeed] = useState(() => randomSeed())
+  // 적용된 시드는 주소(?seed=)가 기준이다. 새로고침·뒤로 가기·다른 링크로 주소가 바뀌면 따라간다
+  const applied = resolveSeedParam(params.get('seed')) ?? fallbackSeed
+  // 입력창에서 고치는 중인 글자. 적용된 시드가 바뀌면 버리고 적용된 시드를 보여 준다
+  const [draft, setDraft] = useState<{ base: string; text: string } | null>(null)
+  // 적용된 시드가 바뀌는 순간 버린다. (나중에 같은 시드로 돌아와도 예전 글자가 되살아나지 않게)
+  if (draft !== null && draft.base !== applied) setDraft(null)
+  const input = draft !== null && draft.base === applied ? draft.text : applied
   const [copyState, setCopyState] = useState<CopyState>('idle')
 
-  // 주소의 seed 를 지금 적용된 시드와 맞춘다. 주소 기록이 쌓이지 않게 바꿔 쓴다
+  // 주소가 비었거나 형식이 틀렸거나 소문자면 지금 쓰는 시드로 고쳐 쓴다. 주소 기록은 쌓지 않는다
   useEffect(() => {
     if (params.get('seed') !== applied) setParams({ seed: applied }, { replace: true })
   }, [applied, params, setParams])
@@ -41,10 +40,7 @@ export default function DungeonGenerator() {
     }
   }, [applied])
 
-  const apply = (seed: string) => {
-    setInput(seed)
-    setApplied(seed)
-  }
+  const apply = (seed: string) => setParams({ seed }, { replace: true })
 
   const copyLink = () => {
     const url = `${window.location.origin}${window.location.pathname}?seed=${applied}`
@@ -63,7 +59,7 @@ export default function DungeonGenerator() {
         value={input}
         canGenerate={isValidSeed(input)}
         copyState={copyState}
-        onChange={(raw) => setInput(normalizeSeedInput(raw))}
+        onChange={(text) => setDraft({ base: applied, text })}
         onGenerate={() => apply(input)}
         onRandom={() => apply(randomSeed())}
         onCopyLink={copyLink}
