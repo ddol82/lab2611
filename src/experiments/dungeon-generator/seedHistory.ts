@@ -17,8 +17,8 @@ export function addToHistory(history: readonly string[], seed: string): string[]
   return [seed, ...history].slice(0, HISTORY_LIMIT)
 }
 
-/** 저장된 글자를 목록으로 되돌린다. 망가졌거나 엉뚱한 값은 걸러 낸다 */
-export function parseHistory(raw: string | null): string[] {
+/** 저장된 글자를 시드 목록으로 되돌린다. 망가졌거나 엉뚱한 값은 걸러 내고 limit 개까지만 남긴다 */
+export function parseSeedList(raw: string | null, limit: number): string[] {
   if (raw === null) return []
   let value: unknown
   try {
@@ -30,7 +30,7 @@ export function parseHistory(raw: string | null): string[] {
   const seeds = value.filter(
     (item): item is string => typeof item === 'string' && isValidSeed(item),
   )
-  return [...new Set(seeds)].slice(0, HISTORY_LIMIT)
+  return [...new Set(seeds)].slice(0, limit)
 }
 
 /** 브라우저 저장소. 사생활 보호 모드 등으로 접근 자체가 막히면 null */
@@ -42,20 +42,32 @@ export function browserStorage(): HistoryStorage | null {
   }
 }
 
-/** 저장소에서 히스토리를 읽는다. 저장소가 없거나 읽기에 실패하면 빈 목록 */
-export function loadHistory(storage: HistoryStorage | null): string[] {
+/** 저장소에서 시드 목록을 읽는다. 저장소가 없거나 읽기에 실패하면 빈 목록 */
+export function loadSeedList(storage: HistoryStorage | null, key: string, limit: number): string[] {
   try {
-    return parseHistory(storage?.getItem(STORAGE_KEY) ?? null)
+    return parseSeedList(storage?.getItem(key) ?? null, limit)
   } catch {
     return []
   }
 }
 
-/** 저장소에 히스토리를 쓴다. 실패해도 화면은 계속 쓸 수 있어야 하므로 조용히 넘어간다 */
-export function saveHistory(storage: HistoryStorage | null, history: readonly string[]): void {
+/** 저장소에 시드 목록을 쓴다. 실패해도 화면은 계속 쓸 수 있어야 하므로 조용히 넘어간다 */
+export function saveSeedList(
+  storage: HistoryStorage | null,
+  key: string,
+  seeds: readonly string[],
+): void {
   try {
-    storage?.setItem(STORAGE_KEY, JSON.stringify(history))
+    storage?.setItem(key, JSON.stringify(seeds))
   } catch {
     // 저장 공간이 없거나 막힌 경우: 이번 방문 동안만 기억한다
   }
 }
+
+export const parseHistory = (raw: string | null): string[] => parseSeedList(raw, HISTORY_LIMIT)
+
+export const loadHistory = (storage: HistoryStorage | null): string[] =>
+  loadSeedList(storage, STORAGE_KEY, HISTORY_LIMIT)
+
+export const saveHistory = (storage: HistoryStorage | null, history: readonly string[]): void =>
+  saveSeedList(storage, STORAGE_KEY, history)

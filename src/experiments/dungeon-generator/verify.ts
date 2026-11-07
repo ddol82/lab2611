@@ -1,6 +1,13 @@
 // 던전 생성기 검증 스크립트. `npm run verify:dungeon` 으로 실행한다.
 // 테스트 도구 없이 Node 가 TypeScript 를 바로 실행한다. (node:* import 와 process 는 쓰지 않는다)
 import { addLoops } from './addLoops.ts'
+import {
+  FAVORITE_LIMIT,
+  canToggleFavorite,
+  loadFavorites,
+  saveFavorites,
+  toggleFavorite,
+} from './favoriteSeeds.ts'
 import { compositionOf, resolveConfig, rollComposition } from './composition.ts'
 import { DUNGEON_CONFIG, DUNGEON_VARIATION, specialTotal, uniformChoices } from './config.ts'
 import { generateDungeon } from './generate.ts'
@@ -224,6 +231,71 @@ check('history: 저장소를 쓸 수 없어도 던지지 않음', () => {
   saveHistory(broken, ['AAAAAAAA']) // 던지면 검사 실패
   equal(loadHistory(null).length, 0, '저장소가 없는 환경')
   saveHistory(null, ['AAAAAAAA'])
+})
+
+// ---- 관심 시드 ----
+check('favorites: 추가하면 맨 앞에 들어가고, 한 번 더 토글하면 빠짐', () => {
+  const added = toggleFavorite(['AAAAAAAA', 'BBBBBBBB'], 'CCCCCCCC')
+  equal(added.join(), 'CCCCCCCC,AAAAAAAA,BBBBBBBB')
+  equal(toggleFavorite(added, 'CCCCCCCC').join(), 'AAAAAAAA,BBBBBBBB')
+  equal(toggleFavorite(added, 'AAAAAAAA').join(), 'CCCCCCCC,BBBBBBBB', '가운데 것도 제거')
+  equal(toggleFavorite([], 'AAAAAAAA').join(), 'AAAAAAAA')
+})
+
+check('favorites: 10개가 차면 새 시드는 들어가지 않고 목록은 그대로', () => {
+  equal(FAVORITE_LIMIT, 10)
+  let favorites: string[] = []
+  for (let i = 0; i < 10; i++) favorites = toggleFavorite(favorites, seedOf(i))
+  equal(favorites.length, 10)
+  equal(favorites[0], seedOf(9), '가장 최근에 넣은 것이 맨 앞')
+  const blocked = toggleFavorite(favorites, seedOf(99))
+  equal(blocked.join(), favorites.join(), '가득 차면 오래된 것을 밀어내지 않고 그대로')
+  assert(!blocked.includes(seedOf(99)), '넘치는 시드가 들어감')
+  equal(canToggleFavorite(favorites, seedOf(99)), false, '가득 차서 추가 불가')
+  equal(canToggleFavorite(favorites, seedOf(3)), true, '이미 있는 시드는 해제할 수 있음')
+  equal(canToggleFavorite(favorites.slice(1), seedOf(99)), true, '9개면 추가 가능')
+  // 가득 찬 목록에서 하나를 빼면 다시 추가할 수 있다
+  const freed = toggleFavorite(favorites, seedOf(3))
+  equal(freed.length, 9)
+  equal(toggleFavorite(freed, seedOf(99))[0], seedOf(99))
+})
+
+check('favorites: toggleFavorite 는 입력 배열을 바꾸지 않음', () => {
+  const original = ['AAAAAAAA', 'BBBBBBBB']
+  toggleFavorite(original, 'AAAAAAAA')
+  toggleFavorite(original, 'CCCCCCCC')
+  equal(original.join(), 'AAAAAAAA,BBBBBBBB')
+})
+
+check('favorites: 저장하고 다시 읽으면 같은 목록, 망가진 값은 걸러 냄', () => {
+  const storage = fakeStorage()
+  saveFavorites(storage, ['CCCCCCCC', 'BBBBBBBB', 'AAAAAAAA'])
+  equal(loadFavorites(storage).join(), 'CCCCCCCC,BBBBBBBB,AAAAAAAA')
+  equal(loadFavorites(fakeStorage()).length, 0, '저장한 적 없으면 빈 목록')
+  const key = [...storage.data.keys()][0]
+  const broken = (raw: string) => loadFavorites(fakeStorage({ [key]: raw })).join()
+  equal(broken('{깨진 json'), '', '깨진 JSON')
+  equal(broken('{"a":1}'), '', '배열이 아님')
+  equal(broken(JSON.stringify(['AAAAAAAA', 5, 'abc', 'AAAAAAAA', 'BBBBBBBB'])), 'AAAAAAAA,BBBBBBBB')
+  const many = Array.from({ length: 30 }, (_, i) => seedOf(i))
+  equal(broken(JSON.stringify(many)).split(',').length, 10, '10개로 자름')
+})
+
+check('favorites: 최근 시드와 같은 저장소에 따로 저장됨', () => {
+  const storage = fakeStorage()
+  saveHistory(storage, ['AAAAAAAA', 'BBBBBBBB'])
+  saveFavorites(storage, ['CCCCCCCC'])
+  equal(storage.data.size, 2, '저장 키가 서로 달라야 함')
+  equal(loadHistory(storage).join(), 'AAAAAAAA,BBBBBBBB')
+  equal(loadFavorites(storage).join(), 'CCCCCCCC')
+})
+
+check('favorites: 저장소를 쓸 수 없어도 던지지 않음', () => {
+  const broken = fakeStorage({}, true)
+  equal(loadFavorites(broken).length, 0, '읽기')
+  saveFavorites(broken, ['AAAAAAAA']) // 던지면 검사 실패
+  equal(loadFavorites(null).length, 0, '저장소가 없는 환경')
+  saveFavorites(null, ['AAAAAAAA'])
 })
 
 // ---- Task 2: 기준 던전(손으로 만든 정답) ----
