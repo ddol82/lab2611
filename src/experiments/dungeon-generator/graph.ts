@@ -21,6 +21,16 @@ export function areAdjacent(a: Cell, b: Cell): boolean {
   return Math.abs(a.row - b.row) + Math.abs(a.col - b.col) === 1
 }
 
+/** 격자에서 상하좌우로 걸어야 하는 칸 수(맨해튼 거리) */
+export function manhattan(a: Cell, b: Cell): number {
+  return Math.abs(a.row - b.row) + Math.abs(a.col - b.col)
+}
+
+/** 두 방(여러 칸일 수 있음) 사이의 가장 가까운 칸 거리 */
+export function roomDistance(a: readonly Cell[], b: readonly Cell[]): number {
+  return Math.min(...a.flatMap((cellA) => b.map((cellB) => manhattan(cellA, cellB))))
+}
+
 export function adjacencyList(roomCount: number, connections: readonly Connection[]): number[][] {
   const adjacency: number[][] = Array.from({ length: roomCount }, () => [])
   for (const { a, b } of connections) {
