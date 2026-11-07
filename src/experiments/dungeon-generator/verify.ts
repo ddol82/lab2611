@@ -10,6 +10,14 @@ import {
 } from './favoriteSeeds.ts'
 import { compositionOf, resolveConfig, rollComposition } from './composition.ts'
 import { DUNGEON_CONFIG, DUNGEON_VARIATION, specialTotal, uniformChoices } from './config.ts'
+import {
+  revealOf,
+  roomIdAt,
+  startExploration,
+  stepThrough,
+  teleportTo,
+  type Exploration,
+} from './exploration.ts'
 import { generateDungeon } from './generate.ts'
 import { growTree } from './growTree.ts'
 import { findBigRoomCandidates, mergeBigRoom } from './mergeBigRoom.ts'
@@ -22,7 +30,28 @@ import {
   isConnected,
   neighborsOf,
 } from './graph.ts'
+import { MAP_PREVIEW_KEY, loadMapPreview, saveMapPreview } from './mapPreview.ts'
 import { createRng } from './rng.ts'
+import {
+  PREVIEW_CELLS,
+  VIEW_CELLS,
+  WALL,
+  entryOffset,
+  ringBoxes,
+  roomDoors,
+  roomGridSize,
+  scrollOffset,
+  wallRuns,
+  type Side,
+} from './roomView.ts'
+import {
+  REDUCED_MOTION_KEY,
+  loadReducedMotion,
+  parseReducedMotion,
+  resolveReducedMotion,
+  saveReducedMotion,
+} from './motionPreference.ts'
+import { FADE_MS, SLIDE_MS, cameraAt, moveDuration, planMove, slidePlan } from './roomTransition.ts'
 import { DUNGEON_RULES, validateDungeon } from './rules.ts'
 import {
   canTypeIntoSeed,
@@ -1391,6 +1420,726 @@ check('placeSpecials: 막다른 방끼리 모두 가까우면 null', () => {
     null,
     '가까운 막다른 방에 놓임',
   )
+})
+
+// ---- 방 미리보기: 문·벽·스크롤 ----
+const idAt = (d: Dungeon, row: number, col: number) =>
+  d.rooms.find((room) => room.cells.some((c) => c.row === row && c.col === col))!.id
+const SIDES: Side[] = ['N', 'E', 'S', 'W']
+const OPPOSITE: Record<Side, Side> = { N: 'S', E: 'W', S: 'N', W: 'E' }
+const STEP: Record<Side, [number, number]> = { N: [-1, 0], E: [0, 1], S: [1, 0], W: [0, -1] }
+const walkDungeons = SAMPLE.map((seed) => generateDungeon(seed))
+
+check('roomView: 1×1 방은 8칸, 큰 방은 16칸 격자', () => {
+  const d = merged()
+  equal(PREVIEW_CELLS, 8, '화면에 보이는 칸')
+  equal(roomGridSize(d.rooms[idAt(d, 7, 4)]), 8, '1×1')
+  equal(roomGridSize(d.rooms[idAt(d, 5, 0)]), 16, '큰 방')
+})
+
+check('roomView: 문은 연결된 칸의 변 가운데 두 칸 (기준 던전 입구방)', () => {
+  const d = merged()
+  const doors = roomDoors(d, idAt(d, 7, 4))
+  equal(doors.length, 1, '입구방의 문 수')
+  equal(doors[0].side, 'W', '변')
+  equal(doors[0].offset, 3, '시작 칸')
+  equal(doors[0].secret, false, '비밀 여부')
+  equal(doors[0].toRoom, idAt(d, 7, 3), '건너편 방')
+  assert(doors[0].to.row === 7 && doors[0].to.col === 3, '건너편 칸')
+})
+
+check('roomView: 큰 방의 문은 연결된 칸 기준 위치 (북 3, 동 3, 남 11)', () => {
+  const d = merged()
+  const doors = roomDoors(d, idAt(d, 5, 0))
+  equal(doors.length, 3, '큰 방의 문 수')
+  const find = (side: Side) => doors.find((door) => door.side === side)
+  equal(find('N')?.offset, 3, '(5,0) 위쪽 → (4,0)')
+  equal(find('E')?.offset, 3, '(5,1) 오른쪽 → (5,2)')
+  equal(find('S')?.offset, 11, '(6,1) 아래쪽 → (7,1)')
+  assert(find('W') === undefined, '왼쪽 문은 없음')
+})
+
+check('roomView: 비밀방으로 가는 문과 비밀방 쪽 문은 secret', () => {
+  const d = merged()
+  const toSecret = roomDoors(d, idAt(d, 0, 4)).find((door) => door.toRoom === idAt(d, 0, 3))
+  equal(toSecret?.secret, true, '비밀방으로 가는 문')
+  const back = roomDoors(d, idAt(d, 0, 3))
+  equal(back.length, 1, '비밀방의 문 수')
+  equal(back[0].secret, true, '비밀방에서 나오는 문')
+  const normal = roomDoors(d, idAt(d, 0, 4)).find((door) => door.toRoom === idAt(d, 0, 5))
+  equal(normal?.secret, false, '일반 문')
+})
+
+check('roomView: wallRuns — 문 자리만 비우고 비밀 문은 벽으로 이어짐', () => {
+  const d = merged()
+  const start = roomDoors(d, idAt(d, 7, 4))
+  equal(JSON.stringify(wallRuns(8, start, 'W')), '[[0,3],[5,8]]', '문 하나')
+  equal(JSON.stringify(wallRuns(8, start, 'N')), '[[0,8]]', '문 없는 변')
+  const big = roomDoors(d, idAt(d, 5, 0))
+  equal(JSON.stringify(wallRuns(16, big, 'S')), '[[0,11],[13,16]]', '큰 방 남쪽')
+  const secret = roomDoors(d, idAt(d, 0, 3))
+  equal(JSON.stringify(wallRuns(8, secret, secret[0].side)), '[[0,8]]', '비밀 문은 벽')
+})
+
+check('roomView: scrollOffset — 1·7번째 칸 경계에서 최대, 사이는 선형', () => {
+  for (const p of [0, 3.3, 8]) equal(scrollOffset(p, 8), 0, `8칸 방 ${p}`)
+  equal(scrollOffset(0, 16), 0, '맨 왼쪽')
+  equal(scrollOffset(1, 16), 0, '첫째·둘째 칸 사이 선')
+  equal(scrollOffset(2.5, 16), 2, '선형')
+  equal(scrollOffset(4, 16), 4, '가운데')
+  equal(scrollOffset(7, 16), 8, '일곱째·여덟째 칸 사이 선')
+  equal(scrollOffset(8, 16), 8, '맨 오른쪽')
+  equal(scrollOffset(-3, 16), 0, '밖으로 나가도 범위 안')
+  equal(scrollOffset(99, 16), 8, '밖으로 나가도 범위 안')
+  let last = -1
+  for (let p = 0; p <= 8; p += 0.25) {
+    const value = scrollOffset(p, 16)
+    assert(value >= last, `줄어듦 ${p}`)
+    last = value
+  }
+})
+
+check('roomView: entryOffset — 들어온 칸이 있는 쪽 끝에서 시작', () => {
+  const d = merged()
+  const big = d.rooms[idAt(d, 5, 0)]
+  const at = (row: number, col: number) => JSON.stringify(entryOffset(big, { row, col }))
+  equal(at(5, 0), '{"x":0,"y":0}', '좌상')
+  equal(at(5, 1), '{"x":8,"y":0}', '우상')
+  equal(at(6, 0), '{"x":0,"y":8}', '좌하')
+  equal(at(6, 1), '{"x":8,"y":8}', '우하')
+  const small = d.rooms[idAt(d, 7, 4)]
+  equal(JSON.stringify(entryOffset(small, { row: 7, col: 4 })), '{"x":0,"y":0}', '1×1')
+})
+
+check('roomView: 시드 200개 — 문은 이웃 방과 짝이 맞고 겹치지 않음', () => {
+  for (const d of walkDungeons) {
+    for (const room of d.rooms) {
+      const doors = roomDoors(d, room.id)
+      const size = roomGridSize(room)
+      const incident = d.connections.filter((cn) => cn.a === room.id || cn.b === room.id)
+      equal(doors.length, incident.length, `${d.seed} 방${room.id} 문 수`)
+      for (const side of SIDES) {
+        const offsets = doors
+          .filter((door) => door.side === side)
+          .map((door) => door.offset)
+          .sort((x, y) => x - y)
+        offsets.forEach((offset, i) => {
+          assert(offset >= 0 && offset + 2 <= size, `${d.seed} 방${room.id} 범위 ${offset}`)
+          if (i > 0) assert(offset - offsets[i - 1] >= 2, `${d.seed} 방${room.id} 문이 겹침`)
+        })
+      }
+      for (const door of doors) {
+        const [dr, dc] = STEP[door.side]
+        assert(
+          room.cells.some((c) => c.row === door.from.row && c.col === door.from.col),
+          `${d.seed} from 이 방 밖`,
+        )
+        assert(
+          door.to.row === door.from.row + dr && door.to.col === door.from.col + dc,
+          `${d.seed} 방${room.id} 변과 건너편 칸이 안 맞음`,
+        )
+        equal(roomIdAt(d, door.to), door.toRoom, `${d.seed} 건너편 방`)
+        const mirror = roomDoors(d, door.toRoom).find(
+          (m) =>
+            m.toRoom === room.id &&
+            m.side === OPPOSITE[door.side] &&
+            m.from.row === door.to.row &&
+            m.from.col === door.to.col &&
+            m.to.row === door.from.row &&
+            m.to.col === door.from.col,
+        )
+        assert(mirror !== undefined, `${d.seed} 방${room.id} 돌아오는 문이 없음`)
+        equal(mirror.secret, door.secret, `${d.seed} 비밀 여부 불일치`)
+      }
+    }
+  }
+})
+
+check('roomView: 시드 200개 — 둘레는 벽과 일반 문으로 정확히 채워짐', () => {
+  for (const d of walkDungeons) {
+    for (const room of d.rooms) {
+      const doors = roomDoors(d, room.id)
+      const size = roomGridSize(room)
+      const open = doors.filter((door) => !door.secret).length
+      let wallCells = 0
+      for (const side of SIDES) {
+        let end = 0
+        for (const [from, to] of wallRuns(size, doors, side)) {
+          assert(from >= end && to > from && to <= size, `${d.seed} 방${room.id} 벽 구간`)
+          end = to
+          wallCells += to - from
+        }
+      }
+      equal(wallCells, 4 * size - 2 * open, `${d.seed} 방${room.id} 둘레`)
+    }
+  }
+})
+
+// ---- 탐색: 방문·인접·순간이동 ----
+const exploration = (
+  d: Dungeon,
+  at: [number, number],
+  visited: [number, number][],
+): Exploration => ({
+  at: { row: at[0], col: at[1] },
+  visited: new Set(visited.map(([r, c]) => idAt(d, r, c))),
+})
+const idsOf = (d: Dungeon, views: string[], view: string) =>
+  d.rooms.filter((room) => views[room.id] === view).map((room) => room.id)
+
+check('exploration: 시작은 입구방 안, 방문한 방은 입구방뿐', () => {
+  const d = merged()
+  const exp = startExploration(d)
+  equal(roomIdAt(d, exp.at), idAt(d, 7, 4), '시작 위치')
+  equal(exp.visited.size, 1, '방문한 방 수')
+  assert(exp.visited.has(idAt(d, 7, 4)), '입구방 방문')
+})
+
+check('exploration: 시작 직후 — 입구방만 current, 이웃 하나만 인접, 나머지는 모름', () => {
+  const d = merged()
+  const reveal = revealOf(d, startExploration(d))
+  equal(reveal.views[idAt(d, 7, 4)], 'current', '입구방')
+  equal(JSON.stringify(idsOf(d, reveal.views, 'adjacent')), JSON.stringify([idAt(d, 7, 3)]), '인접')
+  equal(idsOf(d, reveal.views, 'unknown').length, d.rooms.length - 2, '모르는 방')
+  equal(reveal.connectionShown.filter(Boolean).length, 1, '보이는 길')
+  equal(JSON.stringify(reveal.silhouette[idAt(d, 7, 3)]), '[{"row":7,"col":3}]', '실루엣 칸')
+})
+
+check('exploration: 큰 방은 인접일 때 연결된 한 칸만, 들어가면 네 이웃이 모두 인접', () => {
+  const d = merged()
+  const beside = exploration(
+    d,
+    [7, 1],
+    [
+      [7, 4],
+      [7, 3],
+      [7, 2],
+      [7, 1],
+    ],
+  )
+  const before = revealOf(d, beside)
+  const big = idAt(d, 5, 0)
+  equal(before.views[big], 'adjacent', '큰 방은 인접')
+  equal(JSON.stringify(before.silhouette[big]), '[{"row":6,"col":1}]', '연결된 한 칸만')
+  const door = roomDoors(d, idAt(d, 7, 1)).find((x) => x.toRoom === big)!
+  const inside = stepThrough(d, beside, door)
+  equal(JSON.stringify(inside.at), '{"row":6,"col":1}', '들어간 칸')
+  const after = revealOf(d, inside)
+  equal(after.views[big], 'current', '큰 방')
+  equal(
+    JSON.stringify(idsOf(d, after.views, 'adjacent')),
+    JSON.stringify([idAt(d, 4, 0), idAt(d, 5, 2)].sort((x, y) => x - y)),
+    '네 칸의 이웃',
+  )
+})
+
+check('exploration: 비밀방은 방문하기 전까지 인접도 길도 보이지 않음', () => {
+  const d = merged()
+  const secret = idAt(d, 0, 3)
+  const opener = idAt(d, 0, 4)
+  const exp = exploration(
+    d,
+    [0, 4],
+    [
+      [7, 4],
+      [0, 4],
+    ],
+  )
+  const reveal = revealOf(d, exp)
+  equal(reveal.views[secret], 'unknown', '비밀방')
+  equal(reveal.silhouette[secret].length, 0, '실루엣')
+  const index = d.connections.findIndex(
+    (cn) => (cn.a === secret || cn.b === secret) && (cn.a === opener || cn.b === opener),
+  )
+  equal(reveal.connectionShown[index], false, '비밀 길')
+  equal(reveal.views[idAt(d, 0, 5)], 'adjacent', '일반 이웃은 인접')
+  const door = roomDoors(d, opener).find((x) => x.toRoom === secret)!
+  const inside = revealOf(d, stepThrough(d, exp, door))
+  equal(inside.views[secret], 'current', '들어가면 현재 방')
+  equal(inside.connectionShown[index], true, '들어간 뒤 길이 이어짐')
+})
+
+check('exploration: teleportTo — 방문한 방의 칸으로만 옮겨 가고 그 칸에 선다', () => {
+  const d = merged()
+  const exp = exploration(
+    d,
+    [7, 4],
+    [
+      [7, 4],
+      [7, 3],
+      [5, 0],
+    ],
+  )
+  const to = (row: number, col: number) => JSON.stringify(teleportTo(d, exp, { row, col }).at)
+  equal(to(7, 3), '{"row":7,"col":3}', '방문한 방')
+  equal(to(5, 1), '{"row":5,"col":1}', '큰 방의 그 칸')
+  equal(teleportTo(d, exp, { row: 7, col: 2 }), exp, '모르는 방은 그대로')
+  equal(teleportTo(d, exp, { row: 0, col: 0 }), exp, '방이 없는 칸은 그대로')
+  const adjacent = exploration(d, [7, 4], [[7, 4]])
+  equal(teleportTo(d, adjacent, { row: 7, col: 3 }), adjacent, '인접한 방은 그대로')
+})
+
+check('exploration: stepThrough — 현재 방의 문만 통하고 입력은 바뀌지 않음', () => {
+  const d = merged()
+  const exp = startExploration(d)
+  const visitedBefore = [...exp.visited]
+  const door = roomDoors(d, idAt(d, 7, 4))[0]
+  const next = stepThrough(d, exp, door)
+  equal(JSON.stringify(next.at), '{"row":7,"col":3}', '건너편 칸')
+  assert(next.visited.has(idAt(d, 7, 3)), '건너편 방 방문')
+  equal(JSON.stringify([...exp.visited]), JSON.stringify(visitedBefore), '입력이 바뀜')
+  const foreign = roomDoors(d, idAt(d, 7, 2))[0]
+  equal(stepThrough(d, exp, foreign), exp, '다른 방의 문은 그대로')
+})
+
+check(
+  'exploration: 시드 200개 — 문으로 다니면 모든 방(비밀방 포함)에 닿고 매 걸음 규칙이 지켜짐',
+  () => {
+    for (const d of walkDungeons) {
+      const verifyStep = (exp: Exploration) => {
+        const reveal = revealOf(d, exp)
+        const here = roomIdAt(d, exp.at)
+        assert(exp.visited.has(here), `${d.seed} 방문하지 않은 방에 서 있음`)
+        equal(idsOf(d, reveal.views, 'current').length, 1, `${d.seed} current 수`)
+        equal(reveal.views[here], 'current', `${d.seed} 서 있는 방`)
+        for (const room of d.rooms) {
+          const view = reveal.views[room.id]
+          const seen = view === 'visited' || view === 'current'
+          equal(exp.visited.has(room.id), seen, `${d.seed} 방문 표시`)
+          if (view === 'adjacent') {
+            assert(room.kind !== 'secret', `${d.seed} 비밀방이 인접으로 보임`)
+            assert(reveal.silhouette[room.id].length > 0, `${d.seed} 실루엣 없음`)
+            for (const cell of reveal.silhouette[room.id]) {
+              equal(roomIdAt(d, cell), room.id, `${d.seed} 실루엣 칸이 다른 방`)
+            }
+          } else {
+            equal(reveal.silhouette[room.id].length, 0, `${d.seed} 인접이 아닌데 실루엣`)
+          }
+        }
+        d.connections.forEach((cn, i) => {
+          const seenEnd = exp.visited.has(cn.a) || exp.visited.has(cn.b)
+          const hiddenEnd = [cn.a, cn.b].some(
+            (id) => !exp.visited.has(id) && d.rooms[id].kind === 'secret',
+          )
+          equal(reveal.connectionShown[i], seenEnd && !hiddenEnd, `${d.seed} 길 ${i}`)
+        })
+      }
+
+      let exp = startExploration(d)
+      verifyStep(exp)
+      const queue = [exp.at]
+      const done = new Set<number>()
+      while (queue.length > 0) {
+        const cell = queue.shift()!
+        const roomId = roomIdAt(d, cell)
+        if (done.has(roomId)) continue
+        done.add(roomId)
+        exp = teleportTo(d, exp, cell)
+        verifyStep(exp)
+        const home = exp.at
+        for (const door of roomDoors(d, roomId)) {
+          // 문을 지나 다른 방을 보고 나면 이 방의 같은 칸으로 돌아와 다음 문을 지난다
+          const next = stepThrough(d, exp, door)
+          verifyStep(next)
+          exp = { at: home, visited: next.visited }
+          queue.push(door.to)
+        }
+      }
+      equal(exp.visited.size, d.rooms.length, `${d.seed} 닿은 방 수`)
+      assert(
+        revealOf(d, exp).connectionShown.every(Boolean),
+        `${d.seed} 모두 방문하면 길도 모두 보임`,
+      )
+    }
+  },
+)
+
+// ---- 전환 연출: 계획·길이·설정 ----
+check('transition: 연출 길이는 통로 0.5초, 순간이동 1초(0.5초 + 0.5초)', () => {
+  equal(SLIDE_MS, 500, '통로 이동')
+  equal(FADE_MS, 500, '페이드 한 번')
+  equal(moveDuration({ kind: 'slide', door: roomDoors(merged(), 0)[0] }), 500, '슬라이드')
+  equal(moveDuration({ kind: 'fade' }), 1000, '페이드')
+})
+
+// ---- 벽은 바닥 바깥에: 둘레(고리)·방 사이 간격 ----
+const near = (actual: number, expected: number, label = '') =>
+  assert(Math.abs(actual - expected) < 1e-9, `${label} 기대 ${expected}, 실제 ${actual}`.trim())
+const GAP = 2 * WALL // 두 방의 벽이 서로 닿도록 바닥 사이를 띄우는 간격
+const overlapArea = (
+  a: { x: number; y: number; width: number; height: number },
+  b: { x: number; y: number; width: number; height: number },
+) => {
+  const w = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)
+  const h = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y)
+  return Math.max(0, w) * Math.max(0, h)
+}
+
+check('roomView: 벽 두께 0.4칸, 창은 바닥 8칸 + 양쪽 벽 두께', () => {
+  near(WALL, 0.4, '벽 두께')
+  near(VIEW_CELLS, 8.8, '창이 보여 주는 칸 수')
+})
+
+check('roomView: ringBoxes — 입구방(문 하나)의 벽·문 바닥 값 (손으로 구한 정답)', () => {
+  const d = merged()
+  const { walls, openings, secretWalls } = ringBoxes(8, roomDoors(d, idAt(d, 7, 4)))
+  equal(secretWalls.length, 0, '비밀 문 없음')
+  // 서쪽 문(3~5칸 사이)을 뺀 서쪽 벽 두 구간 + 위·아래·오른쪽 벽 + 모서리 4개 = 9개
+  equal(walls.length, 9, '벽 상자 수')
+  equal(openings.length, 2, '문 바닥 칸 수')
+  const [first, second] = openings
+  // 색은 이웃한 바닥 칸과 번갈아 놓인다: (3,0)은 홀수 칸(1)이라 문 바닥은 0, (4,0)은 짝수 칸(0)이라 문 바닥은 1
+  equal(first.shade, 0, '문 바닥 첫 칸 색')
+  equal(second.shade, 1, '문 바닥 둘째 칸 색')
+  equal(
+    JSON.stringify([first.x, first.y, first.width, first.height, first.row, first.col]),
+    '[-0.4,3,0.4,1,3,0]',
+    '문 바닥 첫 칸',
+  )
+  equal(
+    JSON.stringify([second.x, second.y, second.row, second.col]),
+    '[-0.4,4,4,0]',
+    '문 바닥 둘째 칸',
+  )
+})
+
+check('roomView: 시드 200개 — 벽과 문 바닥이 바닥 바깥 둘레를 겹침 없이 정확히 채움', () => {
+  for (const d of [merged(), ...walkDungeons]) {
+    for (const room of d.rooms) {
+      const size = roomGridSize(room)
+      const doors = roomDoors(d, room.id)
+      const { walls, openings, secretWalls } = ringBoxes(size, doors)
+      const boxes = [...walls, ...openings]
+      const where = `${d.seed} 방${room.id}`
+      const area = (b: { width: number; height: number }) => b.width * b.height
+      const ring = (size + 2 * WALL) ** 2 - size ** 2
+      near(
+        boxes.reduce((sum, b) => sum + area(b), 0),
+        ring,
+        `${where} 둘레 면적`,
+      )
+      const floor = { x: 0, y: 0, width: size, height: size }
+      const outer = { x: -WALL, y: -WALL, width: size + 2 * WALL, height: size + 2 * WALL }
+      boxes.forEach((box, i) => {
+        near(overlapArea(box, floor), 0, `${where} 바닥을 덮음`)
+        near(overlapArea(box, outer), area(box), `${where} 바깥 둘레 밖`)
+        for (let j = i + 1; j < boxes.length; j++) {
+          near(overlapArea(box, boxes[j]), 0, `${where} 상자끼리 겹침`)
+        }
+      })
+      equal(openings.length, 2 * doors.filter((x) => !x.secret).length, `${where} 문 바닥 수`)
+      for (const opening of openings) {
+        assert(
+          opening.row >= 0 && opening.row < size && opening.col >= 0 && opening.col < size,
+          `${where} 문 바닥이 이어질 바닥 칸이 방 밖`,
+        )
+        // 이웃한 바닥 칸과 색이 번갈아 놓인다 (바닥은 (행+열)이 짝수면 0, 홀수면 1)
+        assert(
+          opening.shade !== (opening.row + opening.col) % 2,
+          `${where} 문 바닥이 이웃 바닥 칸과 같은 색 (${opening.row},${opening.col})`,
+        )
+      }
+      // 한 문의 두 칸(연달아 두 개)도 서로 번갈아 놓인다
+      for (let i = 0; i + 1 < openings.length; i += 2) {
+        assert(openings[i].shade !== openings[i + 1].shade, `${where} 문 바닥 두 칸이 같은 색`)
+      }
+      // 비밀 문은 벽 위에 색만 덧씌운다
+      for (const box of secretWalls) {
+        near(
+          walls.reduce((sum, w) => sum + overlapArea(box, w), 0),
+          area(box),
+          `${where} 비밀 문이 벽 위가 아님`,
+        )
+      }
+      equal(secretWalls.length, doors.filter((x) => x.secret).length, `${where} 비밀 문 수`)
+    }
+  }
+})
+
+check('transition: slidePlan — 일반 → 일반 (입구방 서쪽 문)', () => {
+  const d = merged()
+  const door = roomDoors(d, idAt(d, 7, 4))[0]
+  const plan = slidePlan(d, door, { x: 0, y: 0 })
+  near(plan.to.x, -(8 + GAP), '새 방 x')
+  near(plan.to.y, 0, '새 방 y')
+  near(plan.camera.from.x, 0, '출발 x')
+  near(plan.camera.to.x, -(8 + GAP), '도착 x')
+  near(plan.camera.to.y, 0, '도착 y')
+  equal(plan.size.from, 8, '지금 방')
+  equal(plan.size.to, 8, '새 방')
+})
+
+check('transition: slidePlan — 큰 방 → 일반 (남쪽 문, 스크롤한 채 나감)', () => {
+  const d = merged()
+  const door = roomDoors(d, idAt(d, 5, 0)).find((x) => x.side === 'S')!
+  const plan = slidePlan(d, door, { x: 0, y: 8 })
+  near(plan.to.x, 8, '새 방 x')
+  near(plan.to.y, 16 + GAP, '새 방 y')
+  near(plan.camera.from.y, 8, '출발 y')
+  near(plan.camera.to.x, 8, '도착 x')
+  near(plan.camera.to.y, 16 + GAP, '도착 y')
+  equal(plan.size.from, 16, '지금 방')
+  equal(plan.size.to, 8, '새 방')
+})
+
+check('transition: slidePlan — 일반 → 큰 방 (북쪽 문, 들어온 칸은 우하)', () => {
+  const d = merged()
+  const door = roomDoors(d, idAt(d, 7, 1)).find((x) => x.toRoom === idAt(d, 5, 0))!
+  const plan = slidePlan(d, door, { x: 0, y: 0 })
+  near(plan.to.x, -8, '새 방 x')
+  near(plan.to.y, -(16 + GAP), '새 방 y')
+  near(plan.camera.to.x, 0, '도착 x')
+  near(plan.camera.to.y, -(16 + GAP) + 8, '도착 y')
+  equal(plan.size.to, 16, '새 방')
+})
+
+check(
+  'transition: slidePlan 시드 200개 — 두 방이 겹치지 않고 간격을 두고 문이 이어지며 끝 화면이 들어온 칸을 비춤',
+  () => {
+    for (const d of walkDungeons) {
+      for (const room of d.rooms) {
+        const size = roomGridSize(room)
+        const max = size - 8
+        const starts = [
+          { x: 0, y: 0 },
+          { x: max, y: max },
+          { x: max, y: 0 },
+          { x: 0, y: max },
+        ]
+        for (const door of roomDoors(d, room.id)) {
+          const target = d.rooms[door.toRoom]
+          const targetSize = roomGridSize(target)
+          const mirror = roomDoors(d, door.toRoom).find(
+            (m) =>
+              m.toRoom === room.id &&
+              m.from.row === door.to.row &&
+              m.from.col === door.to.col &&
+              m.to.row === door.from.row &&
+              m.to.col === door.from.col,
+          )!
+          for (const start of starts) {
+            const plan = slidePlan(d, door, start)
+            const { x, y } = plan.to
+            const where = `${d.seed} 방${room.id}→${door.toRoom} ${door.side}`
+            equal(plan.size.from, size, `${where} 지금 방 크기`)
+            equal(plan.size.to, targetSize, `${where} 새 방 크기`)
+            // 두 방은 문이 난 변에서 벽 두께의 2배만큼 떨어져 서로 겹치지 않는다
+            if (door.side === 'N') near(y + targetSize + GAP, 0, `${where} 위쪽 간격`)
+            if (door.side === 'S') near(y, size + GAP, `${where} 아래쪽 간격`)
+            if (door.side === 'W') near(x + targetSize + GAP, 0, `${where} 왼쪽 간격`)
+            if (door.side === 'E') near(x, size + GAP, `${where} 오른쪽 간격`)
+            // 문 두 칸이 같은 자리에서 이어진다
+            if (door.side === 'N' || door.side === 'S') {
+              equal(x + mirror.offset, door.offset, `${where} 가로로 문이 이어짐`)
+            } else {
+              equal(y + mirror.offset, door.offset, `${where} 세로로 문이 이어짐`)
+            }
+            // 카메라: 지금 보던 위치에서 출발해 새 방의 들어온 칸 쪽 끝에서 끝난다
+            equal(JSON.stringify(plan.camera.from), JSON.stringify(start), `${where} 출발`)
+            const entry = entryOffset(target, door.to)
+            equal(plan.camera.to.x, x + entry.x, `${where} 끝 x`)
+            equal(plan.camera.to.y, y + entry.y, `${where} 끝 y`)
+            // 끝 화면 안에 들어온 문(두 칸)이 보인다
+            const along = door.side === 'N' || door.side === 'S' ? entry.x : entry.y
+            assert(
+              mirror.offset >= along && mirror.offset + 2 <= along + 8,
+              `${where} 끝 화면에 문이 안 보임`,
+            )
+          }
+        }
+      }
+    }
+  },
+)
+
+check('transition: 카메라 길은 ㄱ자 — 문 따라 맞춘 뒤 문을 지나감 (기준 던전)', () => {
+  const d = merged()
+  // 큰 방 → 일반: 문을 따라(x) 8칸 맞추고, 문을 지나(y) 8 + 간격만큼
+  const bigDoor = roomDoors(d, idAt(d, 5, 0)).find((x) => x.side === 'S')!
+  const big = slidePlan(d, bigDoor, { x: 0, y: 8 })
+  equal(big.axis, 'x', '남쪽 문은 가로로 맞춤')
+  near(big.split, 8 / (16 + GAP), '맞추는 데 쓰는 몫')
+  const aligned = cameraAt(big, big.split)
+  near(aligned.x, 8, '맞춤 끝 x')
+  near(aligned.y, 8, '맞춤 끝 y')
+  const halfway = cameraAt(big, big.split + (1 - big.split) / 2)
+  near(halfway.x, 8, '문을 지나는 중 x')
+  near(halfway.y, 8 + (8 + GAP) / 2, '문을 지나는 중 y')
+  const end = cameraAt(big, 1)
+  near(end.x, 8, '끝 x')
+  near(end.y, 16 + GAP, '끝 y')
+  // 이미 맞아 있으면 곧장 문을 지난다
+  const startDoor = roomDoors(d, idAt(d, 7, 4))[0]
+  const small = slidePlan(d, startDoor, { x: 0, y: 0 })
+  equal(small.axis, 'y', '서쪽 문은 세로로 맞춤')
+  equal(small.split, 0, '맞출 것이 없음')
+  near(cameraAt(small, 0.5).x, -(8 + GAP) / 2, '곧장 이동')
+  near(cameraAt(small, 0.5).y, 0, '곧장 이동 y')
+})
+
+check(
+  'transition: 시드 200개 — 카메라가 지나가는 동안 8×8 창이 두 방의 바닥과 그 사이에만 있음(빈 곳이 비치지 않음)',
+  () => {
+    type Rect = { x: number; y: number; width: number; height: number }
+    for (const d of walkDungeons) {
+      for (const room of d.rooms) {
+        const max = roomGridSize(room) - 8
+        const starts = [
+          { x: 0, y: 0 },
+          { x: max, y: max },
+          { x: max, y: 0 },
+          { x: 0, y: max },
+          { x: max / 2, y: max / 2 },
+        ]
+        for (const door of roomDoors(d, room.id)) {
+          for (const start of starts) {
+            const plan = slidePlan(d, door, start)
+            const sa = plan.size.from
+            const sb = plan.size.to
+            const a: Rect = { x: 0, y: 0, width: sa, height: sa }
+            const b: Rect = { x: plan.to.x, y: plan.to.y, width: sb, height: sb }
+            // 두 방 사이: 문이 난 변을 따라 두 방이 겹치는 폭 × 두 바닥 사이의 간격(벽과 문 바닥이 채우는 자리)
+            const lo = (u: number, v: number) => Math.max(u, v)
+            const hi = (u: number, v: number) => Math.min(u, v)
+            const seam: Rect =
+              door.side === 'N' || door.side === 'S'
+                ? {
+                    x: lo(0, b.x),
+                    width: hi(sa, b.x + sb) - lo(0, b.x),
+                    y: door.side === 'S' ? sa : b.y + sb,
+                    height: GAP,
+                  }
+                : {
+                    y: lo(0, b.y),
+                    height: hi(sa, b.y + sb) - lo(0, b.y),
+                    x: door.side === 'E' ? sa : b.x + sb,
+                    width: GAP,
+                  }
+            equal(JSON.stringify(cameraAt(plan, 0)), JSON.stringify(plan.camera.from), '출발')
+            equal(JSON.stringify(cameraAt(plan, 1)), JSON.stringify(plan.camera.to), '도착')
+            for (let i = 0; i <= 40; i++) {
+              const cam = cameraAt(plan, i / 40)
+              const view: Rect = { x: cam.x, y: cam.y, width: 8, height: 8 }
+              const seen = overlapArea(view, a) + overlapArea(view, b) + overlapArea(view, seam)
+              assert(
+                Math.abs(seen - 64) < 1e-9,
+                `${d.seed} 방${room.id}→${door.toRoom} ${door.side} ${start.x},${start.y} t=${i}/40 창이 방 밖을 비춤(보이는 면적 ${seen})`,
+              )
+            }
+          }
+        }
+      }
+    }
+  },
+)
+
+check('transition: planMove — 다른 방으로 문을 지나면 슬라이드, 순간이동이면 페이드', () => {
+  const d = merged()
+  const from = exploration(d, [7, 4], [[7, 4]])
+  const door = roomDoors(d, idAt(d, 7, 4))[0]
+  const stepped = stepThrough(d, from, door)
+  const slide = planMove(d, from, stepped, { kind: 'step', door }, false)
+  equal(slide?.kind, 'slide', '문 이동')
+  const visited = exploration(
+    d,
+    [7, 4],
+    [
+      [7, 4],
+      [7, 3],
+      [5, 0],
+    ],
+  )
+  const jumped = teleportTo(d, visited, { row: 7, col: 3 })
+  equal(planMove(d, visited, jumped, { kind: 'jump' }, false)?.kind, 'fade', '순간이동')
+})
+
+check('transition: planMove — 같은 방 안 이동과 움직임 줄이기에서는 연출 없음', () => {
+  const d = merged()
+  const inBig = exploration(
+    d,
+    [6, 1],
+    [
+      [7, 4],
+      [5, 0],
+    ],
+  )
+  const sameRoom = teleportTo(d, inBig, { row: 5, col: 1 })
+  equal(planMove(d, inBig, sameRoom, { kind: 'jump' }, false), null, '큰 방 안의 다른 칸')
+  const from = exploration(d, [7, 4], [[7, 4]])
+  const door = roomDoors(d, idAt(d, 7, 4))[0]
+  const stepped = stepThrough(d, from, door)
+  equal(planMove(d, from, stepped, { kind: 'step', door }, true), null, '움직임 줄이기: 문 이동')
+  const visited = exploration(
+    d,
+    [7, 4],
+    [
+      [7, 4],
+      [7, 3],
+    ],
+  )
+  const jumped = teleportTo(d, visited, { row: 7, col: 3 })
+  equal(planMove(d, visited, jumped, { kind: 'jump' }, true), null, '움직임 줄이기: 순간이동')
+})
+
+check('motion: 저장된 글자는 true/false 만 읽고 나머지는 없는 값으로 봄', () => {
+  equal(parseReducedMotion('true'), true)
+  equal(parseReducedMotion('false'), false)
+  for (const raw of [null, '', '1', 'yes', 'TRUE', '{}']) {
+    equal(parseReducedMotion(raw), null, `값 ${raw}`)
+  }
+})
+
+check('motion: 직접 고른 값이 있으면 그 값, 없으면 컴퓨터 설정을 따름', () => {
+  equal(resolveReducedMotion(null, true), true, '저장 없음 + 컴퓨터 켬')
+  equal(resolveReducedMotion(null, false), false, '저장 없음 + 컴퓨터 끔')
+  equal(resolveReducedMotion(false, true), false, '직접 끔이 우선')
+  equal(resolveReducedMotion(true, false), true, '직접 켬이 우선')
+})
+
+check('motion: 저장하고 다시 읽으면 같은 값, 저장소가 막혀도 던지지 않음', () => {
+  const storage = fakeStorage()
+  equal(loadReducedMotion(storage), null, '처음엔 없음')
+  saveReducedMotion(storage, true)
+  equal(storage.data.get(REDUCED_MOTION_KEY), 'true', '저장된 글자')
+  equal(loadReducedMotion(storage), true, '읽기')
+  saveReducedMotion(storage, false)
+  equal(loadReducedMotion(storage), false, '덮어쓰기')
+  equal(loadReducedMotion(fakeStorage({ [REDUCED_MOTION_KEY]: 'banana' })), null, '망가진 값')
+  const broken = fakeStorage({}, true)
+  equal(loadReducedMotion(broken), null, '읽기 실패')
+  saveReducedMotion(broken, true)
+  equal(loadReducedMotion(null), null, '저장소 없음')
+  saveReducedMotion(null, true)
+})
+
+// ---- 맵 미리보기 옵션(임시): 모르는 방을 투명하게 깔지 ----
+check('mapPreview: 저장된 값이 없거나 망가졌으면 켜짐(기본값)', () => {
+  equal(loadMapPreview(null), true, '저장소 없음')
+  equal(loadMapPreview(fakeStorage()), true, '값 없음')
+  for (const raw of ['', '1', 'yes', 'TRUE', '{}']) {
+    equal(loadMapPreview(fakeStorage({ [MAP_PREVIEW_KEY]: raw })), true, `망가진 값 ${raw}`)
+  }
+  equal(loadMapPreview(fakeStorage({}, true)), true, '읽기 실패')
+})
+
+check('mapPreview: 끈 것은 저장되고 다시 읽으면 꺼짐, 다시 켜면 켜짐', () => {
+  const storage = fakeStorage()
+  saveMapPreview(storage, false)
+  equal(storage.data.get(MAP_PREVIEW_KEY), 'false', '저장된 글자')
+  equal(loadMapPreview(storage), false, '꺼짐')
+  saveMapPreview(storage, true)
+  equal(loadMapPreview(storage), true, '켜짐')
+})
+
+check('mapPreview: 저장소가 막혀도 던지지 않고, 움직임 줄이기와 다른 칸에 저장됨', () => {
+  saveMapPreview(fakeStorage({}, true), false)
+  saveMapPreview(null, false)
+  assert((MAP_PREVIEW_KEY as string) !== REDUCED_MOTION_KEY, '같은 키')
+  const storage = fakeStorage()
+  saveMapPreview(storage, false)
+  equal(loadReducedMotion(storage), null, '움직임 줄이기는 건드리지 않음')
+  saveReducedMotion(storage, true)
+  equal(loadMapPreview(storage), false, '맵 미리보기는 건드리지 않음')
 })
 
 report()
