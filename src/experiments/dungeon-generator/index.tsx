@@ -3,8 +3,15 @@ import { useSearchParams } from 'react-router-dom'
 import DungeonMap from '@/experiments/dungeon-generator/DungeonMap'
 import RoomPreview from '@/experiments/dungeon-generator/RoomPreview'
 import SeedBar, { type CopyState } from '@/experiments/dungeon-generator/SeedBar'
+import HistoryList from '@/experiments/dungeon-generator/HistoryList'
 import { generateDungeon } from '@/experiments/dungeon-generator/generate'
 import { isValidSeed, randomSeed, resolveSeedParam } from '@/experiments/dungeon-generator/seed'
+import {
+  addToHistory,
+  browserStorage,
+  loadHistory,
+  saveHistory,
+} from '@/experiments/dungeon-generator/seedHistory'
 import styles from './DungeonGenerator.module.css'
 
 export default function DungeonGenerator() {
@@ -19,6 +26,12 @@ export default function DungeonGenerator() {
   if (draft !== null && draft.base !== applied) setDraft(null)
   const input = draft !== null && draft.base === applied ? draft.text : applied
   const [copyState, setCopyState] = useState<CopyState>('idle')
+
+  // 화면에 나온 시드의 기록. 이 브라우저에만 저장돼서 새로고침해도 남는다
+  const [history, setHistory] = useState(() => loadHistory(browserStorage()))
+  // 처음 보는 시드는 맨 앞에 넣는다. 이미 목록에 있는 시드(히스토리에서 고른 것 포함)는 자리를 옮기지 않는다
+  if (!history.includes(applied)) setHistory(addToHistory(history, applied))
+  useEffect(() => saveHistory(browserStorage(), history), [history])
 
   // 주소가 비었거나 형식이 틀렸거나 소문자면 지금 쓰는 시드로 고쳐 쓴다. 주소 기록은 쌓지 않는다
   useEffect(() => {
@@ -63,6 +76,12 @@ export default function DungeonGenerator() {
         onGenerate={() => apply(input)}
         onRandom={() => apply(randomSeed())}
         onCopyLink={copyLink}
+      />
+      <HistoryList
+        history={history}
+        current={applied}
+        onPick={apply}
+        onClear={() => setHistory([applied])}
       />
       <div className={styles.body}>
         <div className={styles.mapWrap}>
