@@ -34,7 +34,7 @@ export interface DungeonConfig {
 // 던전 생성의 고정값. 규칙을 바꿀 때는 여기부터 고친다. (같은 시드의 결과가 달라질 수 있음)
 export const DUNGEON_CONFIG: DungeonConfig = {
   size: 8,
-  totalCells: 31,
+  totalCells: 24,
   specials: [
     { kind: 'start', count: 1, allowedInLoop: false },
     { kind: 'end', count: 1, allowedInLoop: false },
@@ -50,7 +50,7 @@ export const DUNGEON_CONFIG: DungeonConfig = {
     secret: { label: '비밀방', emoji: '❓', color: '#8a94a6' },
     normal: { label: '일반방', emoji: '', color: '#8a94a6' },
   },
-  growth: { newestBias: 0.5, touchChance: 0.3 },
+  growth: { newestBias: 0.5, touchChance: 0.15 },
   loops: { minAttempts: 0, maxAttempts: 4 },
   bigRoom: { side: 2, maxCount: 1 },
   maxRetries: 50,

@@ -743,10 +743,10 @@ function fnv1a(text: string): string {
 // 같은 시드가 코드 변경 뒤에도 같은 던전을 만드는지 지키는 값. 공유한 링크가 조용히 다른 던전을
 // 보여 주지 않게 한다. 의도한 변경이면 값을 갱신하고 커밋 메시지에 "같은 시드의 결과가 달라짐"을 적는다.
 const GOLDEN: Record<string, string> = {
-  '017WE19M': '17b4ed00', // 고리 없음
-  '08JAONPS': '4e04ad5a', // 고리만 있음
-  '000009IX': '85f18b04', // 큰 방 있음
-  '00000000': '44cad74e', // 규칙적인 시드
+  '000009IX': '4b3dc18d', // 고리 없음
+  '08JAONPS': 'bf4f146a', // 고리만 있음
+  '017WE19M': '4ea11368', // 큰 방 있음
+  '00000000': 'fcd2bc33', // 규칙적인 시드
 }
 
 check('generate: 고정 시드 4개의 결과가 기대값과 같음', () => {
@@ -941,22 +941,27 @@ check('growTree: touchChance 0 이면 모든 방이 부모와만 닿음 (닿는 
 })
 
 check(
-  'growTree: 기본 설정은 방이 덜 몰림 — 이웃 3칸 이상이 방인 "덩어리 안쪽" 칸 평균 18 미만',
+  'growTree: 기본 설정은 방이 덜 몰림 — "덩어리 칸"(이웃 3칸 이상이 방) 비율 평균 0.38 미만, 0.6 이상은 3% 미만',
   () => {
-    let total = 0
-    let count = 0
-    for (let i = 0; i < 300; i++) {
+    // 방 개수를 바꿔도 같은 기준으로 보도록 개수가 아니라 방 수 대비 비율로 센다
+    const ratios: number[] = []
+    for (let i = 0; i < 600; i++) {
       const tree = growTree(createRng(seedFromIndex(i), 0), DUNGEON_CONFIG)
       if (tree === null) continue
       const occupied = new Set(tree.rooms.map((r) => cellKey(r.cells[0])))
-      total += tree.rooms.filter(
+      const clumped = tree.rooms.filter(
         (r) =>
           neighborsOf(r.cells[0], tree.size).filter((n) => occupied.has(cellKey(n))).length >= 3,
       ).length
-      count++
+      ratios.push(clumped / tree.rooms.length)
     }
-    const average = total / count
-    assert(average < 18, `덩어리 안쪽 칸 평균이 ${average.toFixed(1)} (퍼뜨리기 전 약 21.5)`)
+    const average = ratios.reduce((sum, r) => sum + r, 0) / ratios.length
+    const heavy = ratios.filter((r) => r >= 0.6).length / ratios.length
+    assert(average < 0.38, `덩어리 칸 비율 평균이 ${average.toFixed(2)} (뭉치던 때 약 0.48)`)
+    assert(
+      heavy < 0.03,
+      `심하게 뭉친(0.6 이상) 던전이 ${(heavy * 100).toFixed(1)}% (뭉치던 때 약 14%)`,
+    )
   },
 )
 
