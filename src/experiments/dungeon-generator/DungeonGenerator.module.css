@@ -66,10 +66,25 @@
   color: var(--muted);
 }
 
-.hint {
+.options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
   margin: 6px 0 0;
+}
+
+.option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: 0.8rem;
   color: var(--muted);
+  cursor: pointer;
+}
+
+.option input {
+  margin: 0;
+  accent-color: var(--accent);
 }
 
 .seedList {
@@ -166,16 +181,152 @@
   min-width: 280px;
 }
 
+/* 지도(.mapWrap)와 같은 크기. 둘 다 정사각형이라 폭이 같으면 높이도 같다 */
 .preview {
-  flex: 1 1 240px;
-  min-height: 240px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px dashed var(--border);
-  border-radius: 10px;
-  color: var(--muted);
-  opacity: 0.6;
+  flex: 0 1 640px;
+  min-width: 280px;
+}
+
+/* 방 안쪽을 8×8 칸 창으로 본다. 큰 방은 안쪽 svg 가 창보다 커서 잘려 나가고, 스크롤바는 없다 */
+.roomViewport {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  /* 방 밖(연출 중 두 방 사이로 비치는 곳, 투명해진 방 뒤)은 어두운 바깥색 */
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+/* 방들을 놓는 판. 판을 옮기는 것이 카메라 이동이다 (칸 → 창 크기 대비 퍼센트) */
+.stage {
+  position: absolute;
+  inset: 0;
+}
+
+/* 평소: 마우스에 따라 창이 부드럽게 따라간다 */
+.stageIdle {
+  transition: transform 80ms linear;
+}
+
+.stageInner {
+  position: absolute;
+  inset: 0;
+}
+
+/*
+ * 통로 이동: 카메라는 ㄱ자로 간다. 가로(stage)와 세로(stageInner)를 따로 움직이고,
+ * 문을 따라 맞추는 쪽이 먼저, 문을 지나는 쪽이 뒤따른다 (시간과 지연은 코드에서 정한다)
+ */
+.panX {
+  animation-name: panX;
+  animation-timing-function: ease-in-out;
+  animation-fill-mode: both;
+}
+
+.panY {
+  animation-name: panY;
+  animation-timing-function: ease-in-out;
+  animation-fill-mode: both;
+}
+
+/* 순간이동: 투명해지고, 방이 바뀐 뒤 다시 나타난다 */
+.stageFadeOut {
+  animation-name: fadeOut;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+.stageFadeIn {
+  animation-name: fadeIn;
+  animation-timing-function: linear;
+  animation-fill-mode: backwards;
+}
+
+@keyframes panX {
+  from {
+    transform: translateX(var(--x-from));
+  }
+
+  to {
+    transform: translateX(var(--x-to));
+  }
+}
+
+@keyframes panY {
+  from {
+    transform: translateY(var(--y-from));
+  }
+
+  to {
+    transform: translateY(var(--y-to));
+  }
+}
+
+@keyframes fadeOut {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+.roomGrid {
+  position: absolute;
+  display: block;
+}
+
+.floorA {
+  fill: #1d2336;
+}
+
+.floorB {
+  fill: #222a42;
+}
+
+.wall {
+  fill: #8e97b3;
+}
+
+.wallSecret {
+  fill: #9b92c2;
+}
+
+/* 지도에서 들어가 본 방의 칸을 누르는 자리. 기본 포커스 링은 "지금 있는 방" 테두리와 헷갈려서 끄고 옅은 색으로 대신한다 */
+.mapHit {
+  fill: transparent;
+  cursor: pointer;
+  outline: none;
+}
+
+.mapHit:focus-visible {
+  fill: rgba(124, 156, 255, 0.25);
+}
+
+/* 기본 포커스 링은 칸 단위 좌표계에서 몇 배로 커지므로 끄고, 키보드 포커스는 문 강조색으로 보여 준다 */
+.doorHit,
+.doorHitSecret {
+  fill: transparent;
+  cursor: pointer;
+  outline: none;
+}
+
+.doorHit:hover,
+.doorHit:focus-visible {
+  fill: rgba(124, 156, 255, 0.3);
 }
 
 .error {
