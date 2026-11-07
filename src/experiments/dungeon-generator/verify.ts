@@ -1,0 +1,911 @@
+// 던전 생성기 검증 스크립트. `npm run verify:dungeon` 으로 실행한다.
+// 테스트 도구 없이 Node 가 TypeScript 를 바로 실행한다. (node:* import 와 process 는 쓰지 않는다)
+import { addLoops } from './addLoops.ts'
+import { DUNGEON_CONFIG, specialTotal } from './config.ts'
+import { generateDungeon } from './generate.ts'
+import { growTree } from './growTree.ts'
+import { findBigRoomCandidates, mergeBigRoom } from './mergeBigRoom.ts'
+import { placeSpecials } from './placeSpecials.ts'
+import {
+  adjacencyList,
+  areAdjacent,
+  cellKey,
+  findLoopRoomIds,
+  isConnected,
+  neighborsOf,
+} from './graph.ts'
+import { createRng } from './rng.ts'
+import { DUNGEON_RULES, validateDungeon } from './rules.ts'
+import {
+  canTypeIntoSeed,
+  isValidSeed,
+  normalizeSeedInput,
+  normalizeSeedWithCaret,
+  randomSeed,
+  resolveSeedParam,
+} from './seed.ts'
+import type { Connection, Dungeon, DungeonDraft, Room, RoomKind } from './types.ts'
+
+const results: { name: string; error?: string }[] = []
+
+function check(name: string, fn: () => void) {
+  try {
+    fn()
+    results.push({ name })
+    console.log(`✓ ${name}`)
+  } catch (e) {
+    const error = e instanceof Error ? e.message : String(e)
+    results.push({ name, error })
+    console.log(`✗ ${name}\n    ${error}`)
+  }
+}
+
+function assert(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new Error(message)
+}
+
+function equal<T>(actual: T, expected: T, label = '') {
+  if (actual !== expected) {
+    throw new Error(
+      `${label} 기대 ${JSON.stringify(expected)}, 실제 ${JSON.stringify(actual)}`.trim(),
+    )
+  }
+}
+
+function report() {
+  const failed = results.filter((r) => r.error)
+  console.log(`\n${results.length - failed.length}/${results.length} 통과`)
+  if (failed.length > 0) throw new Error(`${failed.length}개 검사가 실패했습니다`)
+}
+
+const take = (rng: { next(): number }, n: number) => Array.from({ length: n }, () => rng.next())
+
+// ---- Task 1: 난수 ----
+check('rng: 같은 시드·시도는 같은 수열', () => {
+  const a = createRng('7K3F9QZ2', 0)
+  const b = createRng('7K3F9QZ2', 0)
+  for (let i = 0; i < 20; i++) equal(a.next(), b.next(), `#${i}`)
+})
+
+check('rng: 시도 번호가 다르면 수열이 다름', () => {
+  const a = take(createRng('7K3F9QZ2', 0), 20).join()
+  const b = take(createRng('7K3F9QZ2', 1), 20).join()
+  assert(a !== b, '시도 0 과 1 의 수열이 같음')
+})
+
+check('rng: 비슷한 시드(00000000/00000001)의 첫 값이 다름', () => {
+  const a = createRng('00000000', 0).next()
+  const b = createRng('00000001', 0).next()
+  assert(a !== b, `첫 값이 같음: ${a}`)
+})
+
+check('rng: int는 [0,max), shuffle은 순열', () => {
+  const rng = createRng('7K3F9QZ2', 0)
+  for (let i = 0; i < 1000; i++) {
+    const v = rng.int(8)
+    assert(Number.isInteger(v) && v >= 0 && v < 8, `int(8) 범위 밖: ${v}`)
+  }
+  const items = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+  const shuffled = rng.shuffle(items)
+  equal([...shuffled].sort((x, y) => x - y).join(), items.join(), 'shuffle 결과가 순열이 아님')
+  equal(items.join(), '1,2,3,4,5,6,7,8,9,10', 'shuffle 이 원본을 바꿈')
+})
+
+check('rng: pick은 목록 안의 값, chance(0)은 항상 false, chance(1)은 항상 true', () => {
+  const rng = createRng('7K3F9QZ2', 0)
+  const items = ['a', 'b', 'c']
+  for (let i = 0; i < 100; i++) {
+    assert(items.includes(rng.pick(items)), 'pick 이 목록 밖의 값을 돌려줌')
+    equal(rng.chance(0), false, 'chance(0)')
+    equal(rng.chance(1), true, 'chance(1)')
+  }
+})
+
+// ---- Task 1: 시드 입력 처리 ----
+check('seed: normalizeSeedInput', () => {
+  equal(normalizeSeedInput('abc-123 xyzQ9'), 'ABC123XY')
+  equal(normalizeSeedInput('가나다'), '')
+  equal(normalizeSeedInput('  7k3f9qz2extra'), '7K3F9QZ2')
+  equal(normalizeSeedInput('ßıſ'), '', '유니코드 대문자 변환으로 허용 문자가 생기면 안 됨')
+})
+
+check('seed: isValidSeed', () => {
+  equal(isValidSeed('7K3F9QZ2'), true)
+  equal(isValidSeed('7k3f9qz2'), false)
+  equal(isValidSeed('7K3F9QZ'), false)
+  equal(isValidSeed('7K3F9QZ22'), false)
+})
+
+check('seed: resolveSeedParam', () => {
+  equal(resolveSeedParam('7k3f9qz2'), '7K3F9QZ2')
+  equal(resolveSeedParam('7K3F9QZ2'), '7K3F9QZ2')
+  equal(resolveSeedParam('abc'), null)
+  equal(resolveSeedParam(null), null)
+  equal(resolveSeedParam('가나다라마바사아'), null)
+})
+
+check('seed: randomSeed 100회가 모두 유효', () => {
+  for (let i = 0; i < 100; i++) {
+    const s = randomSeed()
+    assert(isValidSeed(s), `유효하지 않은 시드: ${s}`)
+  }
+})
+
+// ---- Task 2: 기준 던전(손으로 만든 정답) ----
+type CellSpec = [number, number, RoomKind]
+type Link = [number, number, number, number]
+
+const SPECIAL_CELLS: CellSpec[] = [
+  [7, 1, 'start'],
+  [1, 7, 'end'],
+  [3, 0, 'event'],
+  [4, 6, 'event'],
+  [2, 1, 'boss'],
+  [0, 3, 'secret'],
+]
+const NORMAL_CELLS: [number, number][] = [
+  [6, 1],
+  [5, 1],
+  [5, 2],
+  [5, 3],
+  [4, 3],
+  [3, 3],
+  [3, 4],
+  [3, 5],
+  [2, 5],
+  [1, 5],
+  [1, 6],
+  [6, 0],
+  [5, 0],
+  [4, 0],
+  [5, 4],
+  [5, 5],
+  [5, 6],
+  [2, 3],
+  [2, 2],
+  [4, 5],
+  [0, 5],
+  [0, 4],
+  [7, 2],
+  [7, 3],
+  [7, 4],
+]
+/** "행,열-행,열 행,열-행,열 …" 형태의 글자를 연결 목록으로 바꾼다 */
+function parseLinks(text: string): Link[] {
+  return text.split(' ').map((s) => s.split('-').flatMap((p) => p.split(',').map(Number)) as Link)
+}
+
+const LINKS: Link[] = parseLinks(
+  '7,1-6,1 6,1-5,1 5,1-5,2 5,2-5,3 5,3-4,3 4,3-3,3 3,3-3,4 3,4-3,5 3,5-2,5 2,5-1,5 1,5-1,6 1,6-1,7 ' +
+    '6,1-6,0 6,0-5,0 5,0-4,0 4,0-3,0 5,3-5,4 5,4-5,5 5,5-5,6 5,6-4,6 3,3-2,3 2,3-2,2 2,2-2,1 3,5-4,5 ' +
+    '1,5-0,5 0,5-0,4 0,4-0,3 7,1-7,2 7,2-7,3 7,3-7,4 5,0-5,1 4,5-5,5',
+)
+
+/** 기준 칸 목록. overrides 는 "행,열" → 종류로 일부 칸의 종류를 바꾼다 */
+function fixtureCells(overrides: Record<string, RoomKind> = {}): CellSpec[] {
+  const all: CellSpec[] = [
+    ...SPECIAL_CELLS,
+    ...NORMAL_CELLS.map(([r, c]): CellSpec => [r, c, 'normal']),
+  ]
+  return all.map(([r, c, kind]) => [r, c, overrides[cellKey({ row: r, col: c })] ?? kind])
+}
+
+/**
+ * 칸·연결 목록에서 던전을 만든다. 칸 하나가 방 하나이고, bigRoomAt=[r,c] 면
+ * 그 좌상단 2×2 칸의 방 4개를 하나로 합쳐 방 번호를 0부터 다시 매기고 안쪽 연결을 지운다.
+ */
+function buildDungeon(cells: CellSpec[], links: Link[], bigRoomAt?: [number, number]): Dungeon {
+  const indexAt = (r: number, c: number) => cells.findIndex(([cr, cc]) => cr === r && cc === c)
+  let rooms: Room[] = cells.map(([row, col, kind], id) => ({ id, kind, cells: [{ row, col }] }))
+  let connections: Connection[] = links.map(([r1, c1, r2, c2]) => ({
+    a: indexAt(r1, c1),
+    b: indexAt(r2, c2),
+    from: { row: r1, col: c1 },
+    to: { row: r2, col: c2 },
+  }))
+
+  if (bigRoomAt) {
+    const [r, c] = bigRoomAt
+    const block = [
+      { row: r, col: c },
+      { row: r, col: c + 1 },
+      { row: r + 1, col: c },
+      { row: r + 1, col: c + 1 },
+    ]
+    const ids = block.map((cell) => indexAt(cell.row, cell.col))
+    const keep = Math.min(...ids)
+    rooms = rooms
+      .filter((room) => room.id === keep || !ids.includes(room.id))
+      .map((room) => (room.id === keep ? { id: keep, kind: 'normal', cells: block } : room))
+    connections = connections
+      .filter((cn) => !(ids.includes(cn.a) && ids.includes(cn.b)))
+      .map((cn) => ({
+        ...cn,
+        a: ids.includes(cn.a) ? keep : cn.a,
+        b: ids.includes(cn.b) ? keep : cn.b,
+      }))
+    const newId = new Map(rooms.map((room, i) => [room.id, i]))
+    rooms = rooms.map((room, i) => ({ ...room, id: i }))
+    connections = connections.map((cn) => ({ ...cn, a: newId.get(cn.a)!, b: newId.get(cn.b)! }))
+  }
+  return { size: 8, seed: 'FIXTURE0', attempts: 1, rooms, connections }
+}
+
+const merged = () => buildDungeon(fixtureCells(), LINKS, [5, 0])
+const unmerged = () => buildDungeon(fixtureCells(), LINKS)
+const hasViolation = (violations: string[], rule: string) =>
+  violations.some((v) => v.startsWith(`[${rule}]`))
+
+// ---- Task 2: 그래프 보조 ----
+check('graph: neighborsOf 는 위·오른쪽·아래·왼쪽 순이고 격자 안만', () => {
+  const json = (cells: unknown) => JSON.stringify(cells)
+  equal(
+    json(neighborsOf({ row: 3, col: 3 }, 8)),
+    json([
+      { row: 2, col: 3 },
+      { row: 3, col: 4 },
+      { row: 4, col: 3 },
+      { row: 3, col: 2 },
+    ]),
+  )
+  equal(
+    json(neighborsOf({ row: 0, col: 0 }, 8)),
+    json([
+      { row: 0, col: 1 },
+      { row: 1, col: 0 },
+    ]),
+  )
+  equal(
+    json(neighborsOf({ row: 7, col: 7 }, 8)),
+    json([
+      { row: 6, col: 7 },
+      { row: 7, col: 6 },
+    ]),
+  )
+})
+
+check('graph: areAdjacent 는 상하좌우만 true', () => {
+  const o = { row: 0, col: 0 }
+  equal(areAdjacent(o, { row: 0, col: 1 }), true)
+  equal(areAdjacent(o, { row: 1, col: 0 }), true)
+  equal(areAdjacent(o, { row: 1, col: 1 }), false)
+  equal(areAdjacent(o, o), false)
+})
+
+check('graph: adjacencyList 는 양방향', () => {
+  const d = merged()
+  const adj = adjacencyList(d.rooms.length, d.connections)
+  for (const cn of d.connections) {
+    assert(
+      adj[cn.a].includes(cn.b) && adj[cn.b].includes(cn.a),
+      `연결 ${cn.a}-${cn.b} 가 한쪽 방향뿐`,
+    )
+  }
+})
+
+check('graph: isConnected 는 기준 던전에서 true, 연결 하나를 빼면 false', () => {
+  const d = merged()
+  equal(isConnected(d.rooms.length, d.connections), true)
+  equal(isConnected(d.rooms.length, d.connections.slice(1)), false, '시작방 연결을 뺐는데')
+})
+
+check('graph: findLoopRoomIds — 합치기 전 12칸, 합친 뒤 8칸, 시작방은 고리 밖', () => {
+  const before = unmerged()
+  const after = merged()
+  equal(findLoopRoomIds(before.rooms.length, before.connections).size, 12)
+  equal(findLoopRoomIds(after.rooms.length, after.connections).size, 8)
+  const start = before.rooms.find((r) => r.kind === 'start')!
+  assert(
+    !findLoopRoomIds(before.rooms.length, before.connections).has(start.id),
+    '시작방이 고리 안',
+  )
+})
+
+// ---- Task 2: 규칙 검사 ----
+check('rules: 기준 던전은 위반 0건', () => {
+  const violations = validateDungeon(merged(), DUNGEON_CONFIG)
+  assert(violations.length === 0, violations.join(' / '))
+})
+
+check('rules: 규칙 목록의 이름이 계획과 같음', () => {
+  equal(
+    DUNGEON_RULES.map((r) => r.name).join(','),
+    '칸 수,종류별 개수,격자 안·칸 겹침 없음,연결은 이웃한 칸끼리,중복 연결 없음,모든 방이 이어짐,고리에는 허용된 방만,큰 방 모양과 개수,큰 방 없이 2×2 고리 없음',
+  )
+})
+
+check("rules: 보스방이 고리 안이면 '고리에는 허용된 방만'", () => {
+  const cells = fixtureCells({ '2,1': 'normal', '3,4': 'boss' })
+  const violations = validateDungeon(buildDungeon(cells, LINKS, [5, 0]), DUNGEON_CONFIG)
+  assert(hasViolation(violations, '고리에는 허용된 방만'), `위반이 없음: ${violations.join(' / ')}`)
+})
+
+check("rules: 연결을 끊으면 '모든 방이 이어짐'", () => {
+  const links = LINKS.filter((l) => !(l[0] === 2 && l[1] === 3 && l[2] === 2 && l[3] === 2))
+  const violations = validateDungeon(buildDungeon(fixtureCells(), links, [5, 0]), DUNGEON_CONFIG)
+  assert(hasViolation(violations, '모든 방이 이어짐'), `위반이 없음: ${violations.join(' / ')}`)
+})
+
+check("rules: 떨어진 칸 연결은 '연결은 이웃한 칸끼리'", () => {
+  const links: Link[] = [...LINKS, [7, 4, 5, 6]]
+  const violations = validateDungeon(buildDungeon(fixtureCells(), links, [5, 0]), DUNGEON_CONFIG)
+  assert(hasViolation(violations, '연결은 이웃한 칸끼리'), `위반이 없음: ${violations.join(' / ')}`)
+})
+
+check("rules: 일반방 하나를 빼면 '칸 수'", () => {
+  const cells = fixtureCells().filter(([r, c]) => !(r === 7 && c === 4))
+  const links = LINKS.filter((l) => !(l[2] === 7 && l[3] === 4))
+  const violations = validateDungeon(buildDungeon(cells, links, [5, 0]), DUNGEON_CONFIG)
+  assert(hasViolation(violations, '칸 수'), `위반이 없음: ${violations.join(' / ')}`)
+})
+
+check("rules: 큰 방이 최대 개수를 넘으면 '큰 방 모양과 개수'", () => {
+  const config = { ...DUNGEON_CONFIG, bigRoom: { ...DUNGEON_CONFIG.bigRoom, maxCount: 0 } }
+  const violations = validateDungeon(merged(), config)
+  assert(hasViolation(violations, '큰 방 모양과 개수'), `위반이 없음: ${violations.join(' / ')}`)
+})
+
+check("rules: 큰 방이 2×2 모양이 아니면 '큰 방 모양과 개수'", () => {
+  const d = merged()
+  const big = d.rooms.find((r) => r.cells.length === 4)!
+  big.cells = [0, 1, 2, 3].map((col) => ({ row: 5, col }))
+  const violations = validateDungeon(d, DUNGEON_CONFIG)
+  assert(hasViolation(violations, '큰 방 모양과 개수'), `위반이 없음: ${violations.join(' / ')}`)
+})
+
+check("rules: 합치지 않은 기준 던전은 '큰 방 없이 2×2 고리 없음'", () => {
+  const violations = validateDungeon(unmerged(), DUNGEON_CONFIG)
+  assert(
+    hasViolation(violations, '큰 방 없이 2×2 고리 없음'),
+    `위반이 없음: ${violations.join(' / ')}`,
+  )
+})
+
+// ---- Task 3: 가지 나무 키우기, 고리 만들기 ----
+/** i 로 만든 8자리 36진수 시드. 곱할 수가 36^8 과 서로소라서 서로 다른 i 는 서로 다른 시드가 된다 */
+function seedFromIndex(i: number): string {
+  const n = (BigInt(i) * 2654435761n + 12345n) % 36n ** 8n
+  return n.toString(36).toUpperCase().padStart(8, '0')
+}
+
+const SAMPLE = Array.from({ length: 200 }, (_, i) => seedFromIndex(i))
+
+check('seedFromIndex: 8자리 유효 시드이고 서로 다름', () => {
+  assert(SAMPLE.every(isValidSeed), '유효하지 않은 시드가 있음')
+  equal(new Set(SAMPLE).size, SAMPLE.length, '중복 시드')
+})
+
+check('growTree: 31칸, 연결 30개, 모두 이어진 나무', () => {
+  let nulls = 0
+  for (const seed of SAMPLE) {
+    const tree = growTree(createRng(seed, 0), DUNGEON_CONFIG)
+    if (tree === null) {
+      nulls++
+      continue
+    }
+    equal(tree.rooms.length, 31, `${seed} 방 수`)
+    equal(tree.connections.length, 30, `${seed} 연결 수`)
+    equal(isConnected(tree.rooms.length, tree.connections), true, `${seed} 연결성`)
+  }
+  assert(
+    nulls <= SAMPLE.length * 0.05,
+    `31칸을 못 채운 경우가 너무 많음: ${nulls}/${SAMPLE.length}`,
+  )
+})
+
+check('growTree: 연결은 이웃한 칸끼리, 칸 겹침 없음, 격자 안', () => {
+  for (const seed of SAMPLE) {
+    const tree = growTree(createRng(seed, 0), DUNGEON_CONFIG)
+    if (tree === null) continue
+    const seen = new Set<string>()
+    for (const room of tree.rooms) {
+      const cell = room.cells[0]
+      assert(cell.row >= 0 && cell.row < 8 && cell.col >= 0 && cell.col < 8, `${seed} 격자 밖`)
+      assert(!seen.has(cellKey(cell)), `${seed} 칸 겹침`)
+      seen.add(cellKey(cell))
+    }
+    for (const cn of tree.connections)
+      assert(areAdjacent(cn.from, cn.to), `${seed} 이웃하지 않은 연결`)
+  }
+})
+
+check('growTree: 같은 rng 시드면 같은 결과', () => {
+  for (const seed of SAMPLE.slice(0, 30)) {
+    const a = JSON.stringify(growTree(createRng(seed, 0), DUNGEON_CONFIG))
+    const b = JSON.stringify(growTree(createRng(seed, 0), DUNGEON_CONFIG))
+    equal(a, b, seed)
+  }
+})
+
+/** 시드별로 가지 나무에 고리를 더한 초안. 나무를 못 만든 시드는 건너뛴다 */
+function withLoops(config = DUNGEON_CONFIG) {
+  return SAMPLE.flatMap((seed) => {
+    const rng = createRng(seed, 0)
+    const tree = growTree(rng, config)
+    return tree === null ? [] : [{ seed, tree, looped: addLoops(rng, tree, config) }]
+  })
+}
+
+check('addLoops: 연결이 30개 이상, 중복 연결 없음, 모두 이어짐', () => {
+  for (const { seed, looped } of withLoops()) {
+    assert(looped.connections.length >= 30, `${seed} 연결이 줄었음`)
+    const pairs = looped.connections.map((cn) => `${Math.min(cn.a, cn.b)}-${Math.max(cn.a, cn.b)}`)
+    equal(new Set(pairs).size, pairs.length, `${seed} 중복 연결`)
+    equal(isConnected(looped.rooms.length, looped.connections), true, `${seed} 연결성`)
+    for (const cn of looped.connections)
+      assert(areAdjacent(cn.from, cn.to), `${seed} 이웃하지 않은 연결`)
+  }
+})
+
+check('addLoops: 고리 밖 방이 항상 특수방 수(6) 이상', () => {
+  for (const { seed, looped } of withLoops()) {
+    const outside =
+      looped.rooms.length - findLoopRoomIds(looped.rooms.length, looped.connections).size
+    assert(outside >= specialTotal(DUNGEON_CONFIG), `${seed} 고리 밖 방이 ${outside}개`)
+  }
+})
+
+check('addLoops: 입력 draft는 바뀌지 않음', () => {
+  for (const seed of SAMPLE.slice(0, 50)) {
+    const rng = createRng(seed, 0)
+    const tree = growTree(rng, DUNGEON_CONFIG)
+    if (tree === null) continue
+    const before = JSON.stringify(tree)
+    addLoops(rng, tree, DUNGEON_CONFIG)
+    equal(JSON.stringify(tree), before, seed)
+  }
+})
+
+check('addLoops: 200개 중 고리가 있는 던전과 없는 던전이 모두 있음', () => {
+  const all = withLoops()
+  const looped = all.filter(({ looped }) => looped.connections.length > 30).length
+  assert(looped > 0, '고리가 있는 던전이 하나도 없음')
+  assert(looped < all.length, '고리가 없는 던전이 하나도 없음')
+})
+
+check('addLoops: 특수방 자리가 모자라지면 고리를 모두 취소', () => {
+  const config = {
+    ...DUNGEON_CONFIG,
+    specials: [{ kind: 'start' as const, count: 30, allowedInLoop: false }],
+    loops: { minAttempts: 4, maxAttempts: 4 },
+  }
+  for (const { seed, looped } of withLoops(config).slice(0, 50)) {
+    equal(looped.connections.length, 30, `${seed} 고리가 취소되지 않음`)
+  }
+})
+
+// ---- Task 4: 특수방 고르기, 큰 방 합치기 ----
+/** 가지 나무 → 고리 → 특수방까지 만든 초안. 나무나 배치에 실패한 시드는 건너뛴다 */
+function placedDrafts() {
+  return SAMPLE.flatMap((seed) => {
+    const rng = createRng(seed, 0)
+    const tree = growTree(rng, DUNGEON_CONFIG)
+    if (tree === null) return []
+    const placed = placeSpecials(rng, addLoops(rng, tree, DUNGEON_CONFIG), DUNGEON_CONFIG)
+    return placed === null ? [] : [{ seed, rng, placed }]
+  })
+}
+
+check('placeSpecials: 종류별 개수와 일반방 25칸', () => {
+  const drafts = placedDrafts()
+  assert(drafts.length >= SAMPLE.length * 0.9, `배치에 성공한 시드가 너무 적음: ${drafts.length}`)
+  for (const { seed, placed } of drafts) {
+    const count = (kind: RoomKind) => placed.rooms.filter((r) => r.kind === kind).length
+    equal(
+      ['start', 'end', 'boss', 'event', 'secret', 'normal'].map((k) => count(k as RoomKind)).join(),
+      '1,1,1,2,1,25',
+      seed,
+    )
+  }
+})
+
+check('placeSpecials: 특수방은 모두 고리 밖', () => {
+  for (const { seed, placed } of placedDrafts()) {
+    const loops = findLoopRoomIds(placed.rooms.length, placed.connections)
+    for (const room of placed.rooms) {
+      assert(
+        room.kind === 'normal' || !loops.has(room.id),
+        `${seed} 방 ${room.id}(${room.kind}) 가 고리 안`,
+      )
+    }
+  }
+})
+
+check('placeSpecials: 고리 밖 방이 모자라면 null', () => {
+  // 8칸 고리 + 5칸 꼬리: 고리 밖 방이 5개뿐이라 특수방 6개를 놓을 수 없다
+  const ring: CellSpec[] = [
+    [0, 0, 'normal'],
+    [0, 1, 'normal'],
+    [0, 2, 'normal'],
+    [1, 2, 'normal'],
+    [2, 2, 'normal'],
+    [2, 1, 'normal'],
+    [2, 0, 'normal'],
+    [1, 0, 'normal'],
+  ]
+  const tail: CellSpec[] = [3, 4, 5, 6, 7].map((row): CellSpec => [row, 0, 'normal'])
+  const draft = buildDungeon(
+    [...ring, ...tail],
+    parseLinks(
+      '0,0-0,1 0,1-0,2 0,2-1,2 1,2-2,2 2,2-2,1 2,1-2,0 2,0-1,0 1,0-0,0 ' +
+        '2,0-3,0 3,0-4,0 4,0-5,0 5,0-6,0 6,0-7,0',
+    ),
+  )
+  equal(placeSpecials(createRng('7K3F9QZ2', 0), draft, DUNGEON_CONFIG), null)
+})
+
+check('findBigRoomCandidates: 기준 던전의 합치기 전 초안에서 후보가 (5,0) 하나', () => {
+  equal(
+    JSON.stringify(findBigRoomCandidates(unmerged(), DUNGEON_CONFIG)),
+    JSON.stringify([{ row: 5, col: 0 }]),
+  )
+})
+
+// 2×3 칸이 모두 이어진 초안: 2×2 후보가 (0,0)과 (0,1) 두 개로 겹친다
+const BLOCK_2X3 = () =>
+  buildDungeon(
+    [0, 1].flatMap((row) => [0, 1, 2].map((col): CellSpec => [row, col, 'normal'])),
+    parseLinks('0,0-0,1 0,1-0,2 1,0-1,1 1,1-1,2 0,0-1,0 0,1-1,1 0,2-1,2'),
+  )
+
+check('mergeBigRoom: 겹치는 2×3 초안에서 (0,0) 또는 (0,1)이 합쳐짐', () => {
+  equal(
+    JSON.stringify(findBigRoomCandidates(BLOCK_2X3(), DUNGEON_CONFIG)),
+    JSON.stringify([
+      { row: 0, col: 0 },
+      { row: 0, col: 1 },
+    ]),
+  )
+  const chosen = new Set<string>()
+  for (const seed of SAMPLE.slice(0, 20)) {
+    const draft = BLOCK_2X3()
+    const result = mergeBigRoom(createRng(seed, 0), draft, DUNGEON_CONFIG)
+    const bigRooms = result.rooms.filter((r) => r.cells.length === 4)
+    equal(bigRooms.length, 1, `${seed} 큰 방 수`)
+    equal(
+      result.rooms.reduce((sum, r) => sum + r.cells.length, 0),
+      6,
+      `${seed} 칸 수 보존`,
+    )
+    equal(result.rooms.map((r) => r.id).join(), '0,1,2', `${seed} 방 번호`)
+    chosen.add(cellKey(bigRooms[0].cells[0]))
+  }
+  equal([...chosen].sort().join('|'), '0,0|0,1', '두 후보가 모두 골라져야 함')
+})
+
+check('mergeBigRoom: 합친 뒤 안쪽 연결과 중복 연결이 없음', () => {
+  for (const draft of [BLOCK_2X3(), unmerged()]) {
+    const result = mergeBigRoom(createRng('7K3F9QZ2', 0), draft, DUNGEON_CONFIG)
+    const pairs = result.connections.map((cn) => `${Math.min(cn.a, cn.b)}-${Math.max(cn.a, cn.b)}`)
+    equal(new Set(pairs).size, pairs.length, '중복 연결')
+    assert(
+      result.connections.every((cn) => cn.a !== cn.b),
+      '큰 방 안쪽 연결이 남음',
+    )
+    equal(isConnected(result.rooms.length, result.connections), true)
+  }
+})
+
+check('mergeBigRoom: 후보가 없으면 입력 그대로', () => {
+  const tree = growTree(createRng(SAMPLE[0], 0), DUNGEON_CONFIG)!
+  const result = mergeBigRoom(createRng(SAMPLE[0], 1), tree, DUNGEON_CONFIG)
+  equal(JSON.stringify(result), JSON.stringify(tree))
+})
+
+check('mergeBigRoom: 같은 시드의 rng면 같은 결과', () => {
+  for (const seed of SAMPLE.slice(0, 20)) {
+    const a = JSON.stringify(mergeBigRoom(createRng(seed, 0), BLOCK_2X3(), DUNGEON_CONFIG))
+    const b = JSON.stringify(mergeBigRoom(createRng(seed, 0), BLOCK_2X3(), DUNGEON_CONFIG))
+    equal(a, b, seed)
+  }
+})
+
+check('mergeBigRoom: maxCount 0 이면 합치지 않고, side 가 2가 아니면 오류', () => {
+  const none = { ...DUNGEON_CONFIG, bigRoom: { side: 2, maxCount: 0 } }
+  equal(mergeBigRoom(createRng('7K3F9QZ2', 0), unmerged(), none).rooms.length, 31)
+  const wide = { ...DUNGEON_CONFIG, bigRoom: { side: 3, maxCount: 1 } }
+  let threw = false
+  try {
+    mergeBigRoom(createRng('7K3F9QZ2', 0), unmerged(), wide)
+  } catch {
+    threw = true
+  }
+  assert(threw, 'side 3 에서 오류가 나지 않음')
+})
+
+check('1~4단계: 시드 200개 결과가 규칙 위반 0건', () => {
+  for (const { seed, rng, placed } of placedDrafts()) {
+    const result = mergeBigRoom(rng, placed, DUNGEON_CONFIG)
+    const violations = validateDungeon(result, DUNGEON_CONFIG)
+    assert(violations.length === 0, `${seed}: ${violations.join(' / ')}`)
+  }
+})
+
+// ---- Task 5: 파이프라인과 전체 검증 ----
+/** 지도 모양을 글자로 만든 것(방 종류·칸·연결). 같은 던전이면 같은 글자 */
+const signature = (d: Dungeon) =>
+  JSON.stringify([
+    d.rooms.map((r) => [r.kind, r.cells.map(cellKey)]),
+    d.connections.map((c) => [c.a, c.b]),
+  ])
+
+check('generate: 같은 시드 두 번은 JSON이 완전히 같음', () => {
+  for (const seed of SAMPLE) {
+    equal(JSON.stringify(generateDungeon(seed)), JSON.stringify(generateDungeon(seed)), seed)
+  }
+})
+
+interface Stats {
+  count: number
+  ms: number
+  attempts: Map<number, number>
+  kinds: Record<'고리 없음' | '고리만 있음' | '큰 방 있음', number>
+  samples: Record<string, string>
+}
+// check 안에서 채우므로 객체에 담아 둔다(지역 변수는 TS 가 null 로만 추론함)
+const collected: { stats: Stats | null } = { stats: null }
+
+check('generate: 시드 10,000개 모두 규칙 위반 0건, 오류 없음', () => {
+  const COUNT = 10000
+  const attempts = new Map<number, number>()
+  const kinds = { '고리 없음': 0, '고리만 있음': 0, '큰 방 있음': 0 }
+  const samples: Record<string, string> = {}
+  const started = Date.now()
+  for (let i = 0; i < COUNT; i++) {
+    const seed = seedFromIndex(i)
+    const dungeon = generateDungeon(seed)
+    const violations = validateDungeon(dungeon, DUNGEON_CONFIG)
+    assert(violations.length === 0, `${seed}: ${violations.join(' / ')}`)
+    attempts.set(dungeon.attempts, (attempts.get(dungeon.attempts) ?? 0) + 1)
+    const kind = dungeon.rooms.some((r) => r.cells.length === 4)
+      ? '큰 방 있음'
+      : dungeon.connections.length > dungeon.rooms.length - 1
+        ? '고리만 있음'
+        : '고리 없음'
+    kinds[kind]++
+    samples[kind] ??= seed
+  }
+  collected.stats = { count: COUNT, ms: Date.now() - started, attempts, kinds, samples }
+})
+
+if (collected.stats !== null) {
+  const s = collected.stats
+  const average = [...s.attempts].reduce((sum, [n, c]) => sum + n * c, 0) / s.count
+  console.log(`  통계: ${s.count}개, ${s.ms}ms, 평균 시도 ${average.toFixed(2)}회`)
+  console.log(
+    `  시도 분포: ${[...s.attempts]
+      .sort((a, b) => a[0] - b[0])
+      .map(([n, c]) => `${n}회 ${c}`)
+      .join(', ')}`,
+  )
+  console.log(
+    `  종류: ${Object.entries(s.kinds)
+      .map(([k, c]) => `${k} ${((c / s.count) * 100).toFixed(1)}%`)
+      .join(', ')}`,
+  )
+  console.log(
+    `  샘플 시드: ${Object.entries(s.samples)
+      .map(([k, seed]) => `${k}=${seed}`)
+      .join(', ')}`,
+  )
+}
+
+check('generate: 시드 1,000개의 지도 모양이 95% 이상 서로 다름', () => {
+  const shapes = new Set(
+    Array.from({ length: 1000 }, (_, i) => signature(generateDungeon(seedFromIndex(i)))),
+  )
+  assert(shapes.size >= 950, `서로 다른 모양이 ${shapes.size}개뿐`)
+})
+
+check('generate: 패턴 시드 5개는 서로 다른 던전이고 규칙을 지킴', () => {
+  const seeds = ['00000000', 'AAAAAAAA', 'ZZZZZZZZ', '12345678', '00000001']
+  const dungeons = seeds.map((seed) => generateDungeon(seed))
+  for (const d of dungeons) {
+    const violations = validateDungeon(d, DUNGEON_CONFIG)
+    assert(violations.length === 0, `${d.seed}: ${violations.join(' / ')}`)
+  }
+  equal(new Set(dungeons.map(signature)).size, seeds.length, '같은 던전이 나온 패턴 시드가 있음')
+})
+
+check('generate: 만들 수 없는 설정(시작방 40개, maxRetries 3)은 시드가 들어간 오류로 끝남', () => {
+  const impossible = {
+    ...DUNGEON_CONFIG,
+    specials: [{ kind: 'start' as const, count: 40, allowedInLoop: false }],
+    maxRetries: 3,
+  }
+  let message = ''
+  try {
+    generateDungeon('7K3F9QZ2', impossible)
+  } catch (e) {
+    message = e instanceof Error ? e.message : String(e)
+  }
+  assert(message.includes('7K3F9QZ2'), `시드가 들어간 오류가 아님: "${message}"`)
+})
+
+// ---- 최종 검토 반영: 고정 시드의 기대 결과 ----
+/** 지도 모양 글자를 짧게 비교하려고 32비트 숫자(16진수)로 줄인다 (FNV-1a) */
+function fnv1a(text: string): string {
+  let hash = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i)
+    hash = Math.imul(hash, 0x01000193)
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0')
+}
+
+// 같은 시드가 코드 변경 뒤에도 같은 던전을 만드는지 지키는 값. 공유한 링크가 조용히 다른 던전을
+// 보여 주지 않게 한다. 의도한 변경이면 값을 갱신하고 커밋 메시지에 "같은 시드의 결과가 달라짐"을 적는다.
+const GOLDEN: Record<string, string> = {
+  '000009IX': '19ba5835', // 고리 없음
+  '0AZ3G776': '75b42066', // 고리만 있음
+  '017WE19M': '3344a103', // 큰 방 있음
+  '00000000': '30a7409f', // 규칙적인 시드
+}
+
+check('generate: 고정 시드 4개의 결과가 기대값과 같음', () => {
+  for (const [seed, expected] of Object.entries(GOLDEN)) {
+    equal(
+      fnv1a(signature(generateDungeon(seed))),
+      expected,
+      `${seed}: 같은 시드의 결과가 달라졌습니다. 의도한 변경이면 GOLDEN 값을 갱신하고 커밋 메시지에 "같은 시드의 결과가 달라짐"을 적으세요.\n   `,
+    )
+  }
+})
+
+// ---- 최종 검토 후속 ----
+check("rules: 흩어진 4칸은 2×2 큰 방이 아니어서 '큰 방 모양과 개수'", () => {
+  const d = merged()
+  const big = d.rooms.find((r) => r.cells.length === 4)!
+  big.cells = [
+    { row: 0, col: 0 },
+    { row: 0, col: 5 },
+    { row: 5, col: 0 },
+    { row: 5, col: 5 },
+  ]
+  const violations = validateDungeon(d, DUNGEON_CONFIG)
+  assert(hasViolation(violations, '큰 방 모양과 개수'), `위반이 없음: ${violations.join(' / ')}`)
+})
+
+check('seed: normalizeSeedWithCaret — 정리 뒤에도 커서가 입력한 자리 근처에 남음', () => {
+  const at = (raw: string, caret: number) => JSON.stringify(normalizeSeedWithCaret(raw, caret))
+  const out = (value: string, caret: number) => JSON.stringify({ value, caret })
+  equal(at('AB1C', 2), out('AB1C', 2), '정리할 게 없으면 그대로')
+  equal(at('abXc', 3), out('ABXC', 3), '가운데에 소문자를 치면 대문자로 바뀌어도 그 자리')
+  equal(at('A-BC', 2), out('ABC', 1), '가운데에 허용되지 않는 문자를 치면 그 문자만 빠짐')
+  equal(at('1234567890', 5), out('12345678', 5), '길면 8자로 자르되 커서는 앞쪽 유지')
+  equal(at('1234567890', 10), out('12345678', 8), '끝에서 붙여넣으면 커서는 8자 끝')
+  equal(at('ABC', 10), out('ABC', 3), '커서가 글자 수보다 크면 끝으로')
+  equal(at('가A', 1), out('A', 0), '한글만 있던 앞쪽이 지워지면 커서는 맨 앞')
+})
+
+check('seed: canTypeIntoSeed — 한 글자를 칠 수 있는지', () => {
+  equal(canTypeIntoSeed('ABCD1234', 2, 2, 'X'), false, '8자가 찬 상태에서 가운데에 넣으면 막음')
+  equal(canTypeIntoSeed('ABCD1234', 2, 3, 'X'), true, '선택한 글자를 바꾸는 건 허용')
+  equal(canTypeIntoSeed('ABC', 3, 3, '-'), false, '허용되지 않는 문자는 막음')
+  equal(canTypeIntoSeed('ABC', 3, 3, '가'), false, '한글은 막음')
+  equal(canTypeIntoSeed('ABC', 3, 3, 'z'), true, '소문자는 대문자로 바뀌므로 허용')
+  equal(canTypeIntoSeed('ABC', 0, 0, '7'), true, '숫자는 허용')
+})
+
+check("rules: 같은 방 쌍에 연결이 둘이면 '중복 연결 없음' (방향이 반대여도 같은 쌍)", () => {
+  const same = merged()
+  same.connections.push({ ...same.connections[0] })
+  assert(
+    hasViolation(validateDungeon(same, DUNGEON_CONFIG), '중복 연결 없음'),
+    '같은 방향의 중복이 잡히지 않음',
+  )
+
+  const reversed = merged()
+  const first = reversed.connections[0]
+  reversed.connections.push({ a: first.b, b: first.a, from: first.to, to: first.from })
+  assert(
+    hasViolation(validateDungeon(reversed, DUNGEON_CONFIG), '중복 연결 없음'),
+    '반대 방향의 중복이 잡히지 않음',
+  )
+})
+
+check('rules: 중복이 없는 기준 던전에는 중복 연결 위반이 없음', () => {
+  assert(!hasViolation(validateDungeon(merged(), DUNGEON_CONFIG), '중복 연결 없음'), '오탐')
+})
+
+// ---- 탐색 함수 교차 확인 ----
+// findLoopRoomIds 와 findBigRoomCandidates 는 던전을 만들 때도, 규칙 검사에서도 같이 쓴다.
+// 이 함수에 실수가 있으면 만드는 쪽과 검사하는 쪽이 같이 틀려서 규칙 검사로는 잡히지 않는다.
+// 그래서 정의를 그대로 옮긴 느리고 단순한 구현을 따로 만들어 답을 맞춰 본다. (이 파일에만 둔다)
+
+/** 연결된 방을 계속 넓혀 가며 0번 방에서 모든 방에 닿는지 본다 */
+function reachesAll(roomCount: number, connections: readonly Connection[]): boolean {
+  if (roomCount === 0) return true
+  const reached = new Set<number>([0])
+  let grew = true
+  while (grew) {
+    grew = false
+    for (const cn of connections) {
+      if (reached.has(cn.a) !== reached.has(cn.b)) {
+        reached.add(cn.a)
+        reached.add(cn.b)
+        grew = true
+      }
+    }
+  }
+  return reached.size === roomCount
+}
+
+/** 정의 그대로: 연결선 하나를 빼도 모든 방이 이어지면 그 연결선은 고리의 일부다 */
+function loopRoomIdsByDefinition(d: DungeonDraft): number[] {
+  const ids = new Set<number>()
+  d.connections.forEach((cn, i) => {
+    if (
+      reachesAll(
+        d.rooms.length,
+        d.connections.filter((_, j) => j !== i),
+      )
+    ) {
+      ids.add(cn.a)
+      ids.add(cn.b)
+    }
+  })
+  return [...ids].sort((a, b) => a - b)
+}
+
+/** 모든 2×2 자리를 직접 훑는다: 네 칸이 모두 한 칸짜리 일반방이고 둘레 연결 네 개가 모두 있는 곳 */
+function bigRoomCandidatesByScan(d: DungeonDraft): string[] {
+  const roomAt = (row: number, col: number) =>
+    d.rooms.find(
+      (r) =>
+        r.kind === 'normal' &&
+        r.cells.length === 1 &&
+        r.cells[0].row === row &&
+        r.cells[0].col === col,
+    )
+  const linked = (a: number, b: number) =>
+    d.connections.some((c) => (c.a === a && c.b === b) || (c.a === b && c.b === a))
+  const found: string[] = []
+  for (let row = 0; row + 1 < d.size; row++) {
+    for (let col = 0; col + 1 < d.size; col++) {
+      const topLeft = roomAt(row, col)
+      const topRight = roomAt(row, col + 1)
+      const bottomLeft = roomAt(row + 1, col)
+      const bottomRight = roomAt(row + 1, col + 1)
+      if (!topLeft || !topRight || !bottomLeft || !bottomRight) continue
+      if (
+        linked(topLeft.id, topRight.id) &&
+        linked(topRight.id, bottomRight.id) &&
+        linked(bottomRight.id, bottomLeft.id) &&
+        linked(bottomLeft.id, topLeft.id)
+      ) {
+        found.push(`${row},${col}`)
+      }
+    }
+  }
+  return found
+}
+
+check('교차 확인: 고리 방·큰 방 후보 탐색이 느린 독립 구현과 같은 답 (시드 10,000개)', () => {
+  let compared = 0
+  let withLoops = 0
+  let withCandidates = 0
+  for (let i = 0; i < 10000; i++) {
+    const seed = seedFromIndex(i)
+    const rng = createRng(seed, 0)
+    const tree = growTree(rng, DUNGEON_CONFIG)
+    if (tree === null) continue
+    const placed = placeSpecials(rng, addLoops(rng, tree, DUNGEON_CONFIG), DUNGEON_CONFIG)
+    if (placed === null) continue
+    compared++
+
+    const loops = [...findLoopRoomIds(placed.rooms.length, placed.connections)].sort(
+      (a, b) => a - b,
+    )
+    equal(loops.join(), loopRoomIdsByDefinition(placed).join(), `${seed} 고리에 속한 방`)
+    const candidates = findBigRoomCandidates(placed, DUNGEON_CONFIG).map((c) => `${c.row},${c.col}`)
+    equal(candidates.join('|'), bigRoomCandidatesByScan(placed).join('|'), `${seed} 큰 방 후보`)
+
+    if (loops.length > 0) withLoops++
+    if (candidates.length > 0) withCandidates++
+  }
+  assert(compared >= 9500, `비교한 던전이 너무 적음: ${compared}`)
+  assert(withLoops > 0 && withCandidates > 0, '고리나 후보가 하나도 없어서 의미 없는 비교')
+})
+
+report()
