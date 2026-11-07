@@ -17,6 +17,12 @@ interface SeedBarProps {
   isFavorite: boolean
   /** 관심 시드를 넣을 수 없는 이유(가득 참 등). 있으면 버튼을 막고 이 글을 보여 준다 */
   favoriteBlockedMessage: string | null
+  /** 움직임 줄이기: 켜면 방을 옮길 때 연출 없이 바로 바뀐다 */
+  reducedMotion: boolean
+  onReducedMotionChange(value: boolean): void
+  /** 임시 "맵 미리보기": 켜면 아직 모르는 방도 지도에 아주 투명하게 보인다 (시드 테스트용) */
+  mapPreview: boolean
+  onMapPreviewChange(value: boolean): void
   /** 정리된 값을 돌려준다 */
   onChange(value: string): void
   onGenerate(): void
@@ -25,13 +31,20 @@ interface SeedBarProps {
   onToggleFavorite(): void
 }
 
-/** 시드 입력창과 [생성] [🎲 랜덤] [링크 복사] [☆ 관심 추가] 버튼 */
+/**
+ * 시드 입력창과 [생성] [🎲 랜덤] [링크 복사] [☆ 관심 추가] 버튼, 그 아래 한 줄에 "움직임 줄이기"와 "맵 미리보기" 체크박스.
+ * 입력 형식 안내는 입력창이 비었을 때만 placeholder 로 보인다.
+ */
 export default function SeedBar({
   value,
   canGenerate,
   copyState,
   isFavorite,
   favoriteBlockedMessage,
+  reducedMotion,
+  onReducedMotionChange,
+  mapPreview,
+  onMapPreviewChange,
   onChange,
   onGenerate,
   onRandom,
@@ -82,6 +95,7 @@ export default function SeedBar({
             onChange(next.value)
             setCaret({ position: next.caret })
           }}
+          placeholder={`${SEED_LENGTH}자리 · 0-9, A-Z`}
           spellCheck={false}
           autoComplete="off"
           autoCapitalize="characters"
@@ -115,7 +129,27 @@ export default function SeedBar({
           </span>
         )}
       </div>
-      <p className={styles.hint}>{SEED_LENGTH}자리 · 숫자(0-9)와 대문자(A-Z)</p>
+      <div className={styles.options}>
+        <label className={styles.option}>
+          <input
+            type="checkbox"
+            checked={reducedMotion}
+            onChange={(event) => onReducedMotionChange(event.target.checked)}
+          />
+          움직임 줄이기
+        </label>
+        <label
+          className={styles.option}
+          title="아직 모르는 방도 지도에 아주 투명하게 보여 줍니다 (시드 테스트용, 임시)"
+        >
+          <input
+            type="checkbox"
+            checked={mapPreview}
+            onChange={(event) => onMapPreviewChange(event.target.checked)}
+          />
+          맵 미리보기
+        </label>
+      </div>
     </form>
   )
 }
