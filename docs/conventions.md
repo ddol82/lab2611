@@ -8,6 +8,18 @@
   한쪽만 바꾸면 타입 체크나 빌드 중 하나가 깨집니다.
 - 예외: `src/registry.ts` 의 `import.meta.glob('./experiments/*/...')` 는 상대 경로를 유지합니다.
   실험 폴더를 자동으로 찾는 패턴이고, slug 추출이 이 경로 모양에 의존합니다.
+- 예외: `src/experiments/dungeon-generator/` 의 생성 로직 `.ts` 파일은 Node 로 직접 실행해 검증하므로(`@/` 를 Node 가 모름)
+  같은 폴더 안에서 확장자를 붙인 상대 경로(`./rng.ts`)로 import 합니다. 화면 `.tsx` 는 `@/` 별칭을 씁니다.
+
+## 던전 생성기 검증
+
+```bash
+npm run verify:dungeon
+```
+
+- 시드 수천 개로 던전을 만들어 규칙 위반이 없는지, 같은 시드가 같은 결과인지 확인합니다. 새 도구 없이 Node 가 TypeScript 를 바로 실행합니다.
+- 던전 규칙이나 `config.ts` 의 값을 바꿀 때마다 실행합니다. 결과가 달라지는 변경은 커밋 메시지에 "같은 시드의 결과가 달라짐"을 적습니다.
+- 설계: [docs/designs/2026-11-07-dungeon-generator-design.md](designs/2026-11-07-dungeon-generator-design.md)
 
 ## 커밋
 
