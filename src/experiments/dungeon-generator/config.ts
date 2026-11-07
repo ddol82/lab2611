@@ -11,6 +11,8 @@ export interface SpecialRoomSpec {
   count: number
   /** false 면 고리(돌아가는 길)에 들어갈 수 없다 */
   allowedInLoop: boolean
+  /** true 면 연결이 하나뿐인 막다른 방에만 놓는다. (비밀방이 길 중간에 있으면 안 보일 때 던전이 끊겨 보임) */
+  deadEndOnly?: boolean
 }
 
 export interface DungeonConfig {
@@ -38,7 +40,7 @@ export const DUNGEON_CONFIG: DungeonConfig = {
     { kind: 'end', count: 1, allowedInLoop: false },
     { kind: 'boss', count: 1, allowedInLoop: false },
     { kind: 'event', count: 2, allowedInLoop: false },
-    { kind: 'secret', count: 1, allowedInLoop: false },
+    { kind: 'secret', count: 1, allowedInLoop: false, deadEndOnly: true },
   ],
   styles: {
     start: { label: '시작방', emoji: '🚪', color: '#2e9e5b' },

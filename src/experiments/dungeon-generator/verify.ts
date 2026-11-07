@@ -310,7 +310,7 @@ check('rules: 기준 던전은 위반 0건', () => {
 check('rules: 규칙 목록의 이름이 계획과 같음', () => {
   equal(
     DUNGEON_RULES.map((r) => r.name).join(','),
-    '칸 수,종류별 개수,격자 안·칸 겹침 없음,연결은 이웃한 칸끼리,중복 연결 없음,모든 방이 이어짐,고리에는 허용된 방만,큰 방 모양과 개수,큰 방 없이 2×2 고리 없음',
+    '칸 수,종류별 개수,격자 안·칸 겹침 없음,연결은 이웃한 칸끼리,중복 연결 없음,모든 방이 이어짐,고리에는 허용된 방만,막다른 방 전용 종류,큰 방 모양과 개수,큰 방 없이 2×2 고리 없음',
   )
 })
 
@@ -736,10 +736,10 @@ function fnv1a(text: string): string {
 // 같은 시드가 코드 변경 뒤에도 같은 던전을 만드는지 지키는 값. 공유한 링크가 조용히 다른 던전을
 // 보여 주지 않게 한다. 의도한 변경이면 값을 갱신하고 커밋 메시지에 "같은 시드의 결과가 달라짐"을 적는다.
 const GOLDEN: Record<string, string> = {
-  '017WE19M': '1c4823ac', // 고리 없음
-  '08JAONPS': 'a891051c', // 고리만 있음
-  '000009IX': 'bd4499c6', // 큰 방 있음
-  '00000000': '9324d84c', // 규칙적인 시드
+  '017WE19M': '17b4ed00', // 고리 없음
+  '08JAONPS': '4e04ad5a', // 고리만 있음
+  '000009IX': '85f18b04', // 큰 방 있음
+  '00000000': '44cad74e', // 규칙적인 시드
 }
 
 check('generate: 고정 시드 4개의 결과가 기대값과 같음', () => {
@@ -952,5 +952,60 @@ check(
     assert(average < 18, `덩어리 안쪽 칸 평균이 ${average.toFixed(1)} (퍼뜨리기 전 약 21.5)`)
   },
 )
+
+// ---- 비밀방은 막다른 방 ----
+/** 방 하나에 닿은 연결 수 */
+const degreeOf = (d: DungeonDraft, id: number) =>
+  d.connections.filter((cn) => cn.a === id || cn.b === id).length
+
+check("rules: 비밀방이 길 중간(연결 2개 이상)이면 '막다른 방 전용 종류'", () => {
+  // 기준 던전에서 비밀방을 막다른 방 (0,3) 대신 길 중간 (0,4) 로 옮긴다
+  const cells = fixtureCells({ '0,3': 'normal', '0,4': 'secret' })
+  const violations = validateDungeon(buildDungeon(cells, LINKS, [5, 0]), DUNGEON_CONFIG)
+  assert(hasViolation(violations, '막다른 방 전용 종류'), `위반이 없음: ${violations.join(' / ')}`)
+})
+
+check('rules: 막다른 방에 있는 비밀방은 위반이 아님', () => {
+  assert(!hasViolation(validateDungeon(merged(), DUNGEON_CONFIG), '막다른 방 전용 종류'), '오탐')
+})
+
+check('placeSpecials: 비밀방은 항상 연결이 하나뿐인 막다른 방', () => {
+  const drafts = placedDrafts()
+  assert(drafts.length >= SAMPLE.length * 0.9, `배치에 성공한 시드가 너무 적음: ${drafts.length}`)
+  for (const { seed, placed } of drafts) {
+    const secret = placed.rooms.find((r) => r.kind === 'secret')!
+    equal(degreeOf(placed, secret.id), 1, `${seed} 비밀방의 연결 수`)
+  }
+})
+
+check('placeSpecials: 막다른 방이 하나도 없으면 null', () => {
+  // 2×2 고리 둘을 6칸 길로 이은 모양: 고리 밖 방은 6개 있지만 막다른 방은 없다
+  const ringA: CellSpec[] = [
+    [0, 0, 'normal'],
+    [0, 1, 'normal'],
+    [1, 1, 'normal'],
+    [1, 0, 'normal'],
+  ]
+  const path: CellSpec[] = [2, 3, 4, 5, 6, 7].map((col): CellSpec => [1, col, 'normal'])
+  const ringB: CellSpec[] = [
+    [2, 7, 'normal'],
+    [3, 7, 'normal'],
+    [3, 6, 'normal'],
+    [2, 6, 'normal'],
+  ]
+  const draft = buildDungeon(
+    [...ringA, ...path, ...ringB],
+    parseLinks(
+      '0,0-0,1 0,1-1,1 1,1-1,0 1,0-0,0 ' + // 고리 A
+        '1,1-1,2 1,2-1,3 1,3-1,4 1,4-1,5 1,5-1,6 1,6-1,7 1,7-2,7 ' + // 길
+        '2,7-3,7 3,7-3,6 3,6-2,6 2,6-2,7', // 고리 B
+    ),
+  )
+  equal(
+    placeSpecials(createRng('7K3F9QZ2', 0), draft, DUNGEON_CONFIG),
+    null,
+    '막다른 방이 없는데 배치가 성공함',
+  )
+})
 
 report()

@@ -1,5 +1,5 @@
 import { specialTotal, type DungeonConfig } from './config.ts'
-import { areAdjacent, cellKey, findLoopRoomIds, isConnected } from './graph.ts'
+import { adjacencyList, areAdjacent, cellKey, findLoopRoomIds, isConnected } from './graph.ts'
 import { findBigRoomCandidates } from './mergeBigRoom.ts'
 import type { Cell, DungeonDraft, RoomKind } from './types.ts'
 
@@ -115,6 +115,21 @@ export const DUNGEON_RULES: readonly Rule[] = [
         if (!allowed) messages.push(`방 ${id}(${room.kind}) 가 고리 안에 있음`)
       }
       return messages
+    },
+  },
+  {
+    name: '막다른 방 전용 종류',
+    check: (d, c) => {
+      // deadEndOnly 종류(비밀방)는 연결이 하나뿐인 방이어야 한다. 길 중간에 있으면 안 보일 때 던전이 끊겨 보인다
+      const deadEndKinds = new Set<RoomKind>(
+        c.specials.filter((s) => s.deadEndOnly).map((s) => s.kind),
+      )
+      const degree = adjacencyList(d.rooms.length, d.connections).map((next) => next.length)
+      return d.rooms
+        .filter((room) => deadEndKinds.has(room.kind) && degree[room.id] !== 1)
+        .map(
+          (room) => `방 ${room.id}(${room.kind}) 의 연결이 ${degree[room.id]}개 (막다른 방은 1개)`,
+        )
     },
   },
   {

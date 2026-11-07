@@ -1,12 +1,18 @@
-import type { DungeonConfig } from './config.ts'
-import { findLoopRoomIds } from './graph.ts'
+import type { DungeonConfig, SpecialRoomSpec } from './config.ts'
+import { adjacencyList, findLoopRoomIds } from './graph.ts'
 import type { Rng } from './rng.ts'
 import type { DungeonDraft, RoomKind } from './types.ts'
 
+/** 놓을 수 있는 자리가 좁을수록 작다. 좁은 종류부터 놓아야 넓은 종류가 자리를 빼앗지 않는다 */
+function strictness(spec: SpecialRoomSpec): number {
+  if (spec.deadEndOnly) return 0
+  return spec.allowedInLoop ? 2 : 1
+}
+
 /**
  * ③ 특수방 고르기. 후보 방을 섞어 `specials` 표대로 종류를 배정하고 나머지는 일반방으로 둔다.
- * 고리에 들어갈 수 없는 종류는 고리 밖 방에서만 뽑는다. 자리가 모자라면 null.
- * 입력 draft 는 바꾸지 않는다.
+ * 고리에 들어갈 수 없는 종류는 고리 밖 방에서만, 막다른 방 전용 종류(deadEndOnly)는
+ * 연결이 하나뿐인 방에서만 뽑는다. 자리가 모자라면 null. 입력 draft 는 바꾸지 않는다.
  */
 export function placeSpecials(
   rng: Rng,
@@ -14,16 +20,19 @@ export function placeSpecials(
   config: DungeonConfig,
 ): DungeonDraft | null {
   const inLoop = findLoopRoomIds(draft.rooms.length, draft.connections)
-  // 고리에 못 들어가는 종류를 먼저 놓아야 다른 종류가 고리 밖 자리를 빼앗지 않는다
+  const degree = adjacencyList(draft.rooms.length, draft.connections).map((next) => next.length)
   const wanted = config.specials
     .flatMap((spec) => Array.from({ length: spec.count }, () => spec))
-    .sort((a, b) => Number(a.allowedInLoop) - Number(b.allowedInLoop))
+    .sort((a, b) => strictness(a) - strictness(b))
 
   const order = rng.shuffle(draft.rooms.map((room) => room.id))
   const kindOf = new Map<number, RoomKind>()
   for (const spec of wanted) {
     const id = order.find((candidate) => {
-      return !kindOf.has(candidate) && (spec.allowedInLoop || !inLoop.has(candidate))
+      if (kindOf.has(candidate)) return false
+      if (!spec.allowedInLoop && inLoop.has(candidate)) return false
+      if (spec.deadEndOnly && degree[candidate] !== 1) return false
+      return true
     })
     if (id === undefined) return null
     kindOf.set(id, spec.kind)
