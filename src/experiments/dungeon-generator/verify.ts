@@ -24,6 +24,13 @@ import {
   randomSeed,
   resolveSeedParam,
 } from './seed.ts'
+import {
+  HISTORY_LIMIT,
+  addToHistory,
+  loadHistory,
+  parseHistory,
+  saveHistory,
+} from './seedHistory.ts'
 import type { Connection, Dungeon, DungeonDraft, Room, RoomKind } from './types.ts'
 
 const results: { name: string; error?: string }[] = []
@@ -129,6 +136,93 @@ check('seed: randomSeed 100회가 모두 유효', () => {
     const s = randomSeed()
     assert(isValidSeed(s), `유효하지 않은 시드: ${s}`)
   }
+})
+
+// ---- 시드 히스토리 ----
+const seedOf = (i: number) => `SEED${String(i).padStart(4, '0')}`
+
+/** 저장소 흉내. throws 가 true 면 접근할 때마다 던진다 (사생활 보호 모드·저장 공간 부족 등) */
+function fakeStorage(initial: Record<string, string> = {}, throws = false) {
+  const data = new Map(Object.entries(initial))
+  const fail = () => {
+    if (throws) throw new Error('저장소를 쓸 수 없음')
+  }
+  return {
+    data,
+    getItem(key: string) {
+      fail()
+      return data.get(key) ?? null
+    },
+    setItem(key: string, value: string) {
+      fail()
+      data.set(key, value)
+    },
+  }
+}
+
+check('history: 새 시드는 맨 앞에 들어감', () => {
+  equal(addToHistory(['AAAAAAAA', 'BBBBBBBB'], 'CCCCCCCC').join(), 'CCCCCCCC,AAAAAAAA,BBBBBBBB')
+  equal(addToHistory([], 'AAAAAAAA').join(), 'AAAAAAAA')
+})
+
+check('history: 이미 있는 시드는 중복 없이 제자리에 그대로 둠', () => {
+  const history = ['AAAAAAAA', 'BBBBBBBB', 'CCCCCCCC']
+  equal(addToHistory(history, 'CCCCCCCC').join(), 'AAAAAAAA,BBBBBBBB,CCCCCCCC')
+  equal(addToHistory(history, 'BBBBBBBB').join(), 'AAAAAAAA,BBBBBBBB,CCCCCCCC')
+  equal(addToHistory(history, 'AAAAAAAA').join(), 'AAAAAAAA,BBBBBBBB,CCCCCCCC')
+})
+
+check('history: 최근 10개만 남기고 오래된 것부터 빠짐', () => {
+  equal(HISTORY_LIMIT, 10)
+  let history: string[] = []
+  for (let i = 0; i < 15; i++) history = addToHistory(history, seedOf(i))
+  equal(history.length, 10)
+  equal(history[0], seedOf(14), '가장 최근')
+  equal(history[9], seedOf(5), '가장 오래된 남은 것')
+  // 이미 가득 찬 목록에 기존 시드를 다시 넣어도 아무것도 빠지지 않는다
+  const full = Array.from({ length: 10 }, (_, i) => seedOf(i))
+  equal(addToHistory(full, seedOf(9)).join(), full.join())
+})
+
+check('history: addToHistory 는 입력 배열을 바꾸지 않음', () => {
+  const original = ['AAAAAAAA', 'BBBBBBBB']
+  addToHistory(original, 'BBBBBBBB')
+  addToHistory(original, 'CCCCCCCC')
+  equal(original.join(), 'AAAAAAAA,BBBBBBBB')
+})
+
+check('history: parseHistory 는 망가진 값을 걸러 냄', () => {
+  equal(parseHistory(null).length, 0, 'null')
+  equal(parseHistory('').length, 0, '빈 문자열')
+  equal(parseHistory('{깨진 json').length, 0, '깨진 JSON')
+  equal(parseHistory('{"a":1}').length, 0, '배열이 아님')
+  equal(parseHistory('"AAAAAAAA"').length, 0, '문자열')
+  equal(
+    parseHistory(
+      JSON.stringify(['AAAAAAAA', 5, null, 'abc', 'bbbbbbbb', 'BBBBBBBB', 'AAAAAAAA']),
+    ).join(),
+    'AAAAAAAA,BBBBBBBB',
+    '유효한 시드만, 중복 제거',
+  )
+  const many = Array.from({ length: 30 }, (_, i) => seedOf(i))
+  equal(parseHistory(JSON.stringify(many)).length, 10, '10개로 자름')
+  equal(parseHistory(JSON.stringify(many))[0], seedOf(0), '앞쪽(최근)이 남음')
+})
+
+check('history: 저장하고 다시 읽으면 같은 목록', () => {
+  const storage = fakeStorage()
+  const history = ['CCCCCCCC', 'BBBBBBBB', 'AAAAAAAA']
+  saveHistory(storage, history)
+  equal(loadHistory(storage).join(), history.join())
+  equal(loadHistory(fakeStorage()).length, 0, '저장한 적 없으면 빈 목록')
+})
+
+check('history: 저장소를 쓸 수 없어도 던지지 않음', () => {
+  const broken = fakeStorage({}, true)
+  equal(loadHistory(broken).length, 0, '읽기')
+  saveHistory(broken, ['AAAAAAAA']) // 던지면 검사 실패
+  equal(loadHistory(null).length, 0, '저장소가 없는 환경')
+  saveHistory(null, ['AAAAAAAA'])
 })
 
 // ---- Task 2: 기준 던전(손으로 만든 정답) ----

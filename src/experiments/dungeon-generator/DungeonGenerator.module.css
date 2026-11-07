@@ -72,6 +72,70 @@
   color: var(--muted);
 }
 
+.history {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.historyTitle {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.historyList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.historyItem {
+  padding: 4px 8px;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font:
+    600 0.85rem ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Consolas,
+    monospace;
+  letter-spacing: 0.1em;
+  cursor: pointer;
+}
+
+.historyItem:hover {
+  border-color: var(--accent);
+}
+
+.historyItem[aria-current='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+  cursor: default;
+}
+
+.historyClear {
+  padding: 4px 8px;
+  background: none;
+  color: var(--muted);
+  border: none;
+  font: inherit;
+  font-size: 0.8rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.historyClear:hover {
+  color: var(--text);
+}
+
 .body {
   display: flex;
   flex-wrap: wrap;
