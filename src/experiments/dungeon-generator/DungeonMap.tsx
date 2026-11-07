@@ -16,7 +16,7 @@ const center = (cell: Cell) => ({
 /** 던전 지도. 빈 칸은 옅은 점선, 길은 회색 선(비밀방 쪽은 점선), 방은 종류별 색과 이모지로 그린다 */
 export default function DungeonMap({ dungeon }: { dungeon: Dungeon }) {
   const { size, rooms, connections } = dungeon
-  const styles = DUNGEON_CONFIG.styles
+  const roomStyles = DUNGEON_CONFIG.styles
   const extent = size * PITCH + PAD * 2 - (PITCH - SIZE)
   const occupied = new Set(rooms.flatMap((room) => room.cells.map(cellKey)))
 
@@ -74,7 +74,7 @@ export default function DungeonMap({ dungeon }: { dungeon: Dungeon }) {
       })}
 
       {rooms.map((room) => {
-        const style = styles[room.kind]
+        const roomStyle = roomStyles[room.kind]
         const rows = room.cells.map((c) => c.row)
         const cols = room.cells.map((c) => c.col)
         const topLeft = center({ row: Math.min(...rows), col: Math.min(...cols) })
@@ -90,12 +90,12 @@ export default function DungeonMap({ dungeon }: { dungeon: Dungeon }) {
               width={width}
               height={height}
               rx={room.cells.length > 1 ? 9 : 7}
-              fill={isSecret ? 'none' : style.color}
+              fill={isSecret ? 'none' : roomStyle.color}
               stroke={isSecret ? LINE : undefined}
               strokeWidth={isSecret ? 2 : undefined}
               strokeDasharray={isSecret ? '4 4' : undefined}
             />
-            {style.emoji && (
+            {roomStyle.emoji && (
               <text
                 x={middle.x}
                 y={middle.y + 7}
@@ -104,7 +104,7 @@ export default function DungeonMap({ dungeon }: { dungeon: Dungeon }) {
                 fontFamily={EMOJI_FONT}
                 opacity={isSecret ? 0.7 : 1}
               >
-                {style.emoji}
+                {roomStyle.emoji}
               </text>
             )}
           </g>

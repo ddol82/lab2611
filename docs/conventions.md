@@ -18,7 +18,9 @@ npm run verify:dungeon
 ```
 
 - 시드 수천 개로 던전을 만들어 규칙 위반이 없는지, 같은 시드가 같은 결과인지 확인합니다. 새 도구 없이 Node 가 TypeScript 를 바로 실행합니다.
-- 던전 규칙이나 `config.ts` 의 값을 바꿀 때마다 실행합니다. 결과가 달라지는 변경은 커밋 메시지에 "같은 시드의 결과가 달라짐"을 적습니다.
+- `npm run check` 에 포함돼 있어 `main` 병합 전 확인에서도 자동으로 돌지만, 규칙이나 `config.ts` 의 값을 고치는 중에는 단독으로 자주 실행합니다.
+- 고정 시드 4개의 결과를 기대값(`verify.ts` 의 `GOLDEN`)과 비교하므로, 같은 시드의 결과가 달라지는 변경은 이 검사가 실패해서 알려 줍니다.
+  의도한 변경이면 값을 갱신하고 커밋 메시지에 "같은 시드의 결과가 달라짐"을 적습니다.
 - 설계: [docs/designs/2026-11-07-dungeon-generator-design.md](designs/2026-11-07-dungeon-generator-design.md)
 
 ## 커밋
@@ -38,7 +40,7 @@ npm run verify:dungeon
   npm run format        # 전체 포맷 적용
   npm run format:check  # 검사만
   npm run lint
-  npm run check         # lint + format:check + build 를 한 번에
+  npm run check         # lint + format:check + verify:dungeon + build 를 한 번에
   npm run check:release # check + 취약점 검사 (main 병합 전 확인용, docs/security.md 참고)
   ```
 
