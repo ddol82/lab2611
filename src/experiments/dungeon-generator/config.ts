@@ -18,7 +18,12 @@ export interface DungeonConfig {
   totalCells: number
   specials: SpecialRoomSpec[]
   styles: Record<RoomKind, RoomStyle>
-  growth: { newestBias: number }
+  growth: {
+    /** 가장 최근 방을 이어 늘릴 확률. 높을수록 긴 복도 */
+    newestBias: number
+    /** 이미 있는 방(부모 제외)과 닿는 칸에 새 방을 놓을 확률. 낮을수록 방이 퍼지고, 0 이면 고리와 큰 방이 생기지 않는다 */
+    touchChance: number
+  }
   loops: { minAttempts: number; maxAttempts: number }
   bigRoom: { side: number; maxCount: number }
   maxRetries: number
@@ -43,7 +48,7 @@ export const DUNGEON_CONFIG: DungeonConfig = {
     secret: { label: '비밀방', emoji: '❓', color: '#8a94a6' },
     normal: { label: '일반방', emoji: '', color: '#8a94a6' },
   },
-  growth: { newestBias: 0.5 },
+  growth: { newestBias: 0.5, touchChance: 0.3 },
   loops: { minAttempts: 0, maxAttempts: 4 },
   bigRoom: { side: 2, maxCount: 1 },
   maxRetries: 50,

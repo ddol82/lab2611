@@ -736,10 +736,10 @@ function fnv1a(text: string): string {
 // 같은 시드가 코드 변경 뒤에도 같은 던전을 만드는지 지키는 값. 공유한 링크가 조용히 다른 던전을
 // 보여 주지 않게 한다. 의도한 변경이면 값을 갱신하고 커밋 메시지에 "같은 시드의 결과가 달라짐"을 적는다.
 const GOLDEN: Record<string, string> = {
-  '000009IX': '19ba5835', // 고리 없음
-  '0AZ3G776': '75b42066', // 고리만 있음
-  '017WE19M': '3344a103', // 큰 방 있음
-  '00000000': '30a7409f', // 규칙적인 시드
+  '017WE19M': '1c4823ac', // 고리 없음
+  '08JAONPS': 'a891051c', // 고리만 있음
+  '000009IX': 'bd4499c6', // 큰 방 있음
+  '00000000': '9324d84c', // 규칙적인 시드
 }
 
 check('generate: 고정 시드 4개의 결과가 기대값과 같음', () => {
@@ -907,5 +907,50 @@ check('교차 확인: 고리 방·큰 방 후보 탐색이 느린 독립 구현�
   assert(compared >= 9500, `비교한 던전이 너무 적음: ${compared}`)
   assert(withLoops > 0 && withCandidates > 0, '고리나 후보가 하나도 없어서 의미 없는 비교')
 })
+
+// ---- 방이 한 곳에 몰리지 않게 퍼뜨리기 ----
+/** 격자에서 상하좌우로 이웃한 방 칸 쌍의 수 (연결 여부와 상관없이 닿아 있는 쌍) */
+function touchingPairs(d: DungeonDraft): number {
+  const occupied = new Set(d.rooms.flatMap((r) => r.cells.map(cellKey)))
+  let pairs = 0
+  for (const room of d.rooms) {
+    for (const cell of room.cells) {
+      for (const next of neighborsOf(cell, d.size)) if (occupied.has(cellKey(next))) pairs++
+    }
+  }
+  return pairs / 2
+}
+
+check('growTree: touchChance 0 이면 모든 방이 부모와만 닿음 (닿는 쌍 = 연결 30개)', () => {
+  const strict = { ...DUNGEON_CONFIG, growth: { ...DUNGEON_CONFIG.growth, touchChance: 0 } }
+  let checked = 0
+  for (const seed of SAMPLE) {
+    const tree = growTree(createRng(seed, 0), strict)
+    if (tree === null) continue
+    equal(touchingPairs(tree), 30, `${seed} 닿는 쌍`)
+    checked++
+  }
+  assert(checked >= SAMPLE.length * 0.5, `검사한 시드가 너무 적음: ${checked}`)
+})
+
+check(
+  'growTree: 기본 설정은 방이 덜 몰림 — 이웃 3칸 이상이 방인 "덩어리 안쪽" 칸 평균 18 미만',
+  () => {
+    let total = 0
+    let count = 0
+    for (let i = 0; i < 300; i++) {
+      const tree = growTree(createRng(seedFromIndex(i), 0), DUNGEON_CONFIG)
+      if (tree === null) continue
+      const occupied = new Set(tree.rooms.map((r) => cellKey(r.cells[0])))
+      total += tree.rooms.filter(
+        (r) =>
+          neighborsOf(r.cells[0], tree.size).filter((n) => occupied.has(cellKey(n))).length >= 3,
+      ).length
+      count++
+    }
+    const average = total / count
+    assert(average < 18, `덩어리 안쪽 칸 평균이 ${average.toFixed(1)} (퍼뜨리기 전 약 21.5)`)
+  },
+)
 
 report()
