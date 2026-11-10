@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import type { Big } from '@/experiments/big-number/bigNumber'
-import { formatBig } from '@/experiments/big-number/format'
+import BigText from '@/experiments/big-number/BigText'
 import { parseAmount, readUnit } from '@/experiments/big-number/parseInput'
 import styles from './BigNumber.module.css'
 
@@ -41,7 +41,7 @@ export default function Wallet({ balance, onSet, onAdd }: Props) {
     <section className={styles.panel} aria-label="재화">
       <h2 className={styles.panelTitle}>재화</h2>
       <p className={styles.balance} data-testid="balance">
-        {formatBig(balance)}
+        <BigText value={balance} />
       </p>
       <p className={styles.internal} data-testid="balance-internal">
         내부 값: 가수 {balance.mantissa} × 1000^{balance.exponent}

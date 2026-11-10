@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, type KeyboardEvent, type PointerEvent } from 'react'
 import { isLimit, type Big } from '@/experiments/big-number/bigNumber'
 import type { StatSpec } from '@/experiments/big-number/config'
-import { formatBig } from '@/experiments/big-number/format'
+import BigText from '@/experiments/big-number/BigText'
 import { nextRepeatDelay } from '@/experiments/big-number/holdRepeat'
 import { costOf, levelCap, planPurchase, stepCost } from '@/experiments/big-number/upgrade'
 import styles from './BigNumber.module.css'
@@ -93,7 +93,13 @@ export default function StatRow({ stat, level, balance, amount, onBuy }: Props) 
         +{amount}
       </button>
       <span className={styles.statCost} data-testid={`cost-${stat.id}`}>
-        {cost === null ? '최대' : `비용 ${formatBig(cost)}`}
+        {cost === null ? (
+          '최대'
+        ) : (
+          <>
+            비용 <BigText value={cost} />
+          </>
+        )}
       </span>
     </li>
   )
