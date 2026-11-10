@@ -22,15 +22,23 @@ function truncate2(size: number): { text: string; zero: boolean } {
  * 보정과 버림은 글자에만 쓰고 값은 바꾸지 않는다.
  */
 export function formatBig(x: Big): string {
-  if (x.mantissa === 0) return '0'
+  const { number, unit } = formatBigParts(x)
+  return `${number}${unit}`
+}
+
+/** `formatBig` 의 글자를 숫자 부분(부호 포함)과 단위 부분으로 나눈다. 1000 미만이면 단위는 빈 글자 */
+export function formatBigParts(x: Big): { number: string; unit: string } {
+  if (x.mantissa === 0) return { number: '0', unit: '' }
   const size = Math.abs(x.mantissa)
   const sign = x.mantissa < 0 ? '-' : ''
-  if (x.exponent >= 1) return `${sign}${truncate2(size).text}${unitName(x.exponent)}`
+  if (x.exponent >= 1) {
+    return { number: `${sign}${truncate2(size).text}`, unit: unitName(x.exponent) }
+  }
 
   const nearest = Math.round(size)
   if (nearest >= 1 && nearest < 1000 && Math.abs(size - nearest) <= size * CORRECTION) {
-    return `${sign}${nearest}`
+    return { number: `${sign}${nearest}`, unit: '' }
   }
   const { text, zero } = truncate2(size)
-  return `${zero ? '' : sign}${text}`
+  return { number: `${zero ? '' : sign}${text}`, unit: '' }
 }

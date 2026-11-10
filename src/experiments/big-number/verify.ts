@@ -22,7 +22,7 @@ import {
   type Big,
 } from './bigNumber.ts'
 import { AMOUNTS, DEFAULT_AMOUNT, STATS, type StatSpec } from './config.ts'
-import { formatBig } from './format.ts'
+import { formatBig, formatBigParts } from './format.ts'
 import {
   HOLD_DELAY_MS,
   HOLD_INTERVAL_MS,
@@ -413,6 +413,26 @@ check('format: 소수 둘째 자리까지의 값은 그대로 읽힘 (임의 200
     if (hundredths % 100 !== 0) {
       equal(formatBig(fromParts(hundredths / 100, 0)), text)
     }
+  }
+})
+
+check('format: 숫자 부분과 단위 부분을 나눠서 줌 (단위만 다른 색으로 쓰기 위함)', () => {
+  const table: [Big, string, string][] = [
+    [fromNumber(4_200_000), '4.20', 'B'],
+    [fromNumber(-9_876_543_210), '-9.87', 'C'],
+    [fromNumber(1000), '1.00', 'A'],
+    [fromNumber(5), '5', ''],
+    [fromNumber(0), '0', ''],
+    [fromNumber(0.5), '0.50', ''],
+    [fromNumber(-0.0001), '0.00', ''],
+    [LIMIT, '999.99', 'ZZZZZZZZZZZ'],
+    [fromParts(1, 27), '1.00', 'AA'],
+  ]
+  for (const [value, number, unit] of table) {
+    const parts = formatBigParts(value)
+    equal(parts.number, number, `${number}${unit} 숫자`)
+    equal(parts.unit, unit, `${number}${unit} 단위`)
+    equal(formatBig(value), `${number}${unit}`, `${number}${unit} 이어 붙인 글자`)
   }
 })
 

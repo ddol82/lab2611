@@ -23,6 +23,11 @@
   color: var(--muted);
 }
 
+/* 큰 수의 단위 글자(A, B … AA). 숫자·본문(--text)·강조(--accent)와 구분되는 색 */
+.unit {
+  color: #ffb86b;
+}
+
 .balance {
   margin: 0;
   font:
