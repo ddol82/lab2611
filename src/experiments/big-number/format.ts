@@ -1,0 +1,36 @@
+import type { Big } from './bigNumber.ts'
+import { unitName } from './units.ts'
+
+/** 자르기 직전에 더하는 상대 보정. 사람이 9.87 로 읽는 값이 내부 오차(9.869999…)로 9.86 이 되지 않게 한다 */
+const CORRECTION = 1e-9
+/** 둘째 자리까지 쓴 가수의 최댓값(×100). 보정으로 1000.00 으로 올라가지 않게 막는다 */
+const MAX_HUNDREDTHS = 99_999
+
+/** 0 이상의 수를 소수 둘째 자리까지 버림해서 글자로 쓴다 */
+function truncate2(size: number): { text: string; zero: boolean } {
+  const hundredths = Math.min(MAX_HUNDREDTHS, Math.floor(size * 100 * (1 + CORRECTION)))
+  const whole = Math.floor(hundredths / 100)
+  const fraction = String(hundredths % 100).padStart(2, '0')
+  return { text: `${whole}.${fraction}`, zero: hundredths === 0 }
+}
+
+/**
+ * 화면에 쓰는 글자.
+ * - 지수 1 이상: 가수를 소수 둘째 자리까지 버림해서 단위를 붙인다 (`4.20B`).
+ * - 1000 미만: 정수면 그대로(`5`), 소수가 섞이면 둘째 자리까지(`0.50`, 둘째 자리 아래만 있으면 `0.00`).
+ * - 음수도 0 쪽으로 버리고, 버린 결과가 0 이면 부호를 붙이지 않는다.
+ * 보정과 버림은 글자에만 쓰고 값은 바꾸지 않는다.
+ */
+export function formatBig(x: Big): string {
+  if (x.mantissa === 0) return '0'
+  const size = Math.abs(x.mantissa)
+  const sign = x.mantissa < 0 ? '-' : ''
+  if (x.exponent >= 1) return `${sign}${truncate2(size).text}${unitName(x.exponent)}`
+
+  const nearest = Math.round(size)
+  if (nearest >= 1 && nearest < 1000 && Math.abs(size - nearest) <= size * CORRECTION) {
+    return `${sign}${nearest}`
+  }
+  const { text, zero } = truncate2(size)
+  return `${zero ? '' : sign}${text}`
+}
