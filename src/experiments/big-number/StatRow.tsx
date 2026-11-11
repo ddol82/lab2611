@@ -73,9 +73,15 @@ export default function StatRow({ stat, level, balance, amount, onBuy }: Props) 
 
   return (
     <li className={styles.statRow}>
-      <span className={styles.statName}>{stat.name}</span>
+      <span className={styles.statName}>
+        {stat.name}
+        <span className={styles.statEffect} data-testid={`effect-${stat.id}`}>
+          {stat.effect}
+        </span>
+      </span>
       <span className={styles.statLevel} data-testid={`level-${stat.id}`}>
         레벨 {level}
+        {stat.maxLevel === undefined ? '' : `/${stat.maxLevel}`}
         {maxed ? ' (최대)' : ''}
       </span>
       <button
