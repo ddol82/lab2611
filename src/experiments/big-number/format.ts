@@ -26,6 +26,11 @@ export function formatBig(x: Big): string {
   return `${number}${unit}`
 }
 
+/** 1000분율을 퍼센트 글자로 쓴다. 정수라 소수 첫째 자리까지 항상 정확하다 (`123` → `12.3%`) */
+export function formatPermille(permille: number): string {
+  return `${(permille / 10).toFixed(1)}%`
+}
+
 /** `formatBig` 의 글자를 숫자 부분(부호 포함)과 단위 부분으로 나눈다. 1000 미만이면 단위는 빈 글자 */
 export function formatBigParts(x: Big): { number: string; unit: string } {
   if (x.mantissa === 0) return { number: '0', unit: '' }

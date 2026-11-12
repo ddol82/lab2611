@@ -8,6 +8,21 @@
   gap: 14px;
 }
 
+/* 왼쪽: 재화·스탯, 오른쪽: 더미 */
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 720px) minmax(260px, 340px);
+  gap: 20px;
+  align-items: start;
+}
+
+.column {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
 .panel {
   max-width: 720px;
   padding: 16px;
@@ -130,7 +145,8 @@
 
 .statRow {
   display: grid;
-  grid-template-columns: 5em minmax(8em, 1fr) auto minmax(9em, 1.4fr);
+  /* 레벨 칸은 `레벨 100000/100000 (최대)` 가 한 줄에 들어가도록 넓게 잡는다 */
+  grid-template-columns: minmax(9em, 1.2fr) minmax(12em, 1fr) auto minmax(8em, 1.4fr);
   align-items: center;
   gap: 10px;
   padding: 10px 14px;
@@ -143,10 +159,18 @@
   font-weight: 700;
 }
 
+.statEffect {
+  display: block;
+  margin-top: 2px;
+  font-weight: 400;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
 .statLevel {
   color: var(--muted);
   font-size: 0.9rem;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
 }
 
 .upgrade {
@@ -236,4 +260,132 @@
   background: var(--accent);
   color: #0b0d14;
   border-color: var(--accent);
+}
+
+/* 현재 능력치 요약 */
+.summary {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10em, 1fr));
+  gap: 8px 16px;
+  font:
+    600 0.95rem ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Consolas,
+    monospace;
+}
+
+.summary li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.summaryName {
+  font:
+    400 0.75rem system-ui,
+    sans-serif;
+  color: var(--muted);
+}
+
+/* 더미 패널 */
+.dummy {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.dummy .panelTitle {
+  margin: 0;
+}
+
+.dummyLevel {
+  margin: 0;
+  font-size: 1.4rem;
+  font-weight: 700;
+}
+
+.bar {
+  height: 14px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  overflow: hidden;
+}
+
+.barFill {
+  height: 100%;
+  background: var(--accent);
+}
+
+.dummyHealth {
+  margin: 0;
+  font:
+    600 0.95rem ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Consolas,
+    monospace;
+  overflow-wrap: anywhere;
+}
+
+.hitButton {
+  padding: 18px 12px;
+  font-size: 1.1rem;
+  font-weight: 700;
+  background: var(--accent);
+  color: #0b0d14;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.hitButton:active {
+  transform: translateY(1px);
+}
+
+.hitButton:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+.record {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.record div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.record dt {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.record dd {
+  margin: 0;
+  font:
+    600 0.9rem ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Consolas,
+    monospace;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+/* 치명타 표시: 단위 색(주황)과 구별되는 붉은 색 */
+.crit {
+  color: #ff6b8a;
+  font-weight: 700;
 }

@@ -16,6 +16,7 @@ import type { StatSpec } from './config.ts'
 /**
  * 스탯의 최대 레벨. 한 단계 비용(기본 × 비율^레벨)이 한계에 닿기 전까지만 올릴 수 있다:
  * 올림((log10 한계 − log10 기본비용) ÷ log10 비율). 일반 정수가 정확히 다룰 수 있는 한계도 넘지 않는다.
+ * 스탯에 `maxLevel` 이 있으면 그것과 위 값 중 작은 쪽.
  * 두 로그를 따로 구해 빼면 1e16 근처에서 가수 부분이 사라지므로, 지수 차이(정수)와 가수의 로그 차이를 나눠서 구한다.
  */
 export function levelCap(stat: StatSpec): number {
@@ -23,7 +24,8 @@ export function levelCap(stat: StatSpec): number {
     3 * (LIMIT.exponent - stat.baseCost.exponent) +
     (Math.log10(LIMIT.mantissa) - Math.log10(stat.baseCost.mantissa))
   const steps = digitsLeft / Math.log10(stat.ratio)
-  return Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Math.ceil(steps)))
+  const byCost = Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Math.ceil(steps)))
+  return Math.min(byCost, stat.maxLevel ?? Infinity)
 }
 
 /** 레벨 level 에서 한 단계 올리는 비용: 기본 × 비율^level */

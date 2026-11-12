@@ -1,8 +1,20 @@
 import { useRef, useState } from 'react'
 import { ZERO, add, type Big } from '@/experiments/big-number/bigNumber'
 import AmountPicker from '@/experiments/big-number/AmountPicker'
+import BigText from '@/experiments/big-number/BigText'
+import { levelsOf, rollHit } from '@/experiments/big-number/combat'
 import { DEFAULT_AMOUNT, STATS, type Amount } from '@/experiments/big-number/config'
+import DummyPanel from '@/experiments/big-number/DummyPanel'
+import {
+  averageDamage,
+  dummyHealth,
+  hitDummy,
+  newDummy,
+  type Dummy,
+} from '@/experiments/big-number/dummy'
+import { dummy2Health, hitDummy2, newDummy2, type Dummy2 } from '@/experiments/big-number/dummy2'
 import StatRow from '@/experiments/big-number/StatRow'
+import StatSummary from '@/experiments/big-number/StatSummary'
 import { planPurchase } from '@/experiments/big-number/upgrade'
 import Wallet from '@/experiments/big-number/Wallet'
 import styles from './BigNumber.module.css'
@@ -11,9 +23,17 @@ interface Game {
   balance: Big
   /** STATS 와 같은 순서의 현재 레벨 */
   levels: number[]
+  dummy: Dummy
+  /** 체력이 레벨당 +10 으로 늘고 레벨이 큰 수인 두 번째 더미 */
+  dummy2: Dummy2
 }
 
-const START: Game = { balance: ZERO, levels: STATS.map(() => 0) }
+const START: Game = {
+  balance: ZERO,
+  levels: STATS.map(() => 0),
+  dummy: newDummy(),
+  dummy2: newDummy2(),
+}
 
 export default function BigNumberExperiment() {
   const [game, setGame] = useState<Game>(START)
@@ -39,38 +59,89 @@ export default function BigNumberExperiment() {
     )
     if (!result.ok) return false
     commit({
+      ...current,
       balance: result.balance,
       levels: current.levels.map((level, i) => (i === statIndex ? result.level : level)),
     })
     return true
   }
 
+  /** 지금 능력치로 더미를 한 번 친다 */
+  function hit() {
+    const current = latest.current
+    const result = rollHit(levelsOf(current.levels), Math.random)
+    commit({ ...current, dummy: hitDummy(current.dummy, result) })
+  }
+
+  /** 지금 능력치로 더미2를 한 번 친다 */
+  function hit2() {
+    const current = latest.current
+    const result = rollHit(levelsOf(current.levels), Math.random)
+    commit({ ...current, dummy2: hitDummy2(current.dummy2, result) })
+  }
+
+  const levels = levelsOf(game.levels)
+  const { dummy, dummy2 } = game
+
   return (
     <div className={styles.root}>
-      <Wallet
-        balance={game.balance}
-        onSet={(value) => commit({ ...latest.current, balance: value })}
-        onAdd={(value) =>
-          commit({ ...latest.current, balance: add(latest.current.balance, value) })
-        }
-      />
-      <AmountPicker amount={amount} onChange={setAmount} />
-      <ul className={styles.stats} aria-label="스탯">
-        {STATS.map((stat, i) => (
-          <StatRow
-            key={stat.id}
-            stat={stat}
-            level={game.levels[i]}
+      <div className={styles.layout}>
+        <div className={styles.column}>
+          <Wallet
             balance={game.balance}
-            amount={amount}
-            onBuy={(count) => buy(i, count)}
+            onSet={(value) => commit({ ...latest.current, balance: value })}
+            onAdd={(value) =>
+              commit({ ...latest.current, balance: add(latest.current.balance, value) })
+            }
           />
-        ))}
-      </ul>
-      <div>
-        <button type="button" className={styles.button} onClick={() => commit(START)}>
-          초기화
-        </button>
+          <AmountPicker amount={amount} onChange={setAmount} />
+          <StatSummary levels={levels} />
+          <ul className={styles.stats} aria-label="스탯">
+            {STATS.map((stat, i) => (
+              <StatRow
+                key={stat.id}
+                stat={stat}
+                level={game.levels[i]}
+                balance={game.balance}
+                amount={amount}
+                onBuy={(count) => buy(i, count)}
+              />
+            ))}
+          </ul>
+          <div>
+            <button type="button" className={styles.button} onClick={() => commit(START)}>
+              초기화
+            </button>
+          </div>
+        </div>
+        <div className={styles.column}>
+          <DummyPanel
+            title="더미1"
+            testId="dummy"
+            level={dummy.level}
+            health={dummyHealth(dummy.level)}
+            taken={dummy.taken}
+            last={dummy.last}
+            hits={dummy.hits}
+            totalDamage={dummy.totalDamage}
+            average={averageDamage(dummy)}
+            onHit={hit}
+            onReset={() => commit({ ...latest.current, dummy: newDummy() })}
+          />
+          <DummyPanel
+            title="더미2"
+            testId="dummy2"
+            level={<BigText value={dummy2.level} />}
+            health={dummy2Health(dummy2.level)}
+            taken={dummy2.taken}
+            last={dummy2.last}
+            hits={dummy2.hits}
+            totalDamage={dummy2.totalDamage}
+            average={averageDamage(dummy2)}
+            onHit={hit2}
+            onReset={() => commit({ ...latest.current, dummy2: newDummy2() })}
+          />
+        </div>
       </div>
     </div>
   )

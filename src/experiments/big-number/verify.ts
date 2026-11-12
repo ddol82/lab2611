@@ -21,11 +21,42 @@ import {
   toNumber,
   type Big,
 } from './bigNumber.ts'
-import { AMOUNTS, DEFAULT_AMOUNT, STATS, type StatSpec } from './config.ts'
-import { formatBig, formatBigParts } from './format.ts'
 import {
+  attackOf,
+  critChancePermille,
+  critMultiplierPermille,
+  expectedDamageOf,
+  levelsOf,
+  rollHit,
+  type Hit,
+  type Levels,
+} from './combat.ts'
+import { AMOUNTS, DEFAULT_AMOUNT, STATS, type StatSpec } from './config.ts'
+import {
+  DUMMY2_BASE_HEALTH,
+  DUMMY2_STEP,
+  applyDamage2,
+  dummy2Health,
+  hitDummy2,
+  newDummy2,
+} from './dummy2.ts'
+import {
+  DUMMY_BASE_HEALTH,
+  DUMMY_GROWTH,
+  DUMMY_GROWTH_RATE,
+  applyDamage,
+  averageDamage,
+  dummyHealth,
+  hitDummy,
+  newDummy,
+} from './dummy.ts'
+import { formatBig, formatBigParts, formatPermille } from './format.ts'
+import {
+  HOLD_CANCEL_DISTANCE_PX,
   HOLD_DELAY_MS,
   HOLD_INTERVAL_MS,
+  distanceToRect,
+  isHoldBroken,
   nextRepeatDelay,
   purchasesAfterHold,
 } from './holdRepeat.ts'
@@ -794,32 +825,122 @@ const EDGE_N = 4e13
 const edgeStat: StatSpec = {
   id: 'edge',
   name: '경계',
+  effect: '',
   baseCost: ONE,
   ratio: 10 ** (log10Big(LIMIT) / (EDGE_N + 0.5)),
 }
 
-check('upgrade: 설정된 스탯 3개', () => {
-  equal(STATS.length, 3)
-  equal(STATS[0].name, '공격력')
-  equal(STATS[0].ratio, 1.15)
+/** 일반 구매 로직 검사에 쓰는 옛 3개 스탯. 게임 설정(STATS)이 바뀌어도 이 검사의 기대값은 그대로 */
+const TEST_STATS: readonly StatSpec[] = [
+  { id: 'a', name: '공격력', effect: '', baseCost: fromParts(10), ratio: 1.15 },
+  { id: 'b', name: '방어력', effect: '', baseCost: fromParts(1, 1), ratio: 1.5 }, // 1.00A
+  { id: 'c', name: '체력', effect: '', baseCost: fromParts(1, 2), ratio: 2 }, // 1.00B
+]
+
+check('config: 스탯 6개의 값', () => {
+  equal(STATS.length, 6)
+  equal(
+    JSON.stringify(STATS.map((s) => s.id)),
+    JSON.stringify(['attack', 'amplify', 'critChance', 'critDamage', 'ultimate', 'infinite']),
+  )
+  equal(
+    JSON.stringify(STATS.map((s) => s.name)),
+    JSON.stringify([
+      '공격력 강화',
+      '공격력 증폭',
+      '치명타 확률 강화',
+      '치명타 피해 강화',
+      '궁극 공격력 강화',
+      '무한 공격력',
+    ]),
+  )
   same(STATS[0].baseCost, 10, 0)
-  equal(STATS[1].name, '방어력')
-  equal(STATS[1].ratio, 1.5)
   same(STATS[1].baseCost, 1, 1) // 1.00A
-  equal(STATS[2].name, '체력')
-  equal(STATS[2].ratio, 2)
-  same(STATS[2].baseCost, 1, 2) // 1.00B
+  same(STATS[2].baseCost, 1, 3) // 1.00C
+  same(STATS[3].baseCost, 1, 2) // 1.00B
+  same(STATS[4].baseCost, 1, 5) // 1.00E
+  same(STATS[5].baseCost, 1, 703) // 1.00AAA
+  equal(JSON.stringify(STATS.map((s) => s.ratio)), JSON.stringify([1.15, 1.3, 2, 1.7, 1.7, 1.15]))
+  equal(
+    JSON.stringify(STATS.map((s) => s.maxLevel ?? null)),
+    JSON.stringify([10000, 10000, 1000, 10000, 100000, null]),
+  )
+  equal(
+    JSON.stringify(STATS.map((s) => s.effect)),
+    JSON.stringify([
+      '공격력 +1',
+      '공격력 +1%',
+      '치명타 확률 +0.1%',
+      '치명타 피해 +0.1%',
+      '공격력 ×1.1',
+      '공격력 +1, 공격력 +1%, 공격력 ×1.003',
+    ]),
+  )
+})
+
+check('upgrade: 최대 레벨은 maxLevel 과 비용 한계 중 작은 값', () => {
+  equal(levelCap(STATS[0]), 10000)
+  equal(levelCap(STATS[1]), 10000)
+  equal(levelCap(STATS[2]), 1000)
+  equal(levelCap(STATS[3]), 10000)
+  equal(levelCap(STATS[4]), 100000)
+  equal(levelCap(STATS[5]), Number.MAX_SAFE_INTEGER) // 최대가 없으면 비용 한계(정수 한계)까지
+  equal(levelCap(TEST_STATS[0]), Number.MAX_SAFE_INTEGER)
+})
+
+check('upgrade: 최대 레벨 직전에는 남은 단계만 사고 그 뒤에는 막힘', () => {
+  const [, amplify, critChance] = STATS
+  const last = planPurchase(critChance, 995, 10000, LIMIT)
+  assert(last.ok, '치명타 확률 995 → +10000')
+  equal(last.count, 5)
+  equal(last.level, 1000)
+  const after = planPurchase(critChance, 1000, 1, LIMIT)
+  assert(!after.ok && after.reason === 'maxed', '치명타 확률 최대')
+  const one = planPurchase(amplify, 9999, 10, LIMIT)
+  assert(one.ok, '증폭 9999 → +10')
+  equal(one.count, 1)
+  equal(one.level, 10000)
+  const ultimate = STATS[4]
+  const near = planPurchase(ultimate, 99995, 10000, LIMIT)
+  assert(near.ok, '궁극 99995 → +10000')
+  equal(near.count, 5)
+  equal(near.level, 100000)
+  const done = planPurchase(ultimate, 100000, 1, LIMIT)
+  assert(!done.ok && done.reason === 'maxed', '궁극 최대')
+})
+
+check('upgrade: 새 스탯의 큰 레벨 비용', () => {
+  const [, amplify, critChance, critDamage] = STATS
+  const cost = stepCost(critChance, 999) // 1.00C × 2^999 = 10^9 × 2^999
+  assertNormalized(cost, '치명타 확률 999')
+  const error = relativeError(cost, { digits: 2n ** 999n, shift10: 9 })
+  assert(error <= 1e-12, `치명타 확률 999 비용 오차 ${error}`)
+  for (const stat of [amplify, critDamage]) {
+    const big = stepCost(stat, 9999)
+    assertNormalized(big, `${stat.name} 9999`)
+    assert(!isLimit(big), `${stat.name} 9999 는 한계가 아님`)
+  }
+  // 궁극 공격력 강화: 1.00E × 1.7^99999 = 10^15 × (17÷10)^99999
+  const ultimate = stepCost(STATS[4], 99999)
+  assertNormalized(ultimate, '궁극 99999')
+  assert(!isLimit(ultimate), '궁극 99999 는 한계가 아님')
+  const exact = exactRatioPower(17n, 10n, 99999)
+  const ultimateError = relativeError(ultimate, {
+    digits: exact.digits,
+    shift10: exact.shift10 + 15,
+  })
+  assert(ultimateError <= 1e-10, `궁극 99999 비용 오차 ${ultimateError}`)
 })
 
 check('upgrade: 비용 예시 (공격력·방어력)', () => {
-  same(costOf(STATS[0], 0, 1), 10, 0)
-  equal(formatBig(stepCost(STATS[0], 10)), '40.45')
-  equal(formatBig(costOf(STATS[0], 0, 10)), '203.03')
-  equal(formatBig(costOf(STATS[0], 0, 100)), '78.28B')
-  equal(formatBig(costOf(STATS[0], 0, 1000)), '332.46T')
-  equal(formatBig(costOf(STATS[1], 0, 10)), '113.33A')
-  throws(() => costOf(STATS[0], 0, 0), RangeError, '0단계')
-  throws(() => costOf(STATS[0], 0, 1.5), RangeError, '소수 단계')
+  same(costOf(TEST_STATS[0], 0, 1), 10, 0)
+  equal(formatBig(stepCost(TEST_STATS[0], 10)), '40.45')
+  equal(formatBig(costOf(TEST_STATS[0], 0, 10)), '203.03')
+  equal(formatBig(costOf(TEST_STATS[0], 0, 100)), '78.28B')
+  equal(formatBig(costOf(TEST_STATS[0], 0, 1000)), '332.46T')
+  equal(formatBig(costOf(TEST_STATS[1], 0, 10)), '113.33A')
+  throws(() => costOf(TEST_STATS[0], 0, 0), RangeError, '0단계')
+  throws(() => costOf(TEST_STATS[0], 0, 1.5), RangeError, '소수 단계')
 })
 
 check('upgrade: 총비용이 정확한 합과 상대 1e-11 이내 (스탯·레벨·단계 임의 150개)', () => {
@@ -828,7 +949,7 @@ check('upgrade: 총비용이 정확한 합과 상대 1e-11 이내 (스탯·레�
     const statIndex = Math.floor(rng() * 3)
     const level = Math.floor(rng() * 501)
     const count = 1 + Math.floor(rng() * 1000)
-    const cost = costOf(STATS[statIndex], level, count)
+    const cost = costOf(TEST_STATS[statIndex], level, count)
     assertNormalized(cost, `스탯 ${statIndex} 레벨 ${level} +${count}`)
     const error = relativeError(cost, exactCost(statIndex, level, count))
     assert(error <= 1e-11, `스탯 ${statIndex} 레벨 ${level} +${count} 오차 ${error}`)
@@ -838,7 +959,7 @@ check('upgrade: 총비용이 정확한 합과 상대 1e-11 이내 (스탯·레�
 check('upgrade: 공식이 한 단계씩 더한 합과 같음 (임의 60개)', () => {
   const rng = mulberry32(10)
   for (let n = 0; n < 60; n++) {
-    const stat = STATS[Math.floor(rng() * 3)]
+    const stat = TEST_STATS[Math.floor(rng() * 3)]
     const level = Math.floor(rng() * 300)
     const count = 1 + Math.floor(rng() * 200)
     let sum = ZERO
@@ -853,14 +974,14 @@ function relativeErrorBetween(a: Big, b: Big): number {
 }
 
 check('upgrade: 최대 레벨', () => {
-  equal(levelCap(STATS[0]), Number.MAX_SAFE_INTEGER) // 비용 한계 레벨(약 1.9e17)이 더 커서 정수 한계가 먼저
+  equal(levelCap(TEST_STATS[0]), Number.MAX_SAFE_INTEGER) // 비용 한계 레벨(약 1.9e17)이 더 커서 정수 한계가 먼저
   equal(levelCap(edgeStat), EDGE_N + 1)
   assert(isLimit(stepCost(edgeStat, EDGE_N + 3)), '최대 레벨을 넘으면 한 단계 비용이 한계')
   assert(!isLimit(stepCost(edgeStat, EDGE_N - 2)), '최대 레벨 바로 아래는 한계가 아님')
 })
 
 check('upgrade: 구매 — 재화가 모자라면 아무것도 사지 않음 (전부 아니면 아예 안 사기)', () => {
-  const attack = STATS[0]
+  const attack = TEST_STATS[0]
   const poor = planPurchase(attack, 0, 1, fromNumber(5))
   assert(!poor.ok && poor.reason === 'insufficient', '재화 5 로 +1')
   const partial = planPurchase(attack, 0, 10, fromNumber(25))
@@ -868,14 +989,14 @@ check('upgrade: 구매 — 재화가 모자라면 아무것도 사지 않음 (�
 })
 
 check('upgrade: 구매 — 딱 맞으면 재화 0, 넉넉하면 비용만큼 줄고 레벨이 오름', () => {
-  const exact = planPurchase(STATS[0], 0, 1, fromNumber(10))
+  const exact = planPurchase(TEST_STATS[0], 0, 1, fromNumber(10))
   assert(exact.ok, '재화 10 으로 +1')
   equal(exact.count, 1)
   equal(exact.level, 1)
   same(exact.balance, 0, 0)
   same(exact.cost, 10, 0)
 
-  const rich = planPurchase(STATS[0], 0, 10, fromNumber(1000))
+  const rich = planPurchase(TEST_STATS[0], 0, 10, fromNumber(1000))
   assert(rich.ok, '재화 1000 으로 +10')
   equal(rich.count, 10)
   equal(rich.level, 10)
@@ -884,7 +1005,7 @@ check('upgrade: 구매 — 딱 맞으면 재화 0, 넉넉하면 비용만큼 줄
 })
 
 check('upgrade: 구매 — 최대 레벨이면 막고, 남은 단계보다 많이 요청하면 남은 만큼으로 줄임', () => {
-  const maxed = planPurchase(STATS[0], Number.MAX_SAFE_INTEGER, 1, LIMIT)
+  const maxed = planPurchase(TEST_STATS[0], Number.MAX_SAFE_INTEGER, 1, LIMIT)
   assert(!maxed.ok && maxed.reason === 'maxed', '최대 레벨')
 
   const cap = levelCap(edgeStat)
@@ -900,6 +1021,7 @@ check('upgrade: 구매 — 비용이 한계에 닿으면 재화가 한계값이�
   const tight: StatSpec = {
     id: 'tight',
     name: '빠듯',
+    effect: '',
     baseCost: fromParts(500, MAX_EXPONENT),
     ratio: 1.5,
   }
@@ -924,7 +1046,7 @@ check('upgrade: 임의의 구매 800번 뒤에도 재화는 음수가 아니고 
   for (let n = 0; n < 800; n++) {
     const statIndex = Math.floor(rng() * 3)
     const requested = [1, 10, 100, 1000][Math.floor(rng() * 4)]
-    const result = planPurchase(STATS[statIndex], levels[statIndex], requested, balance)
+    const result = planPurchase(TEST_STATS[statIndex], levels[statIndex], requested, balance)
     if (!result.ok) {
       rejected += 1
       continue
@@ -940,7 +1062,7 @@ check('upgrade: 임의의 구매 800번 뒤에도 재화는 음수가 아니고 
     assert(compare(balance, ZERO) >= 0, '재화가 음수')
     equal(result.level, levels[statIndex] + result.count, '레벨 증가량')
     levels[statIndex] = result.level
-    assert(result.level <= levelCap(STATS[statIndex]), '최대 레벨 초과')
+    assert(result.level <= levelCap(TEST_STATS[statIndex]), '최대 레벨 초과')
   }
   assert(
     bought > 50 && rejected > 50,
@@ -980,6 +1102,516 @@ check('holdRepeat: 다음 구매까지의 시간을 누적하면 누른 시간�
     if (k >= 2) equal(purchasesAfterHold(at - 1), k - 1, `${k}번째 구매 직전 ${at - 1}ms`)
     at += nextRepeatDelay(k)
   }
+})
+
+// ---- 롱터치가 끊기는 거리 ----
+const BUTTON = { left: 100, top: 50, right: 200, bottom: 90 }
+
+check('holdRepeat: 버튼 가장자리까지의 거리 (안쪽은 0)', () => {
+  equal(distanceToRect(150, 70, BUTTON), 0, '안쪽')
+  equal(distanceToRect(100, 70, BUTTON), 0, '왼쪽 가장자리 위')
+  equal(distanceToRect(200, 90, BUTTON), 0, '오른쪽 아래 모서리 위')
+  equal(distanceToRect(90, 70, BUTTON), 10, '왼쪽으로 10')
+  equal(distanceToRect(260, 60, BUTTON), 60, '오른쪽으로 60')
+  equal(distanceToRect(150, 20, BUTTON), 30, '위로 30')
+  equal(distanceToRect(150, 100, BUTTON), 10, '아래로 10')
+  equal(distanceToRect(97, 46, BUTTON), 5, '모서리에서 대각선 (3, 4)')
+})
+
+// 끊는 거리는 손으로 조정하는 값이라, 검사는 상수에서 기댓값을 계산한다
+check('holdRepeat: 끊는 거리까지는 이어지고 넘으면 끊김', () => {
+  const D = HOLD_CANCEL_DISTANCE_PX
+  assert(D > 0, '끊는 거리는 양수')
+  const midY = (BUTTON.top + BUTTON.bottom) / 2
+  assert(!isHoldBroken(150, 70, BUTTON), '버튼 안')
+  assert(!isHoldBroken(BUTTON.right + D, midY, BUTTON), '오른쪽으로 딱 D')
+  assert(isHoldBroken(BUTTON.right + D + 1, midY, BUTTON), '오른쪽으로 D + 1')
+  assert(!isHoldBroken(BUTTON.left - D, midY, BUTTON), '왼쪽으로 딱 D')
+  assert(isHoldBroken(BUTTON.left - D - 1, midY, BUTTON), '왼쪽으로 D + 1')
+  assert(!isHoldBroken(150, BUTTON.top - D, BUTTON), '위로 딱 D')
+  assert(isHoldBroken(150, BUTTON.bottom + D + 1, BUTTON), '아래로 D + 1')
+  // 대각선은 모서리에서 직선거리로 잰다: 축마다 D 보다 작아도 직선거리가 D 를 넘으면 끊김
+  const axis = D * 0.8
+  assert(isHoldBroken(BUTTON.right + axis, BUTTON.bottom + axis, BUTTON), '대각선 0.8D, 0.8D')
+})
+
+// ---- 능력치와 한 타의 피해 ----
+/** 안 쓴 레벨은 0 으로 채운 Levels */
+function lv(partial: Partial<Levels>): Levels {
+  return {
+    attack: 0,
+    amplify: 0,
+    critChance: 0,
+    critDamage: 0,
+    infinite: 0,
+    ultimate: 0,
+    ...partial,
+  }
+}
+
+function nearly(actual: Big, expected: number, tolerance: number, label = '') {
+  assertNormalized(actual, label)
+  const error = Math.abs(toNumber(actual) / expected - 1)
+  assert(error <= tolerance, `${label} 기대 ${expected}, 실제 ${toNumber(actual)} (오차 ${error})`)
+}
+
+check('combat: 레벨 0 의 능력치', () => {
+  const zero = lv({})
+  equal(formatBig(attackOf(zero)), '10')
+  equal(critChancePermille(zero), 0)
+  equal(critMultiplierPermille(zero), 1500)
+  equal(formatBig(expectedDamageOf(zero)), '10')
+})
+
+check('combat: 공격력은 (10+강화+무한)×(1+(증폭+무한)/100)×1.003^무한×1.1^궁극', () => {
+  const mixed = lv({ attack: 5, amplify: 100, infinite: 3, ultimate: 2 })
+  const expected = (10 + 5 + 3) * (1 + (100 + 3) / 100) * 1.003 ** 3 * 1.1 ** 2
+  nearly(attackOf(mixed), expected, 1e-13, '강화5 증폭100 무한3 궁극2')
+  nearly(attackOf(lv({ amplify: 1 })), 10 * 1.01, 1e-13, '증폭 1 은 +1%')
+  nearly(
+    attackOf(lv({ infinite: 1 })),
+    11 * 1.01 * 1.003,
+    1e-13,
+    '무한 1 은 +1, +1%, ×1.003 이 한 번에',
+  )
+  nearly(
+    attackOf(lv({ amplify: 1, infinite: 1 })),
+    11 * 1.02 * 1.003,
+    1e-13,
+    '증폭 +1% 와 무한 +1% 는 더해짐',
+  )
+  nearly(attackOf(lv({ ultimate: 1 })), 10 * 1.1, 1e-13, '궁극 1 은 ×1.1')
+  equal(formatBig(attackOf(lv({ attack: 10000 }))), '10.01A')
+})
+
+check('combat: 무한 공격력은 +1 · +1% · ×1.003 이 레벨만큼 한꺼번에 (0~10000)', () => {
+  for (const level of [0, 1, 2, 10, 100, 1000, 5000, 10000]) {
+    const expected = (10 + level) * (1 + level / 100) * 1.003 ** level
+    nearly(attackOf(lv({ infinite: level })), expected, 1e-12, `무한 ${level}`)
+  }
+})
+
+check('combat: 궁극 공격력은 레벨마다 ×1.1 (0~100000)', () => {
+  for (const level of [0, 1, 2, 10, 100, 1000]) {
+    nearly(attackOf(lv({ ultimate: level })), 10 * 1.1 ** level, 1e-12, `궁극 ${level}`)
+  }
+  // 1.1^100000 은 일반 숫자로 못 쓴다. 상용로그와 한 레벨 차이의 비율로 본다
+  const top = attackOf(lv({ ultimate: 100000 }))
+  assertNormalized(top, '궁극 100000')
+  assert(!isLimit(top), '궁극 100000 이 한계값')
+  const error = Math.abs(log10Big(top) / (1 + 100000 * Math.log10(1.1)) - 1)
+  assert(error <= 1e-12, `궁극 100000 상용로그 오차 ${error}`)
+  nearly(
+    divide(attackOf(lv({ ultimate: 100000 })), attackOf(lv({ ultimate: 99999 }))),
+    1.1,
+    1e-11,
+    '한 레벨 차이의 비율',
+  )
+})
+
+check('combat: 능력치는 레벨이 오를수록 줄지 않음', () => {
+  const keys = ['attack', 'amplify', 'critChance', 'critDamage', 'infinite', 'ultimate'] as const
+  const base = attackOf(lv({}))
+  for (const key of keys) {
+    const next = attackOf(lv({ [key]: 1 }))
+    assert(compare(next, base) >= 0, `${key} 1 레벨에서 줄어듦`)
+    const raises = key !== 'critChance' && key !== 'critDamage'
+    assert(raises ? compare(next, base) > 0 : compare(next, base) === 0, `${key} 의 공격력 영향`)
+  }
+})
+
+check('combat: 큰 무한·궁극 레벨에서도 유한하고 정규화', () => {
+  // ×1.003^무한 은 10^(0.0013 × 레벨) 꼴이라 일반 숫자로는 못 쓰고, 상용로그로 비교한다
+  for (const level of [1e15, Number.MAX_SAFE_INTEGER]) {
+    const huge = lv({ infinite: level, ultimate: 100000 })
+    const attack = attackOf(huge)
+    assertNormalized(attack, '공격력')
+    assert(!isLimit(attack), `무한 ${level}: 공격력이 한계값`)
+    const expectedLog =
+      Math.log10(10 + level) +
+      Math.log10(1 + level / 100) +
+      level * Math.log10(1.003) +
+      100000 * Math.log10(1.1)
+    const error = Math.abs(log10Big(attack) / expectedLog - 1)
+    assert(error <= 1e-12, `무한 ${level}: 상용로그 오차 ${error}`)
+    assertNormalized(expectedDamageOf(huge), '기대 피해')
+    assert(!isLimit(expectedDamageOf(huge)), '기대 피해가 한계값')
+  }
+})
+
+check('combat: 치명타 판정 경계', () => {
+  const crit = (level: number, roll: number) => rollHit(lv({ critChance: level }), () => roll).crit
+  equal(crit(0, 0), false, '레벨 0, 난수 0')
+  equal(crit(1, 0), true, '레벨 1, 난수 0')
+  equal(crit(1, 0.0009999), true, '레벨 1, 1/1000 바로 아래')
+  equal(crit(1, 0.001), false, '레벨 1, 난수 1/1000')
+  equal(crit(1000, 0.9999999999999999), true, '레벨 1000, 가장 큰 난수')
+  equal(crit(500, 0.4999), true, '레벨 500, 0.4999')
+  equal(crit(500, 0.5), false, '레벨 500, 0.5')
+})
+
+check('combat: 치명타 피해는 최종 공격력에 배율을 곱함', () => {
+  const sure = lv({ attack: 5, critDamage: 500, critChance: 1000 })
+  const hit = rollHit(sure, () => 0)
+  assert(hit.crit, '치명타여야 함')
+  nearly(hit.damage, 15 * 2, 1e-14, '공격력 15 × 2.0')
+  const never = rollHit(lv({ attack: 5, critDamage: 500 }), () => 0)
+  assert(!never.crit, '확률 0')
+  nearly(never.damage, 15, 1e-14, '일반 피해')
+  const amplified = rollHit(lv({ amplify: 100, critChance: 1000 }), () => 0)
+  nearly(amplified.damage, 20 * 1.5, 1e-14, '증폭 ×2 가 적용된 공격력 20 × 1.5')
+  const infinite = rollHit(lv({ infinite: 100, critChance: 1000 }), () => 0)
+  nearly(infinite.damage, 110 * 2 * 1.003 ** 100 * 1.5, 1e-12, '무한 공격력이 적용된 공격력 × 1.5')
+  const ultimate = rollHit(lv({ ultimate: 10, critChance: 1000 }), () => 0)
+  nearly(ultimate.damage, 10 * 1.1 ** 10 * 1.5, 1e-12, '궁극 공격력이 적용된 공격력 × 1.5')
+})
+
+check('combat: 기대 피해', () => {
+  nearly(expectedDamageOf(lv({ critChance: 500 })), 12.5, 1e-14, '확률 50%')
+  nearly(expectedDamageOf(lv({ critChance: 1000, critDamage: 1000 })), 25, 1e-14, '확률 100%')
+})
+
+check('combat: levelsOf 는 STATS 순서의 배열을 id 로 묶음', () => {
+  equal(
+    JSON.stringify(levelsOf([1, 2, 3, 4, 5, 6])), // STATS 순서: ... 궁극 5, 무한 6
+    JSON.stringify({
+      attack: 1,
+      amplify: 2,
+      critChance: 3,
+      critDamage: 4,
+      infinite: 6,
+      ultimate: 5,
+    }),
+  )
+})
+
+check('format: 퍼센트 표기', () => {
+  const table: [number, string][] = [
+    [0, '0.0%'],
+    [1, '0.1%'],
+    [123, '12.3%'],
+    [1000, '100.0%'],
+    [1500, '150.0%'],
+    [2500, '250.0%'],
+  ]
+  for (const [permille, text] of table) equal(formatPermille(permille), text, `${permille}`)
+})
+
+// ---- 더미 ----
+/** 기준 구현(검증 안에서만 씀): 레벨을 하나씩 클리어하며 반복한다. 일반 숫자라 피해가 아주 크면 쓸 수 없다 */
+// 성장 비율은 손으로 조정하는 값이라, 검사는 상수에서 기댓값을 계산한다
+const G = DUMMY_GROWTH
+const healthAt = (level: number) => DUMMY_BASE_HEALTH * G ** (level - 1)
+
+function referenceApply(level: number, taken: number, damage: number) {
+  let health = healthAt(level)
+  let total = taken + damage
+  while (total >= health) {
+    total -= health
+    health *= G
+    level += 1
+  }
+  return { level, taken: total, health }
+}
+
+function hitOf(damage: number, crit = false): Hit {
+  return { damage: fromNumber(damage), crit }
+}
+
+check('dummy: 성장 비율 상수 두 개가 서로 맞음', () => {
+  assert(DUMMY_GROWTH > 1, '성장 비율은 1 보다 큼')
+  assert(
+    Math.abs(DUMMY_GROWTH - 1 - DUMMY_GROWTH_RATE) < 1e-12,
+    '비율 − 1 이 따로 적힌 값과 같아야 함',
+  )
+})
+
+check('dummy: 체력 = 100 × 성장^(레벨−1)', () => {
+  equal(formatBig(dummyHealth(1)), '100')
+  for (const level of [2, 3, 10, 100]) {
+    nearly(dummyHealth(level), healthAt(level), 1e-12, `레벨 ${level}`)
+  }
+})
+
+check('dummy: 클리어 못 하면 쌓이기만 함', () => {
+  const first = applyDamage(1, ZERO, fromNumber(99.99))
+  equal(first.level, 1)
+  nearly(first.taken, 99.99, 1e-15, '99.99')
+  const again = applyDamage(first.level, first.taken, ZERO)
+  equal(again.level, 1)
+  nearly(again.taken, 99.99, 1e-15, '피해 0')
+})
+
+check('dummy: 체력만큼이면 클리어(남는 피해 0)', () => {
+  const exact = applyDamage(1, ZERO, fromNumber(100))
+  equal(exact.level, 2)
+  same(exact.taken, 0, 0)
+  const rest = applyDamage(1, fromNumber(99.5), fromNumber(0.5))
+  equal(rest.level, 2)
+  same(rest.taken, 0, 0)
+})
+
+check('dummy: 이월되어 여러 레벨이 한 번에 오름', () => {
+  const h1 = healthAt(1)
+  const h2 = healthAt(2)
+  const h3 = healthAt(3)
+  const two = applyDamage(1, ZERO, fromNumber(h1 + 0.5 * h2))
+  equal(two.level, 2)
+  nearly(two.taken, 0.5 * h2, 1e-12, '레벨 1 을 넘어 레벨 2 의 절반')
+  const three = applyDamage(1, ZERO, fromNumber(h1 + h2 + 0.25 * h3))
+  equal(three.level, 3)
+  nearly(three.taken, 0.25 * h3, 1e-12, '레벨 1, 2 를 넘어 레벨 3 의 4분의 1')
+})
+
+check('dummy: 경계 — 여러 레벨의 합과 정확히 같은 피해는 같은 위치로 읽힘', () => {
+  const result = applyDamage(1, ZERO, fromNumber(healthAt(1) + healthAt(2))) // 레벨 1, 2 를 딱 채움
+  const taken = toNumber(result.taken)
+  // 부동소수 오차로 "레벨 3 의 시작"을 "레벨 2 의 끝"으로 읽을 수 있다
+  const asStart = result.level === 3 && Math.abs(taken) <= healthAt(3) * 1e-9
+  const asEnd = result.level === 2 && Math.abs(taken - healthAt(2)) <= healthAt(2) * 1e-9
+  assert(asStart || asEnd, `레벨 ${result.level}, taken ${taken}`)
+})
+
+check('dummy: 임의의 피해 400개가 기준 구현과 같음', () => {
+  const rng = mulberry32(21)
+  let compared = 0
+  for (let n = 0; n < 400; n++) {
+    const level = 1 + Math.floor(rng() * 50)
+    const health = healthAt(level)
+    const taken = health * rng() * 0.99
+    const damage = 10 ** (rng() * 25)
+    const expected = referenceApply(level, taken, damage)
+    // 클리어 경계에서 먼 경우만 비교한다(경계에서는 ±1 레벨 어긋남이 같은 위치의 다른 표기)
+    if (expected.taken < expected.health * 1e-6 || expected.taken > expected.health * (1 - 1e-6))
+      continue
+    compared += 1
+    const actual = applyDamage(level, fromNumber(taken), fromNumber(damage))
+    equal(actual.level, expected.level, `레벨 ${level} taken ${taken} 피해 ${damage}`)
+    assertNormalized(actual.taken, '남은 값')
+    const error = Math.abs(toNumber(actual.taken) - expected.taken) / expected.health
+    assert(error <= 1e-11, `레벨 ${level} 피해 ${damage}: taken 오차 ${error}`)
+    assert(compare(actual.taken, dummyHealth(actual.level)) < 0, 'taken 이 체력 이상')
+  }
+  assert(compared > 300, `비교한 경우가 너무 적음: ${compared}`)
+})
+
+check('dummy: 큰 피해도 한 번에 계산', () => {
+  const damage = 1e30
+  const result = applyDamage(1, ZERO, fromNumber(damage))
+  const estimate = Math.floor(Math.log(1 + (damage * (G - 1)) / DUMMY_BASE_HEALTH) / Math.log(G))
+  assert(Math.abs(result.level - 1 - estimate) <= 1, `레벨 ${result.level}, 예상 ${estimate + 1}`)
+  assertNormalized(result.taken, '남은 값')
+  assert(compare(result.taken, ZERO) >= 0, 'taken 이 음수')
+  assert(compare(result.taken, dummyHealth(result.level)) < 0, 'taken 이 체력 이상')
+})
+
+check('dummy: 상태 갱신', () => {
+  const fresh = newDummy()
+  equal(fresh.level, 1)
+  equal(fresh.hits, 0)
+  equal(fresh.last, null)
+  same(averageDamage(fresh), 0, 0)
+  const once = hitDummy(fresh, hitOf(100))
+  equal(once.level, 2)
+  equal(once.hits, 1)
+  nearly(once.totalDamage, 100, 1e-15, '누적 100')
+  const twice = hitDummy(once, hitOf(50, true))
+  equal(twice.hits, 2)
+  nearly(twice.totalDamage, 150, 1e-15, '누적 150')
+  assert(twice.last !== null && twice.last.crit, '마지막이 치명타')
+  nearly(averageDamage(twice), 75, 1e-15, '평균')
+  equal(fresh.level, 1) // 입력은 바뀌지 않음
+  equal(once.hits, 1)
+})
+
+// ---- 더미2 (체력이 레벨마다 일정하게 늘고, 레벨이 큰 수) ----
+// 체력 증가량은 손으로 조정하는 값이라, 검사는 상수에서 기댓값을 계산한다
+const S2 = DUMMY2_STEP
+/** 레벨 level(일반 숫자)의 체력 */
+const hp2 = (level: number) => DUMMY2_BASE_HEALTH + S2 * (level - 1)
+/** 체력이 health 인 레벨부터 k 개 레벨을 클리어하는 데 드는 피해 (일반 숫자) */
+const cost2 = (health: number, k: number) => (S2 / 2) * k * k + (health - S2 / 2) * k
+/** 기준 구현(검증 안에서만 씀): 레벨을 하나씩 클리어하며 반복한다. 일반 숫자라 피해가 아주 크면 쓸 수 없다 */
+function referenceApply2(level: number, taken: number, damage: number) {
+  let health = hp2(level)
+  let total = taken + damage
+  while (total >= health) {
+    total -= health
+    health += S2
+    level += 1
+  }
+  return { level, taken: total, health }
+}
+
+check('dummy2: 체력 = 100 + 증가량 × (레벨−1)', () => {
+  same(dummy2Health(ONE), 100, 0)
+  nearly(dummy2Health(fromNumber(2)), hp2(2), 1e-15, '레벨 2')
+  nearly(dummy2Health(fromNumber(3)), hp2(3), 1e-15, '레벨 3')
+  nearly(dummy2Health(fromNumber(1e12)), hp2(1e12), 1e-14, '레벨 1e12')
+})
+
+check('dummy2: 클리어 못 하면 쌓이기만 함', () => {
+  const first = applyDamage2(ONE, ZERO, fromNumber(99.99))
+  same(first.level, 1, 0)
+  nearly(first.taken, 99.99, 1e-15, '99.99')
+  const again = applyDamage2(first.level, first.taken, ZERO)
+  same(again.level, 1, 0)
+  nearly(again.taken, 99.99, 1e-15, '피해 0')
+})
+
+check('dummy2: 체력만큼이면 클리어(남는 피해 0)', () => {
+  const exact = applyDamage2(ONE, ZERO, fromNumber(100))
+  same(exact.level, 2, 0)
+  same(exact.taken, 0, 0)
+  const rest = applyDamage2(ONE, fromNumber(99.5), fromNumber(0.5))
+  same(rest.level, 2, 0)
+  same(rest.taken, 0, 0)
+})
+
+check('dummy2: 이월되어 여러 레벨이 한 번에 오름', () => {
+  const three = applyDamage2(ONE, ZERO, fromNumber(hp2(1) + hp2(2) + 60))
+  same(three.level, 3, 0)
+  nearly(three.taken, 60, 1e-12, '레벨 1, 2 를 넘어 60')
+  // 경계: 레벨 1, 2 를 딱 채움 → "레벨 3 의 시작" 이거나 "레벨 2 의 끝"
+  const edge = applyDamage2(ONE, ZERO, fromNumber(hp2(1) + hp2(2)))
+  const taken = toNumber(edge.taken)
+  const asStart = toNumber(edge.level) === 3 && Math.abs(taken) <= hp2(3) * 1e-9
+  const asEnd = toNumber(edge.level) === 2 && Math.abs(taken - hp2(2)) <= hp2(2) * 1e-9
+  assert(asStart || asEnd, `레벨 ${toNumber(edge.level)}, taken ${taken}`)
+})
+
+check('dummy2: 임의의 피해 400개가 기준 구현과 같음', () => {
+  const rng = mulberry32(31)
+  let compared = 0
+  for (let n = 0; n < 400; n++) {
+    const level = 1 + Math.floor(rng() * 5000)
+    const health = hp2(level)
+    const taken = health * rng() * 0.99
+    const damage = 10 ** (rng() * 12)
+    const expected = referenceApply2(level, taken, damage)
+    if (expected.taken < expected.health * 1e-6 || expected.taken > expected.health * (1 - 1e-6))
+      continue
+    compared += 1
+    const actual = applyDamage2(fromNumber(level), fromNumber(taken), fromNumber(damage))
+    assertNormalized(actual.level, '레벨')
+    assertNormalized(actual.taken, '남은 값')
+    // 큰 수는 1000 이상의 정수를 정확히 담지 못한다(4087 = 4.087 × 1000). 반올림한 레벨이 같고 오차가 1e-12 이내면 같은 레벨
+    const levelNow = toNumber(actual.level)
+    const where = `레벨 ${level} taken ${taken} 피해 ${damage}`
+    equal(Math.round(levelNow), expected.level, where)
+    assert(Math.abs(levelNow - expected.level) <= expected.level * 1e-12, `${where}: 레벨 오차`)
+    const error = Math.abs(toNumber(actual.taken) - expected.taken) / expected.health
+    assert(error <= 1e-9, `레벨 ${level} 피해 ${damage}: taken 오차 ${error}`)
+    assert(compare(actual.taken, dummy2Health(actual.level)) < 0, 'taken 이 체력 이상')
+  }
+  assert(compared > 300, `비교한 경우가 너무 적음: ${compared}`)
+})
+
+check('dummy2: 큰 수 레벨 (피해 1e40, 1e300)', () => {
+  for (const damage of [1e40, 1e300]) {
+    const result = applyDamage2(ONE, ZERO, fromNumber(damage))
+    assertNormalized(result.level, `피해 ${damage} 레벨`)
+    assertNormalized(result.taken, `피해 ${damage} 남은 값`)
+    assert(!isLimit(result.level), `피해 ${damage}: 레벨이 한계값`)
+    assert(compare(result.taken, ZERO) >= 0, `피해 ${damage}: taken 이 음수`)
+    // 남은 값이 정밀도 밖으로 커지면(레벨 1e2000 대) 새 레벨의 체력이 가득 찬 것으로 둔다 — 체력 이상의 남은 값은 없다
+    assert(
+      compare(result.taken, dummy2Health(result.level)) < 0,
+      `피해 ${damage}: taken 이 새 체력 이상`,
+    )
+    // k 는 대략 √(피해 ÷ (증가량 ÷ 2))
+    const expectedLog = (Math.log10(damage) - Math.log10(S2 / 2)) / 2
+    const error = Math.abs(log10Big(result.level) / expectedLog - 1)
+    assert(error <= 1e-9, `피해 ${damage}: 레벨 상용로그 오차 ${error}`)
+  }
+  let previous = ONE
+  for (const damage of [1e3, 1e6, 1e12, 1e40, 1e300]) {
+    const level = applyDamage2(ONE, ZERO, fromNumber(damage)).level
+    assert(compare(level, previous) >= 0, `피해 ${damage}: 레벨이 줄어듦`)
+    previous = level
+  }
+})
+
+check('dummy2: 레벨이 10^16 을 넘어 더해도 변하지 않는 구간에서 깨지지 않음', () => {
+  const start = fromParts(100, 6) // 1e20
+  const result = applyDamage2(start, ZERO, fromNumber(1e22))
+  assertNormalized(result.level, '레벨')
+  assertNormalized(result.taken, '남은 값')
+  assert(compare(result.level, start) >= 0, '레벨이 줄어듦')
+  assert(compare(result.taken, ZERO) >= 0, 'taken 이 음수')
+})
+
+check('dummy2: 레벨이 아주 커도(1e17) 체력의 5.5 배 피해는 5 레벨 클리어로 계산됨', () => {
+  // 레벨 1e17 에서는 b² + 20·피해 의 피해 몫이 가수 밖으로 밀려난다. 안정한 식(2D ÷ (b+√…))만 k 를 제대로 구한다
+  const start = fromParts(100, 5) // 1e17
+  const health = dummy2Health(start)
+  const result = applyDamage2(start, ZERO, multiply(health, fromNumber(5.5)))
+  assertNormalized(result.taken, '남은 값')
+  const error = Math.abs(toNumber(result.taken) / toNumber(health) - 0.5)
+  assert(error <= 1e-9, `남은 값이 체력의 0.5 배여야 함: 오차 ${error}`)
+})
+
+check('dummy2: 여러 레벨의 합과 딱 같은 피해 (시작 레벨 × 레벨 수 조합)', () => {
+  for (const level of [1, 7, 123, 4086, 99999]) {
+    for (const k of [1, 2, 3, 10, 50]) {
+      const health = hp2(level)
+      const total = cost2(health, k) // 레벨 k 개를 딱 채우는 피해
+      const result = applyDamage2(fromNumber(level), ZERO, fromNumber(total))
+      const got = Math.round(toNumber(result.level))
+      const taken = toNumber(result.taken)
+      const nextHealth = hp2(level + k)
+      const lastHealth = hp2(level + k - 1)
+      // "레벨 level+k 의 시작" 이거나 오차로 "레벨 level+k−1 의 끝"
+      const asStart = got === level + k && Math.abs(taken) <= nextHealth * 1e-9
+      const asEnd = got === level + k - 1 && Math.abs(taken - lastHealth) <= lastHealth * 1e-9
+      assert(asStart || asEnd, `레벨 ${level} + ${k} 레벨: 레벨 ${got}, taken ${taken}`)
+      assert(compare(result.taken, ZERO) >= 0, `레벨 ${level} + ${k}: taken 이 음수`)
+      // 한 레벨이 정확히 체력만큼이면 남는 피해는 정확히 0
+      if (k === 1) same(result.taken, 0, 0, `레벨 ${level} 에서 체력만큼`)
+    }
+  }
+})
+
+check(
+  'dummy2: 아주 큰 레벨에서 여러 레벨의 합 근처 피해에도 남은 값이 음수가 되지 않음 (임의 2000개)',
+  () => {
+    // 레벨이 클수록 합 공식의 오차 때문에 k 레벨을 딱 채우는 피해에서 남은 값이 아주 조금 음수로 나올 수 있다 — 0 으로 막아야 한다
+    const rng = mulberry32(41)
+    for (let n = 0; n < 2000; n++) {
+      const level = fromNumber(10 ** (14 + rng() * 80))
+      const health = toNumber(dummy2Health(level))
+      const k = 2 + Math.floor(rng() * 200)
+      const total = cost2(health, k) * (rng() < 0.5 ? 1 : 1 - rng() * 1e-12)
+      const result = applyDamage2(level, ZERO, fromNumber(total))
+      assertNormalized(result.level, `레벨 ${n}`)
+      assertNormalized(result.taken, `남은 값 ${n}`)
+      assert(compare(result.taken, ZERO) >= 0, `레벨 ${n}, k ${k}: 남은 값이 음수`)
+      // k 가 1 모자라게 나온 경계에서는 남은 값이 새 레벨의 체력 그대로일 수 있다(다음 타가 처리). 그 이상은 없다
+      assert(
+        toNumber(result.taken) <= toNumber(dummy2Health(result.level)) * (1 + 1e-9),
+        `레벨 ${n}, k ${k}: 남은 값이 새 체력을 넘음`,
+      )
+    }
+  },
+)
+
+check('dummy2: 상태 갱신', () => {
+  const fresh = newDummy2()
+  same(fresh.level, 1, 0)
+  equal(fresh.hits, 0)
+  equal(fresh.last, null)
+  same(averageDamage(fresh), 0, 0)
+  const once = hitDummy2(fresh, hitOf(100))
+  same(once.level, 2, 0)
+  equal(once.hits, 1)
+  nearly(once.totalDamage, 100, 1e-15, '누적 100')
+  const twice = hitDummy2(once, hitOf(50, true))
+  equal(twice.hits, 2)
+  nearly(twice.totalDamage, 150, 1e-15, '누적 150')
+  assert(twice.last !== null && twice.last.crit, '마지막이 치명타')
+  nearly(averageDamage(twice), 75, 1e-15, '평균')
+  same(fresh.level, 1, 0) // 입력은 바뀌지 않음
+  equal(once.hits, 1)
 })
 
 report()
