@@ -826,11 +826,11 @@ const TEST_STATS: readonly StatSpec[] = [
   { id: 'c', name: '체력', effect: '', baseCost: fromParts(1, 2), ratio: 2 }, // 1.00B
 ]
 
-check('config: 스탯 5개의 값', () => {
-  equal(STATS.length, 5)
+check('config: 스탯 6개의 값', () => {
+  equal(STATS.length, 6)
   equal(
     JSON.stringify(STATS.map((s) => s.id)),
-    JSON.stringify(['attack', 'amplify', 'critChance', 'critDamage', 'infinite']),
+    JSON.stringify(['attack', 'amplify', 'critChance', 'critDamage', 'ultimate', 'infinite']),
   )
   equal(
     JSON.stringify(STATS.map((s) => s.name)),
@@ -839,6 +839,7 @@ check('config: 스탯 5개의 값', () => {
       '공격력 증폭',
       '치명타 확률 강화',
       '치명타 피해 강화',
+      '궁극 공격력 강화',
       '무한 공격력',
     ]),
   )
@@ -846,13 +847,24 @@ check('config: 스탯 5개의 값', () => {
   same(STATS[1].baseCost, 1, 1) // 1.00A
   same(STATS[2].baseCost, 1, 3) // 1.00C
   same(STATS[3].baseCost, 1, 2) // 1.00B
-  same(STATS[4].baseCost, 1, 703) // 1.00AAA
-  equal(JSON.stringify(STATS.map((s) => s.ratio)), JSON.stringify([1.15, 1.3, 2, 1.7, 1.15]))
+  same(STATS[4].baseCost, 1, 5) // 1.00E
+  same(STATS[5].baseCost, 1, 703) // 1.00AAA
+  equal(JSON.stringify(STATS.map((s) => s.ratio)), JSON.stringify([1.15, 1.3, 2, 1.7, 1.7, 1.15]))
   equal(
     JSON.stringify(STATS.map((s) => s.maxLevel ?? null)),
-    JSON.stringify([10000, 10000, 1000, 10000, null]),
+    JSON.stringify([10000, 10000, 1000, 10000, 100000, null]),
   )
-  for (const stat of STATS) assert(stat.effect.length > 0, `${stat.name} 효과 설명`)
+  equal(
+    JSON.stringify(STATS.map((s) => s.effect)),
+    JSON.stringify([
+      '공격력 +1',
+      '공격력 +1%',
+      '치명타 확률 +0.1%',
+      '치명타 피해 +0.1%',
+      '공격력 ×1.1',
+      '공격력 +1, 공격력 +1%, 공격력 ×1.003',
+    ]),
+  )
 })
 
 check('upgrade: 최대 레벨은 maxLevel 과 비용 한계 중 작은 값', () => {
@@ -860,7 +872,8 @@ check('upgrade: 최대 레벨은 maxLevel 과 비용 한계 중 작은 값', () 
   equal(levelCap(STATS[1]), 10000)
   equal(levelCap(STATS[2]), 1000)
   equal(levelCap(STATS[3]), 10000)
-  equal(levelCap(STATS[4]), Number.MAX_SAFE_INTEGER) // 최대가 없으면 비용 한계(정수 한계)까지
+  equal(levelCap(STATS[4]), 100000)
+  equal(levelCap(STATS[5]), Number.MAX_SAFE_INTEGER) // 최대가 없으면 비용 한계(정수 한계)까지
   equal(levelCap(TEST_STATS[0]), Number.MAX_SAFE_INTEGER)
 })
 
@@ -876,6 +889,13 @@ check('upgrade: 최대 레벨 직전에는 남은 단계만 사고 그 뒤에는
   assert(one.ok, '증폭 9999 → +10')
   equal(one.count, 1)
   equal(one.level, 10000)
+  const ultimate = STATS[4]
+  const near = planPurchase(ultimate, 99995, 10000, LIMIT)
+  assert(near.ok, '궁극 99995 → +10000')
+  equal(near.count, 5)
+  equal(near.level, 100000)
+  const done = planPurchase(ultimate, 100000, 1, LIMIT)
+  assert(!done.ok && done.reason === 'maxed', '궁극 최대')
 })
 
 check('upgrade: 새 스탯의 큰 레벨 비용', () => {
@@ -889,6 +909,16 @@ check('upgrade: 새 스탯의 큰 레벨 비용', () => {
     assertNormalized(big, `${stat.name} 9999`)
     assert(!isLimit(big), `${stat.name} 9999 는 한계가 아님`)
   }
+  // 궁극 공격력 강화: 1.00E × 1.7^99999 = 10^15 × (17÷10)^99999
+  const ultimate = stepCost(STATS[4], 99999)
+  assertNormalized(ultimate, '궁극 99999')
+  assert(!isLimit(ultimate), '궁극 99999 는 한계가 아님')
+  const exact = exactRatioPower(17n, 10n, 99999)
+  const ultimateError = relativeError(ultimate, {
+    digits: exact.digits,
+    shift10: exact.shift10 + 15,
+  })
+  assert(ultimateError <= 1e-10, `궁극 99999 비용 오차 ${ultimateError}`)
 })
 
 check('upgrade: 비용 예시 (공격력·방어력)', () => {
@@ -1066,7 +1096,15 @@ check('holdRepeat: 다음 구매까지의 시간을 누적하면 누른 시간�
 // ---- 능력치와 한 타의 피해 ----
 /** 안 쓴 레벨은 0 으로 채운 Levels */
 function lv(partial: Partial<Levels>): Levels {
-  return { attack: 0, amplify: 0, critChance: 0, critDamage: 0, infinite: 0, ...partial }
+  return {
+    attack: 0,
+    amplify: 0,
+    critChance: 0,
+    critDamage: 0,
+    infinite: 0,
+    ultimate: 0,
+    ...partial,
+  }
 }
 
 function nearly(actual: Big, expected: number, tolerance: number, label = '') {
@@ -1083,53 +1121,75 @@ check('combat: 레벨 0 의 능력치', () => {
   equal(formatBig(expectedDamageOf(zero)), '10')
 })
 
-check('combat: 공격력은 (10+강화)×(1+증폭/1000)×1.003^무한', () => {
-  const expected = 15 * 1.1 * 1.003 ** 3
+check('combat: 공격력은 (10+강화+무한)×(1+(증폭+무한)/100)×1.003^무한×1.1^궁극', () => {
+  const mixed = lv({ attack: 5, amplify: 100, infinite: 3, ultimate: 2 })
+  const expected = (10 + 5 + 3) * (1 + (100 + 3) / 100) * 1.003 ** 3 * 1.1 ** 2
+  nearly(attackOf(mixed), expected, 1e-13, '강화5 증폭100 무한3 궁극2')
+  nearly(attackOf(lv({ amplify: 1 })), 10 * 1.01, 1e-13, '증폭 1 은 +1%')
   nearly(
-    attackOf(lv({ attack: 5, amplify: 100, infinite: 3 })),
-    expected,
+    attackOf(lv({ infinite: 1 })),
+    11 * 1.01 * 1.003,
     1e-13,
-    '강화5 증폭100 무한3',
+    '무한 1 은 +1, +1%, ×1.003 이 한 번에',
   )
-  equal(formatBig(attackOf(lv({ attack: 5, amplify: 100, infinite: 3 }))), '16.64')
-  nearly(attackOf(lv({ infinite: 1 })), 10.03, 1e-13, '무한 1 은 ×1.003 뿐(증폭에 더해지지 않음)')
   nearly(
     attackOf(lv({ amplify: 1, infinite: 1 })),
-    10 * 1.001 * 1.003,
+    11 * 1.02 * 1.003,
     1e-13,
-    '증폭과 무한은 곱해짐',
+    '증폭 +1% 와 무한 +1% 는 더해짐',
   )
+  nearly(attackOf(lv({ ultimate: 1 })), 10 * 1.1, 1e-13, '궁극 1 은 ×1.1')
   equal(formatBig(attackOf(lv({ attack: 10000 }))), '10.01A')
 })
 
-check('combat: 무한 공격력은 레벨마다 ×1.003 (0~10000)', () => {
+check('combat: 무한 공격력은 +1 · +1% · ×1.003 이 레벨만큼 한꺼번에 (0~10000)', () => {
   for (const level of [0, 1, 2, 10, 100, 1000, 5000, 10000]) {
-    nearly(attackOf(lv({ infinite: level })), 10 * 1.003 ** level, 1e-12, `무한 ${level}`)
+    const expected = (10 + level) * (1 + level / 100) * 1.003 ** level
+    nearly(attackOf(lv({ infinite: level })), expected, 1e-12, `무한 ${level}`)
   }
-  const one = attackOf(lv({ infinite: 100 }))
-  const next = attackOf(lv({ infinite: 101 }))
-  nearly(divide(next, one), 1.003, 1e-12, '한 레벨 차이의 비율')
+})
+
+check('combat: 궁극 공격력은 레벨마다 ×1.1 (0~100000)', () => {
+  for (const level of [0, 1, 2, 10, 100, 1000]) {
+    nearly(attackOf(lv({ ultimate: level })), 10 * 1.1 ** level, 1e-12, `궁극 ${level}`)
+  }
+  // 1.1^100000 은 일반 숫자로 못 쓴다. 상용로그와 한 레벨 차이의 비율로 본다
+  const top = attackOf(lv({ ultimate: 100000 }))
+  assertNormalized(top, '궁극 100000')
+  assert(!isLimit(top), '궁극 100000 이 한계값')
+  const error = Math.abs(log10Big(top) / (1 + 100000 * Math.log10(1.1)) - 1)
+  assert(error <= 1e-12, `궁극 100000 상용로그 오차 ${error}`)
+  nearly(
+    divide(attackOf(lv({ ultimate: 100000 })), attackOf(lv({ ultimate: 99999 }))),
+    1.1,
+    1e-11,
+    '한 레벨 차이의 비율',
+  )
 })
 
 check('combat: 능력치는 레벨이 오를수록 줄지 않음', () => {
-  const keys = ['attack', 'amplify', 'critChance', 'critDamage', 'infinite'] as const
+  const keys = ['attack', 'amplify', 'critChance', 'critDamage', 'infinite', 'ultimate'] as const
   const base = attackOf(lv({}))
   for (const key of keys) {
     const next = attackOf(lv({ [key]: 1 }))
     assert(compare(next, base) >= 0, `${key} 1 레벨에서 줄어듦`)
-    const raises = key === 'attack' || key === 'amplify' || key === 'infinite'
+    const raises = key !== 'critChance' && key !== 'critDamage'
     assert(raises ? compare(next, base) > 0 : compare(next, base) === 0, `${key} 의 공격력 영향`)
   }
 })
 
-check('combat: 큰 무한 레벨에서도 유한하고 정규화', () => {
-  // 1.003^무한 은 10^(0.0013 × 레벨) 꼴이라 일반 숫자로는 못 쓰고, 상용로그로 비교한다
+check('combat: 큰 무한·궁극 레벨에서도 유한하고 정규화', () => {
+  // ×1.003^무한 은 10^(0.0013 × 레벨) 꼴이라 일반 숫자로는 못 쓰고, 상용로그로 비교한다
   for (const level of [1e15, Number.MAX_SAFE_INTEGER]) {
-    const huge = lv({ infinite: level })
+    const huge = lv({ infinite: level, ultimate: 100000 })
     const attack = attackOf(huge)
     assertNormalized(attack, '공격력')
     assert(!isLimit(attack), `무한 ${level}: 공격력이 한계값`)
-    const expectedLog = 1 + level * Math.log10(1.003)
+    const expectedLog =
+      Math.log10(10 + level) +
+      Math.log10(1 + level / 100) +
+      level * Math.log10(1.003) +
+      100000 * Math.log10(1.1)
     const error = Math.abs(log10Big(attack) / expectedLog - 1)
     assert(error <= 1e-12, `무한 ${level}: 상용로그 오차 ${error}`)
     assertNormalized(expectedDamageOf(huge), '기대 피해')
@@ -1156,10 +1216,12 @@ check('combat: 치명타 피해는 최종 공격력에 배율을 곱함', () => 
   const never = rollHit(lv({ attack: 5, critDamage: 500 }), () => 0)
   assert(!never.crit, '확률 0')
   nearly(never.damage, 15, 1e-14, '일반 피해')
-  const amplified = rollHit(lv({ amplify: 1000, critChance: 1000 }), () => 0)
+  const amplified = rollHit(lv({ amplify: 100, critChance: 1000 }), () => 0)
   nearly(amplified.damage, 20 * 1.5, 1e-14, '증폭 ×2 가 적용된 공격력 20 × 1.5')
   const infinite = rollHit(lv({ infinite: 100, critChance: 1000 }), () => 0)
-  nearly(infinite.damage, 10 * 1.003 ** 100 * 1.5, 1e-12, '무한 공격력이 적용된 공격력 × 1.5')
+  nearly(infinite.damage, 110 * 2 * 1.003 ** 100 * 1.5, 1e-12, '무한 공격력이 적용된 공격력 × 1.5')
+  const ultimate = rollHit(lv({ ultimate: 10, critChance: 1000 }), () => 0)
+  nearly(ultimate.damage, 10 * 1.1 ** 10 * 1.5, 1e-12, '궁극 공격력이 적용된 공격력 × 1.5')
 })
 
 check('combat: 기대 피해', () => {
@@ -1169,8 +1231,15 @@ check('combat: 기대 피해', () => {
 
 check('combat: levelsOf 는 STATS 순서의 배열을 id 로 묶음', () => {
   equal(
-    JSON.stringify(levelsOf([1, 2, 3, 4, 5])),
-    JSON.stringify({ attack: 1, amplify: 2, critChance: 3, critDamage: 4, infinite: 5 }),
+    JSON.stringify(levelsOf([1, 2, 3, 4, 5, 6])), // STATS 순서: ... 궁극 5, 무한 6
+    JSON.stringify({
+      attack: 1,
+      amplify: 2,
+      critChance: 3,
+      critDamage: 4,
+      infinite: 6,
+      ultimate: 5,
+    }),
   )
 })
 

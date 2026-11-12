@@ -20,7 +20,7 @@ export type Amount = (typeof AMOUNTS)[number]
 export const DEFAULT_AMOUNT: Amount = 1
 
 /**
- * 이번 실험의 스탯. 순서와 id 는 combat.ts 의 `Levels` 키와 맞춰야 한다.
+ * 이번 실험의 스탯. id 는 combat.ts 의 `Levels` 키와 맞춰야 하고, 화면에는 이 순서로 나온다.
  * 크기 영역이 서로 다르게 보이도록 기본비용과 비율을 다르게 잡았다.
  */
 export const STATS: readonly StatSpec[] = [
@@ -35,7 +35,7 @@ export const STATS: readonly StatSpec[] = [
   {
     id: 'amplify',
     name: '공격력 증폭',
-    effect: '증폭 +0.1%',
+    effect: '공격력 +1%',
     baseCost: fromParts(1, 1), // 1.00A
     ratio: 1.3,
     maxLevel: 10000,
@@ -57,9 +57,17 @@ export const STATS: readonly StatSpec[] = [
     maxLevel: 10000,
   },
   {
+    id: 'ultimate',
+    name: '궁극 공격력 강화',
+    effect: '공격력 ×1.1',
+    baseCost: fromParts(1, 5), // 1.00E
+    ratio: 1.7,
+    maxLevel: 100000,
+  },
+  {
     id: 'infinite',
     name: '무한 공격력',
-    effect: '공격력 ×1.003',
+    effect: '공격력 +1, 공격력 +1%, 공격력 ×1.003',
     baseCost: fromParts(1, 703), // 1.00AAA
     ratio: 1.15,
   },

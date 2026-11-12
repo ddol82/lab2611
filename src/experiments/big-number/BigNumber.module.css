@@ -145,7 +145,8 @@
 
 .statRow {
   display: grid;
-  grid-template-columns: minmax(10em, 1.2fr) minmax(8em, 1fr) auto minmax(9em, 1.4fr);
+  /* 레벨 칸은 `레벨 100000/100000 (최대)` 가 한 줄에 들어가도록 넓게 잡는다 */
+  grid-template-columns: minmax(9em, 1.2fr) minmax(12em, 1fr) auto minmax(8em, 1.4fr);
   align-items: center;
   gap: 10px;
   padding: 10px 14px;
@@ -169,7 +170,7 @@
 .statLevel {
   color: var(--muted);
   font-size: 0.9rem;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
 }
 
 .upgrade {

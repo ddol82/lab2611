@@ -15,9 +15,9 @@ import type { Hit } from './combat.ts'
 
 export const DUMMY_BASE_HEALTH = 100
 /** 레벨이 오를 때마다 체력에 곱해지는 비율 */
-export const DUMMY_GROWTH = 1.02
+export const DUMMY_GROWTH = 1.01
 /** 비율 − 1. `DUMMY_GROWTH - 1` 로 빼면 부동소수 오차(1.05 − 1 = 0.05000000000000004)가 생겨서 값을 직접 적는다. DUMMY_GROWTH 를 바꾸면 같이 바꾼다 */
-export const DUMMY_GROWTH_RATE = 0.02
+export const DUMMY_GROWTH_RATE = 0.01
 
 /** 레벨 level(1 이상의 정수)의 체력: 100 × 성장^(level − 1) */
 export function dummyHealth(level: number): Big {

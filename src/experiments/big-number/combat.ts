@@ -8,6 +8,7 @@ export interface Levels {
   critChance: number
   critDamage: number
   infinite: number
+  ultimate: number
 }
 
 /** 스탯 레벨을 `STATS` 와 같은 순서로 담은 배열을 id 로 묶는다 */
@@ -19,6 +20,7 @@ export function levelsOf(levels: readonly number[]): Levels {
     critChance: at('critChance'),
     critDamage: at('critDamage'),
     infinite: at('infinite'),
+    ultimate: at('ultimate'),
   }
 }
 
@@ -26,14 +28,20 @@ export const BASE_ATTACK = 10
 
 /** 무한 공격력 한 레벨마다 공격력에 곱해지는 비율 */
 export const INFINITE_GROWTH = 1.003
+/** 궁극 공격력 강화 한 레벨마다 공격력에 곱해지는 비율 */
+export const ULTIMATE_GROWTH = 1.1
 
 /**
- * 공격력 = (10 + 강화) × (1 + 증폭 ÷ 1000) × 1.003^무한.
- * 앞의 두 항은 정수에서 한 번만 나누고, 무한 공격력은 반복해서 곱하지 않고 거듭제곱 공식 한 번으로 구한다.
+ * 공격력 = (10 + 강화 + 무한) × (1 + (증폭 + 무한) ÷ 100) × 1.003^무한 × 1.1^궁극.
+ * 무한 공격력은 +1, +1%(증폭과 더해짐), ×1.003 이 한 레벨에 한꺼번에 들어간다.
+ * 앞의 두 항은 정수에서 한 번만 나누고, 거듭제곱은 반복해서 곱하지 않고 공식 한 번으로 구한다.
  */
 export function attackOf(l: Levels): Big {
-  const plain = multiply(fromNumber(BASE_ATTACK + l.attack), fromNumber((1000 + l.amplify) / 1000))
-  return multiply(plain, power(fromNumber(INFINITE_GROWTH), l.infinite))
+  const flat = fromNumber(BASE_ATTACK + l.attack + l.infinite)
+  const amplify = fromNumber((100 + l.amplify + l.infinite) / 100)
+  const infinite = power(fromNumber(INFINITE_GROWTH), l.infinite)
+  const ultimate = power(fromNumber(ULTIMATE_GROWTH), l.ultimate)
+  return multiply(multiply(multiply(flat, amplify), infinite), ultimate)
 }
 
 /** 치명타 확률(1000분율). 레벨 하나가 0.1% */
