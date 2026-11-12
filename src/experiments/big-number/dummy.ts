@@ -80,6 +80,6 @@ export function hitDummy(dummy: Dummy, hit: Hit): Dummy {
 }
 
 /** 한 타 평균 피해. 아직 안 쳤으면 0 */
-export function averageDamage(dummy: Dummy): Big {
+export function averageDamage(dummy: { totalDamage: Big; hits: number }): Big {
   return dummy.hits === 0 ? ZERO : divide(dummy.totalDamage, fromNumber(dummy.hits))
 }
