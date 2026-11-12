@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, type KeyboardEvent, type PointerEvent }
 import { isLimit, type Big } from '@/experiments/big-number/bigNumber'
 import type { StatSpec } from '@/experiments/big-number/config'
 import BigText from '@/experiments/big-number/BigText'
-import { nextRepeatDelay } from '@/experiments/big-number/holdRepeat'
+import { isHoldBroken, nextRepeatDelay } from '@/experiments/big-number/holdRepeat'
 import { costOf, levelCap, planPurchase, stepCost } from '@/experiments/big-number/upgrade'
 import styles from './BigNumber.module.css'
 
@@ -39,7 +39,7 @@ export default function StatRow({ stat, level, balance, amount, onBuy }: Props) 
     if (event.button !== 0) return
     event.preventDefault() // 글자 선택과 포커스 이동을 막는다
     try {
-      // 버튼 밖에서 놓아도 pointerup 이 이 버튼으로 오게 한다
+      // 버튼 밖으로 나가도 움직임(pointermove)과 놓음(pointerup)이 이 버튼으로 오게 한다
       event.currentTarget.setPointerCapture(event.pointerId)
     } catch {
       // 캡처할 수 없는 이벤트(합성 이벤트 등): 캡처 없이 진행한다
@@ -62,6 +62,14 @@ export default function StatRow({ stat, level, balance, amount, onBuy }: Props) 
       )
     }
     schedule()
+  }
+
+  /** 누른 채 버튼에서 일정 거리 넘게 멀어지면 반복을 끊는다(다시 가까워져도 이어지지 않음) */
+  function handlePointerMove(event: PointerEvent<HTMLButtonElement>) {
+    if (timer.current === null) return // 반복 중이 아니면 볼 것이 없다
+    if (isHoldBroken(event.clientX, event.clientY, event.currentTarget.getBoundingClientRect())) {
+      stop()
+    }
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
@@ -93,6 +101,7 @@ export default function StatRow({ stat, level, balance, amount, onBuy }: Props) 
         onPointerDown={handlePointerDown}
         onPointerUp={stop}
         onPointerCancel={stop}
+        onPointerMove={handlePointerMove}
         onLostPointerCapture={stop}
         onKeyDown={handleKeyDown}
       >

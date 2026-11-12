@@ -14,3 +14,26 @@ export function purchasesAfterHold(heldMs: number): number {
 export function nextRepeatDelay(purchasesDone: number): number {
   return purchasesDone <= 1 ? HOLD_DELAY_MS : HOLD_INTERVAL_MS
 }
+
+/** 누른 채로 버튼 가장자리에서 이 거리(px)를 넘게 멀어지면 반복이 끊긴다 */
+export const HOLD_CANCEL_DISTANCE_PX = 20
+
+/** 버튼의 위치(`getBoundingClientRect()` 의 일부) */
+export interface Rect {
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
+/** (x, y) 에서 rect 가장자리까지의 직선거리. rect 안쪽이면 0 */
+export function distanceToRect(x: number, y: number, rect: Rect): number {
+  const dx = Math.max(rect.left - x, 0, x - rect.right)
+  const dy = Math.max(rect.top - y, 0, y - rect.bottom)
+  return Math.hypot(dx, dy)
+}
+
+/** 누른 채 (x, y) 까지 움직였을 때 롱터치 반복이 끊겨야 하는가 */
+export function isHoldBroken(x: number, y: number, rect: Rect): boolean {
+  return distanceToRect(x, y, rect) > HOLD_CANCEL_DISTANCE_PX
+}

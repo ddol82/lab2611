@@ -44,8 +44,11 @@ import {
 } from './dummy.ts'
 import { formatBig, formatBigParts, formatPermille } from './format.ts'
 import {
+  HOLD_CANCEL_DISTANCE_PX,
   HOLD_DELAY_MS,
   HOLD_INTERVAL_MS,
+  distanceToRect,
+  isHoldBroken,
   nextRepeatDelay,
   purchasesAfterHold,
 } from './holdRepeat.ts'
@@ -1091,6 +1094,37 @@ check('holdRepeat: 다음 구매까지의 시간을 누적하면 누른 시간�
     if (k >= 2) equal(purchasesAfterHold(at - 1), k - 1, `${k}번째 구매 직전 ${at - 1}ms`)
     at += nextRepeatDelay(k)
   }
+})
+
+// ---- 롱터치가 끊기는 거리 ----
+const BUTTON = { left: 100, top: 50, right: 200, bottom: 90 }
+
+check('holdRepeat: 버튼 가장자리까지의 거리 (안쪽은 0)', () => {
+  equal(distanceToRect(150, 70, BUTTON), 0, '안쪽')
+  equal(distanceToRect(100, 70, BUTTON), 0, '왼쪽 가장자리 위')
+  equal(distanceToRect(200, 90, BUTTON), 0, '오른쪽 아래 모서리 위')
+  equal(distanceToRect(90, 70, BUTTON), 10, '왼쪽으로 10')
+  equal(distanceToRect(260, 60, BUTTON), 60, '오른쪽으로 60')
+  equal(distanceToRect(150, 20, BUTTON), 30, '위로 30')
+  equal(distanceToRect(150, 100, BUTTON), 10, '아래로 10')
+  equal(distanceToRect(97, 46, BUTTON), 5, '모서리에서 대각선 (3, 4)')
+})
+
+// 끊는 거리는 손으로 조정하는 값이라, 검사는 상수에서 기댓값을 계산한다
+check('holdRepeat: 끊는 거리까지는 이어지고 넘으면 끊김', () => {
+  const D = HOLD_CANCEL_DISTANCE_PX
+  assert(D > 0, '끊는 거리는 양수')
+  const midY = (BUTTON.top + BUTTON.bottom) / 2
+  assert(!isHoldBroken(150, 70, BUTTON), '버튼 안')
+  assert(!isHoldBroken(BUTTON.right + D, midY, BUTTON), '오른쪽으로 딱 D')
+  assert(isHoldBroken(BUTTON.right + D + 1, midY, BUTTON), '오른쪽으로 D + 1')
+  assert(!isHoldBroken(BUTTON.left - D, midY, BUTTON), '왼쪽으로 딱 D')
+  assert(isHoldBroken(BUTTON.left - D - 1, midY, BUTTON), '왼쪽으로 D + 1')
+  assert(!isHoldBroken(150, BUTTON.top - D, BUTTON), '위로 딱 D')
+  assert(isHoldBroken(150, BUTTON.bottom + D + 1, BUTTON), '아래로 D + 1')
+  // 대각선은 모서리에서 직선거리로 잰다: 축마다 D 보다 작아도 직선거리가 D 를 넘으면 끊김
+  const axis = D * 0.8
+  assert(isHoldBroken(BUTTON.right + axis, BUTTON.bottom + axis, BUTTON), '대각선 0.8D, 0.8D')
 })
 
 // ---- 능력치와 한 타의 피해 ----
