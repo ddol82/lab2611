@@ -863,7 +863,7 @@ check('config: 스탯 6개의 값', () => {
   equal(JSON.stringify(STATS.map((s) => s.ratio)), JSON.stringify([1.15, 1.3, 2, 1.7, 1.7, 1.15]))
   equal(
     JSON.stringify(STATS.map((s) => s.maxLevel ?? null)),
-    JSON.stringify([10000, 10000, 1000, 10000, 100000, null]),
+    JSON.stringify([10000, 10000, 10000, 10000, 100000, null]),
   )
   equal(
     JSON.stringify(STATS.map((s) => s.effect)),
@@ -881,7 +881,7 @@ check('config: 스탯 6개의 값', () => {
 check('upgrade: 최대 레벨은 maxLevel 과 비용 한계 중 작은 값', () => {
   equal(levelCap(STATS[0]), 10000)
   equal(levelCap(STATS[1]), 10000)
-  equal(levelCap(STATS[2]), 1000)
+  equal(levelCap(STATS[2]), 10000)
   equal(levelCap(STATS[3]), 10000)
   equal(levelCap(STATS[4]), 100000)
   equal(levelCap(STATS[5]), Number.MAX_SAFE_INTEGER) // 최대가 없으면 비용 한계(정수 한계)까지
@@ -890,11 +890,11 @@ check('upgrade: 최대 레벨은 maxLevel 과 비용 한계 중 작은 값', () 
 
 check('upgrade: 최대 레벨 직전에는 남은 단계만 사고 그 뒤에는 막힘', () => {
   const [, amplify, critChance] = STATS
-  const last = planPurchase(critChance, 995, 10000, LIMIT)
-  assert(last.ok, '치명타 확률 995 → +10000')
+  const last = planPurchase(critChance, 9995, 10000, LIMIT)
+  assert(last.ok, '치명타 확률 9995 → +10000')
   equal(last.count, 5)
-  equal(last.level, 1000)
-  const after = planPurchase(critChance, 1000, 1, LIMIT)
+  equal(last.level, 10000)
+  const after = planPurchase(critChance, 10000, 1, LIMIT)
   assert(!after.ok && after.reason === 'maxed', '치명타 확률 최대')
   const one = planPurchase(amplify, 9999, 10, LIMIT)
   assert(one.ok, '증폭 9999 → +10')
@@ -915,6 +915,12 @@ check('upgrade: 새 스탯의 큰 레벨 비용', () => {
   assertNormalized(cost, '치명타 확률 999')
   const error = relativeError(cost, { digits: 2n ** 999n, shift10: 9 })
   assert(error <= 1e-12, `치명타 확률 999 비용 오차 ${error}`)
+  // 치명타 확률 최대 레벨 직전(9999): 1.00C × 2^9999 = 10^9 × 2^9999, 약 10^3019
+  const top = stepCost(critChance, 9999)
+  assertNormalized(top, '치명타 확률 9999')
+  assert(!isLimit(top), '치명타 확률 9999 는 한계가 아님')
+  const topError = relativeError(top, { digits: 2n ** 9999n, shift10: 9 })
+  assert(topError <= 1e-11, `치명타 확률 9999 비용 오차 ${topError}`)
   for (const stat of [amplify, critDamage]) {
     const big = stepCost(stat, 9999)
     assertNormalized(big, `${stat.name} 9999`)
@@ -1239,24 +1245,43 @@ check('combat: 큰 무한·궁극 레벨에서도 유한하고 정규화', () =>
   }
 })
 
-check('combat: 치명타 판정 경계', () => {
-  const crit = (level: number, roll: number) => rollHit(lv({ critChance: level }), () => roll).crit
-  equal(crit(0, 0), false, '레벨 0, 난수 0')
-  equal(crit(1, 0), true, '레벨 1, 난수 0')
-  equal(crit(1, 0.0009999), true, '레벨 1, 1/1000 바로 아래')
-  equal(crit(1, 0.001), false, '레벨 1, 난수 1/1000')
-  equal(crit(1000, 0.9999999999999999), true, '레벨 1000, 가장 큰 난수')
-  equal(crit(500, 0.4999), true, '레벨 500, 0.4999')
-  equal(crit(500, 0.5), false, '레벨 500, 0.5')
+const MAX_ROLL = 0.9999999999999999
+
+check('combat: 치명타 횟수 경계 (100% 이하는 0번 또는 1번)', () => {
+  const crits = (level: number, roll: number) =>
+    rollHit(lv({ critChance: level }), () => roll).crits
+  equal(crits(0, 0), 0, '레벨 0, 난수 0')
+  equal(crits(1, 0), 1, '레벨 1, 난수 0')
+  equal(crits(1, 0.0009999), 1, '레벨 1, 1/1000 바로 아래')
+  equal(crits(1, 0.001), 0, '레벨 1, 난수 1/1000')
+  equal(crits(1000, MAX_ROLL), 1, '레벨 1000, 가장 큰 난수')
+  equal(crits(500, 0.4999), 1, '레벨 500, 0.4999')
+  equal(crits(500, 0.5), 0, '레벨 500, 0.5')
+})
+
+check('combat: 확률이 100% 를 넘으면 확정 횟수 + 초과분 확률로 한 번 더', () => {
+  const crits = (level: number, roll: number) =>
+    rollHit(lv({ critChance: level }), () => roll).crits
+  equal(crits(1500, 0.4999), 2, '150%, 0.4999 → 확정 1 + 한 번 더')
+  equal(crits(1500, 0.5), 1, '150%, 0.5 → 확정만')
+  equal(crits(1500, 0), 2, '150%, 난수 0')
+  equal(crits(2000, 0), 2, '200%, 난수 0')
+  equal(crits(2000, MAX_ROLL), 2, '200%, 가장 큰 난수: 확정 2번')
+  equal(crits(2500, 0.4999), 3, '250%, 0.4999')
+  equal(crits(2500, 0.5), 2, '250%, 0.5')
+  equal(crits(1001, 0), 2, '100.1%, 난수 0')
+  equal(crits(1001, 0.001), 1, '100.1%, 난수 1/1000')
+  equal(crits(10000, MAX_ROLL), 10, '1000%, 가장 큰 난수: 확정 10번')
+  equal(crits(10000, 0), 10, '1000%, 난수 0')
 })
 
 check('combat: 치명타 피해는 최종 공격력에 배율을 곱함', () => {
   const sure = lv({ attack: 5, critDamage: 500, critChance: 1000 })
   const hit = rollHit(sure, () => 0)
-  assert(hit.crit, '치명타여야 함')
+  equal(hit.crits, 1, '치명타 1번이어야 함')
   nearly(hit.damage, 15 * 2, 1e-14, '공격력 15 × 2.0')
   const never = rollHit(lv({ attack: 5, critDamage: 500 }), () => 0)
-  assert(!never.crit, '확률 0')
+  equal(never.crits, 0, '확률 0')
   nearly(never.damage, 15, 1e-14, '일반 피해')
   const amplified = rollHit(lv({ amplify: 100, critChance: 1000 }), () => 0)
   nearly(amplified.damage, 20 * 1.5, 1e-14, '증폭 ×2 가 적용된 공격력 20 × 1.5')
@@ -1266,9 +1291,54 @@ check('combat: 치명타 피해는 최종 공격력에 배율을 곱함', () => 
   nearly(ultimate.damage, 10 * 1.1 ** 10 * 1.5, 1e-12, '궁극 공격력이 적용된 공격력 × 1.5')
 })
 
+check('combat: 치명타가 여러 번이면 배율이 곱해짐', () => {
+  nearly(rollHit(lv({ critChance: 2000 }), () => 0).damage, 10 * 1.5 ** 2, 1e-14, '200%: 1.5²')
+  nearly(
+    rollHit(lv({ critChance: 2500 }), () => 0).damage,
+    10 * 1.5 ** 3,
+    1e-14,
+    '250%, 난수 0: 1.5³',
+  )
+  nearly(
+    rollHit(lv({ critChance: 2500 }), () => MAX_ROLL).damage,
+    10 * 1.5 ** 2,
+    1e-14,
+    '250%, 큰 난수: 1.5²',
+  )
+  nearly(
+    rollHit(lv({ critChance: 1500, amplify: 100 }), () => 0).damage,
+    20 * 1.5 ** 2,
+    1e-14,
+    '증폭 ×2 가 적용된 공격력에 곱함',
+  )
+  const top = lv({ critChance: 10000, critDamage: 10000 })
+  const damage = rollHit(top, () => MAX_ROLL)
+  equal(damage.crits, 10)
+  nearly(damage.damage, 10 * 11.5 ** 10, 1e-12, '1000%, 배율 11.5: 11.5¹⁰')
+  equal(rollHit(lv({ critChance: 0 }), () => 0).crits, 0)
+  equal(
+    formatBig(rollHit(lv({ critChance: 0 }), () => 0).damage),
+    '10',
+    '치명타 0번은 공격력 그대로',
+  )
+})
+
 check('combat: 기대 피해', () => {
   nearly(expectedDamageOf(lv({ critChance: 500 })), 12.5, 1e-14, '확률 50%')
   nearly(expectedDamageOf(lv({ critChance: 1000, critDamage: 1000 })), 25, 1e-14, '확률 100%')
+})
+
+check('combat: 기대 피해는 난수 두 끝의 결과를 확률로 섞은 값 (100% 초과 포함)', () => {
+  for (const critDamage of [0, 500, 10000]) {
+    for (const critChance of [0, 1, 500, 999, 1000, 1001, 1500, 2500, 5555, 9999, 10000]) {
+      const l = lv({ attack: 7, amplify: 30, critChance, critDamage })
+      const p = (critChance % 1000) / 1000
+      const without = toNumber(rollHit(l, () => MAX_ROLL).damage)
+      const withExtra = toNumber(rollHit(l, () => 0).damage)
+      const expected = (1 - p) * without + p * withExtra
+      nearly(expectedDamageOf(l), expected, 1e-12, `확률 ${critChance}, 치명타 피해 ${critDamage}`)
+    }
+  }
 })
 
 check('combat: levelsOf 는 STATS 순서의 배열을 id 로 묶음', () => {
@@ -1314,8 +1384,8 @@ function referenceApply(level: number, taken: number, damage: number) {
   return { level, taken: total, health }
 }
 
-function hitOf(damage: number, crit = false): Hit {
-  return { damage: fromNumber(damage), crit }
+function hitOf(damage: number, crits = 0): Hit {
+  return { damage: fromNumber(damage), crits }
 }
 
 check('dummy: 성장 비율 상수 두 개가 서로 맞음', () => {
@@ -1415,10 +1485,10 @@ check('dummy: 상태 갱신', () => {
   equal(once.level, 2)
   equal(once.hits, 1)
   nearly(once.totalDamage, 100, 1e-15, '누적 100')
-  const twice = hitDummy(once, hitOf(50, true))
+  const twice = hitDummy(once, hitOf(50, 1))
   equal(twice.hits, 2)
   nearly(twice.totalDamage, 150, 1e-15, '누적 150')
-  assert(twice.last !== null && twice.last.crit, '마지막이 치명타')
+  assert(twice.last !== null && twice.last.crits === 1, '마지막이 치명타 1번')
   nearly(averageDamage(twice), 75, 1e-15, '평균')
   equal(fresh.level, 1) // 입력은 바뀌지 않음
   equal(once.hits, 1)
@@ -1605,10 +1675,10 @@ check('dummy2: 상태 갱신', () => {
   same(once.level, 2, 0)
   equal(once.hits, 1)
   nearly(once.totalDamage, 100, 1e-15, '누적 100')
-  const twice = hitDummy2(once, hitOf(50, true))
+  const twice = hitDummy2(once, hitOf(50, 1))
   equal(twice.hits, 2)
   nearly(twice.totalDamage, 150, 1e-15, '누적 150')
-  assert(twice.last !== null && twice.last.crit, '마지막이 치명타')
+  assert(twice.last !== null && twice.last.crits === 1, '마지막이 치명타 1번')
   nearly(averageDamage(twice), 75, 1e-15, '평균')
   same(fresh.level, 1, 0) // 입력은 바뀌지 않음
   equal(once.hits, 1)

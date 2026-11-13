@@ -44,7 +44,7 @@ export function attackOf(l: Levels): Big {
   return multiply(multiply(multiply(flat, amplify), infinite), ultimate)
 }
 
-/** 치명타 확률(1000분율). 레벨 하나가 0.1% */
+/** 치명타 확률(1000분율). 레벨 하나가 0.1% 이고 100%(1000)를 넘을 수 있다 */
 export function critChancePermille(l: Levels): number {
   return l.critChance
 }
@@ -54,25 +54,43 @@ export function critMultiplierPermille(l: Levels): number {
   return 1500 + l.critDamage
 }
 
-/** 한 타의 기대 피해 = 공격력 × (1 + 확률 × (배율 − 1)) */
+/** 확률 1000분율을 확정 치명타 횟수(1000 마다 1번)와 한 번 더 들어갈 확률(1000분율, 0 이상 1000 미만)로 나눈다 */
+function splitChance(permille: number): { sure: number; extra: number } {
+  const sure = Math.floor(permille / 1000)
+  return { sure, extra: permille - sure * 1000 }
+}
+
+/**
+ * 한 타의 기대 피해 = 공격력 × 배율^확정 × (1 + 한 번 더 확률 × (배율 − 1)).
+ * 확률이 100% 이하면 확정 0번이라 공격력 × (1 + 확률 × (배율 − 1)) 과 같다.
+ */
 export function expectedDamageOf(l: Levels): Big {
-  const chance = critChancePermille(l) / 1000
+  const { sure, extra } = splitChance(critChancePermille(l))
   const multiplier = critMultiplierPermille(l) / 1000
-  return multiply(attackOf(l), fromNumber(1 + chance * (multiplier - 1)))
+  const guaranteed = power(fromNumber(multiplier), sure)
+  const more = fromNumber(1 + (extra / 1000) * (multiplier - 1))
+  return multiply(multiply(attackOf(l), guaranteed), more)
 }
 
 export interface Hit {
   damage: Big
-  crit: boolean
+  /** 이번 타에 들어간 치명타 횟수 (0 이면 치명타 아님) */
+  crits: number
 }
 
 /**
- * 한 타. `rng()` 는 0 이상 1 미만의 난수이고 `rng() × 1000 < 치명타 확률 레벨` 이면 치명타다.
- * 치명타 피해는 증폭이 적용된 최종 공격력 × 치명타 배율.
+ * 한 타. `rng()` 는 0 이상 1 미만의 난수이고 한 타에 한 번만 쓴다.
+ * 확률 레벨 c(1000분율)에서 `floor(c ÷ 1000)` 번은 확정 치명타이고,
+ * 나머지 확률로 한 번 더 들어간다(`rng() × 1000 < 나머지`). 치명타가 n 번이면 피해는
+ * 증폭이 적용된 최종 공격력 × 치명타 배율^n 이다.
  */
 export function rollHit(l: Levels, rng: () => number): Hit {
   const attack = attackOf(l)
-  const crit = rng() * 1000 < critChancePermille(l)
-  if (!crit) return { damage: attack, crit }
-  return { damage: multiply(attack, fromNumber(critMultiplierPermille(l) / 1000)), crit }
+  const { sure, extra } = splitChance(critChancePermille(l))
+  const crits = sure + (rng() * 1000 < extra ? 1 : 0)
+  if (crits === 0) return { damage: attack, crits }
+  return {
+    damage: multiply(attack, power(fromNumber(critMultiplierPermille(l) / 1000), crits)),
+    crits,
+  }
 }
