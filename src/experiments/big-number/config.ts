@@ -46,7 +46,7 @@ export const STATS: readonly StatSpec[] = [
     effect: '치명타 확률 +0.1%',
     baseCost: fromParts(1, 3), // 1.00C
     ratio: 2,
-    maxLevel: 1000,
+    maxLevel: 10000,
   },
   {
     id: 'critDamage',

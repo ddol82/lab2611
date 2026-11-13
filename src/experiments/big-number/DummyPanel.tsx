@@ -86,7 +86,11 @@ export default function DummyPanel({
             ) : (
               <>
                 <BigText value={last.damage} />
-                {last.crit && <span className={styles.crit}> 치명타!</span>}
+                {last.crits >= 1 && (
+                  <span className={styles.crit}>
+                    {last.crits === 1 ? ' 치명타!' : ` 치명타 ${last.crits}회!`}
+                  </span>
+                )}
               </>
             )}
           </dd>
