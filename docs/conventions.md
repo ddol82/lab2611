@@ -8,7 +8,7 @@
   한쪽만 바꾸면 타입 체크나 빌드 중 하나가 깨집니다.
 - 예외: `src/registry.ts` 의 `import.meta.glob('./experiments/*/...')` 는 상대 경로를 유지합니다.
   실험 폴더를 자동으로 찾는 패턴이고, slug 추출이 이 경로 모양에 의존합니다.
-- 예외: `src/experiments/dungeon-generator/` 의 생성 로직 `.ts` 파일은 Node 로 직접 실행해 검증하므로(`@/` 를 Node 가 모름)
+- 예외: `src/experiments/dungeon-generator/` 와 `src/experiments/big-number/` 의 로직 `.ts` 파일은 Node 로 직접 실행해 검증하므로(`@/` 를 Node 가 모름)
   같은 폴더 안에서 확장자를 붙인 상대 경로(`./rng.ts`)로 import 합니다. 화면 `.tsx` 는 `@/` 별칭을 씁니다.
 
 ## 던전 생성기 검증
@@ -25,6 +25,18 @@ npm run verify:dungeon
   이 함수에 실수가 있으면 둘이 같이 틀려 규칙 검사로는 잡히지 않으므로, `verify.ts` 가 정의 그대로 쓴 느린 독립 구현과 시드 10,000개로 답을 맞춰 봅니다.
   두 탐색 함수를 고칠 때는 이 교차 확인이 통과하는지 꼭 봅니다.
 - 설계: [docs/designs/2026-11-07-dungeon-generator-design.md](designs/2026-11-07-dungeon-generator-design.md)
+
+## 큰 수 연산 검증
+
+```bash
+npm run verify:big-number
+```
+
+- 단위(`A`…`ZZZZZZZZZZZ`) 변환, 큰 수의 정규화·한계 보정, 표기, 사칙연산·거듭제곱, 재화 입력 해석, 롱터치가 끊기는 거리, 스탯 강화 구매 판단(스탯 6개의 값과 최대 레벨), 능력치 계산(치명타 판정 경계와 확률 100% 초과 시 횟수·곱해지는 피해·기대 피해 포함), 더미1 체력과 레벨업, 더미2(체력이 레벨당 +10, 큰 수 레벨)의 레벨업, 롱터치 시점을 확인합니다. 새 도구 없이 Node 가 TypeScript 를 바로 실행합니다.
+- 연산은 `BigInt` 로 구한 정확한 값과 비교해 오차 기준(곱하기·나누기·같은 부호 더하기 1e-13, 상쇄되는 빼기 1e-14, 거듭제곱 1e-12, 비용 합계 1e-11) 안인지 봅니다. 검사 입력은 이 실험 안의 고정 난수로 만들어 매번 같습니다. 더미 레벨업은 반복해서 클리어하는 느린 기준 구현(`verify.ts` 안에만 있음)과 비교하고, 치명타 판정은 난수를 인자로 넘겨 재현합니다. 더미2는 레벨이 큰 수라 1000 이상의 정수를 정확히 담지 못하므로(4087 = 4.087 × 1000) 반올림한 레벨로 비교하고, 레벨 10¹⁴ 이상의 경계 피해와 피해 10⁴⁰·10³⁰⁰ 에서 남은 값이 음수이거나 새 체력을 넘지 않는지도 봅니다.
+- `npm run check` 에 포함돼 있어 `main` 병합 전 확인에서도 자동으로 돌지만, 숫자형이나 강화 규칙을 고치는 중에는 단독으로 자주 실행합니다.
+- 화면(강화 배율 선택, 롱터치 반복, 재화 입력, 더미1·더미2 치기와 각 칸의 [더미 초기화]/전체 [초기화])은 이 검사가 아니라 브라우저에서 확인합니다. 무한 공격력처럼 클릭으로 닿을 수 없는 최대 레벨(비용 한계)은 로직 검사로만 확인합니다.
+- 설계: [docs/designs/2026-11-10-big-number-design.md](designs/2026-11-10-big-number-design.md), 스탯과 더미: [docs/designs/2026-11-11-big-number-stats-design.md](designs/2026-11-11-big-number-stats-design.md), 더미2: [docs/designs/2026-11-12-big-number-dummy2-design.md](designs/2026-11-12-big-number-dummy2-design.md)
 
 ## 커밋
 
@@ -43,7 +55,7 @@ npm run verify:dungeon
   npm run format        # 전체 포맷 적용
   npm run format:check  # 검사만
   npm run lint
-  npm run check         # lint + format:check + verify:dungeon + build 를 한 번에
+  npm run check         # lint + format:check + verify:dungeon + verify:big-number + build 를 한 번에
   npm run check:release # check + 취약점 검사 (main 병합 전 확인용, docs/security.md 참고)
   ```
 

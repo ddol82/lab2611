@@ -1,0 +1,125 @@
+import type { ReactNode } from 'react'
+import {
+  ZERO,
+  compare,
+  divide,
+  subtract,
+  toNumber,
+  type Big,
+} from '@/experiments/big-number/bigNumber'
+import BigText from '@/experiments/big-number/BigText'
+import type { Hit } from '@/experiments/big-number/combat'
+import styles from './BigNumber.module.css'
+
+interface Props {
+  /** 칸의 제목. 접근성 이름에도 쓴다 (예: `더미1`) */
+  title: string
+  /** `data-testid` 접두사. `{testId}-level`, `-health`, `-hit`, `-last`, `-hits`, `-total`, `-average`, `-reset` */
+  testId: string
+  /** 레벨 표시 (더미1은 일반 숫자, 더미2는 큰 수) */
+  level: ReactNode
+  /** 지금 레벨의 전체 체력 */
+  health: Big
+  /** 이번 레벨에서 이미 입힌 피해 */
+  taken: Big
+  last: Hit | null
+  hits: number
+  totalDamage: Big
+  average: Big
+  /** 더미를 한 번 친다 */
+  onHit(): void
+  /** 이 더미만 처음 상태로 되돌린다 (강화와 재화, 다른 더미는 그대로) */
+  onReset(): void
+}
+
+/** 더미 한 칸: 클릭하면 한 타가 들어가고, 체력과 레벨, 맞은 기록을 보여 준다 */
+export default function DummyPanel({
+  title,
+  testId,
+  level,
+  health,
+  taken,
+  last,
+  hits,
+  totalDamage,
+  average,
+  onHit,
+  onReset,
+}: Props) {
+  const left = subtract(health, taken)
+  const remaining = compare(left, ZERO) < 0 ? ZERO : left
+  const fraction = Math.min(1, Math.max(0, toNumber(divide(remaining, health))))
+
+  return (
+    <section className={`${styles.panel} ${styles.dummy}`} aria-label={title}>
+      <h2 className={styles.panelTitle}>{title}</h2>
+      <p className={styles.dummyLevel} data-testid={`${testId}-level`}>
+        레벨 {level}
+      </p>
+      <div
+        className={styles.bar}
+        role="progressbar"
+        aria-label={`${title} 체력`}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(fraction * 100)}
+      >
+        <div className={styles.barFill} style={{ width: `${fraction * 100}%` }} />
+      </div>
+      <p className={styles.dummyHealth} data-testid={`${testId}-health`}>
+        <BigText value={remaining} /> / <BigText value={health} />
+      </p>
+      <button
+        type="button"
+        className={styles.hitButton}
+        data-testid={`${testId}-hit`}
+        onClick={onHit}
+      >
+        더미 치기
+      </button>
+      <dl className={styles.record}>
+        <div>
+          <dt>마지막 피해</dt>
+          <dd data-testid={`${testId}-last`}>
+            {last === null ? (
+              '-'
+            ) : (
+              <>
+                <BigText value={last.damage} />
+                {last.crits >= 1 && (
+                  <span className={styles.crit}>
+                    {last.crits === 1 ? ' 치명타!' : ` 치명타 ${last.crits}회!`}
+                  </span>
+                )}
+              </>
+            )}
+          </dd>
+        </div>
+        <div>
+          <dt>타수</dt>
+          <dd data-testid={`${testId}-hits`}>{hits}</dd>
+        </div>
+        <div>
+          <dt>누적 피해</dt>
+          <dd data-testid={`${testId}-total`}>
+            <BigText value={totalDamage} />
+          </dd>
+        </div>
+        <div>
+          <dt>평균 피해</dt>
+          <dd data-testid={`${testId}-average`}>
+            <BigText value={average} />
+          </dd>
+        </div>
+      </dl>
+      <button
+        type="button"
+        className={styles.button}
+        data-testid={`${testId}-reset`}
+        onClick={onReset}
+      >
+        더미 초기화
+      </button>
+    </section>
+  )
+}

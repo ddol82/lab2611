@@ -1,0 +1,92 @@
+import { useState, type FormEvent } from 'react'
+import type { Big } from '@/experiments/big-number/bigNumber'
+import BigText from '@/experiments/big-number/BigText'
+import { parseAmount, readUnit } from '@/experiments/big-number/parseInput'
+import styles from './BigNumber.module.css'
+
+interface Props {
+  balance: Big
+  /** 입력한 값으로 재화를 바꾼다 */
+  onSet(value: Big): void
+  /** 지금 재화에 입력한 값을 보탠다 */
+  onAdd(value: Big): void
+}
+
+/** 재화 표시와, 숫자 칸·단위 칸으로 재화를 설정하거나 더하는 입력 */
+export default function Wallet({ balance, onSet, onAdd }: Props) {
+  const [mantissaText, setMantissaText] = useState('')
+  const [unitText, setUnitText] = useState('')
+  const [error, setError] = useState<string | null>(null)
+
+  // 단위 칸 옆에 읽은 지수를 미리 보여 준다. 비었거나 잘못된 글자면 보여 주지 않는다
+  const unitExponent = unitText.trim() === '' ? null : readUnit(unitText)
+
+  /** 입력을 읽어서 성공하면 commit 으로 넘기고, 틀렸으면 오류 문구만 보이고 재화는 그대로 둔다 */
+  function submit(commit: (value: Big) => void) {
+    const parsed = parseAmount(mantissaText, unitText)
+    if (!parsed.ok) {
+      setError(parsed.error)
+      return
+    }
+    setError(null)
+    commit(parsed.value)
+  }
+
+  function handleSubmit(event: FormEvent) {
+    event.preventDefault()
+    submit(onSet)
+  }
+
+  return (
+    <section className={styles.panel} aria-label="재화">
+      <h2 className={styles.panelTitle}>재화</h2>
+      <p className={styles.balance} data-testid="balance">
+        <BigText value={balance} />
+      </p>
+      <p className={styles.internal} data-testid="balance-internal">
+        내부 값: 가수 {balance.mantissa} × 1000^{balance.exponent}
+      </p>
+      <form className={styles.walletForm} onSubmit={handleSubmit}>
+        <label className={styles.field}>
+          <span className={styles.fieldLabel}>숫자</span>
+          <input
+            className={styles.input}
+            value={mantissaText}
+            onChange={(event) => setMantissaText(event.target.value)}
+            placeholder="4.2"
+            inputMode="decimal"
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </label>
+        <label className={styles.field}>
+          <span className={styles.fieldLabel}>단위</span>
+          <input
+            className={styles.input}
+            value={unitText}
+            onChange={(event) => setUnitText(event.target.value)}
+            placeholder="B"
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </label>
+        {unitExponent !== null && (
+          <span className={styles.unitHint} data-testid="unit-hint">
+            = 지수 {unitExponent}
+          </span>
+        )}
+        <button type="submit" className={styles.button}>
+          설정
+        </button>
+        <button type="button" className={styles.button} onClick={() => submit(onAdd)}>
+          더하기
+        </button>
+      </form>
+      {error !== null && (
+        <p className={styles.error} role="alert">
+          {error}
+        </p>
+      )}
+    </section>
+  )
+}
