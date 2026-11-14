@@ -38,7 +38,7 @@ const BENCH_MAX_TOTAL_MS = 3000
 /** 화면 비교에서 이 값(0~255)을 넘게 다른 채널이 있으면 "크게 다른 픽셀" */
 const COMPARE_THRESHOLD = 16
 /** 화면 비교를 켜 두었을 때 다시 재는 간격 (ms) */
-const COMPARE_INTERVAL_MS = 1000
+const COMPARE_INTERVAL_MS = 3000
 /** 실시간 수치를 화면에 올리는 간격 (초) */
 const PERF_INTERVAL = 0.5
 /** 그리기 시간 이동 평균에 쓰는 최근 프레임 수 */
@@ -124,7 +124,7 @@ export default function LightShadowGl() {
   const perfClock = useRef({ elapsed: 0, frames: 0 })
   const [bench, setBench] = useState<BenchResult | null>(null)
   const [compare, setCompare] = useState<string | null>(null)
-  // 화면 비교를 켜 두면 1초마다 다시 재고, 숨기면 멈춘다
+  // 화면 비교를 켜 두면 3초마다 다시 재고, 숨기면 멈춘다
   const [compareOn, setCompareOn] = useState(false)
 
   const setExtras = (next: ExtraLight[]) => {
@@ -452,7 +452,7 @@ export default function LightShadowGl() {
     setCompare(null)
   }
 
-  // 켜 두면 바로 한 번 재고 1초마다 다시 잰다. 최신 runCompare 를 ref 로 부른다
+  // 켜 두면 바로 한 번 재고 3초마다 다시 잰다. 최신 runCompare 를 ref 로 부른다
   const runCompareRef = useRef(runCompare)
   useEffect(() => {
     runCompareRef.current = runCompare
@@ -584,20 +584,6 @@ export default function LightShadowGl() {
                 {compare}
               </p>
             )}
-            <label className={styles.slider}>
-              광원 크기
-              <input
-                type="range"
-                min={0}
-                max={MAX_LIGHT_SIZE}
-                value={lightSize}
-                data-testid="light-size"
-                onChange={(e) => changeLightSize(Number(e.target.value))}
-              />
-              <span className={styles.value} data-testid="light-size-text">
-                {lightSize === 0 ? '0 (각진 그림자)' : `${lightSize}px (번지는 그림자)`}
-              </span>
-            </label>
             <div className={styles.countRow}>
               <p
                 className={wallCount >= MAX_WALLS ? styles.countFull : styles.count}
@@ -671,6 +657,22 @@ export default function LightShadowGl() {
                 onChange={(e) => toggleWhite(e.target.checked)}
               />
               기본 광원 (마우스 따라가기)
+            </label>
+            <label className={styles.slider}>
+              <span className={styles.sliderHead}>
+                광원 크기
+                <span className={styles.value} data-testid="light-size-text">
+                  {lightSize === 0 ? '0 (각진 그림자)' : `${lightSize}px (번지는 그림자)`}
+                </span>
+              </span>
+              <input
+                type="range"
+                min={0}
+                max={MAX_LIGHT_SIZE}
+                value={lightSize}
+                data-testid="light-size"
+                onChange={(e) => changeLightSize(Number(e.target.value))}
+              />
             </label>
             <p className={styles.hint}>
               드래그로 벽을 그리고, 벽을 클릭하면 지워요. 색 광원은 끌어서 옮겨요.

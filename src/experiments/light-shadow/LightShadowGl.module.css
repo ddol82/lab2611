@@ -77,6 +77,12 @@
   font-size: 0.9rem;
 }
 
+.sliderHead {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
 .slider input {
   width: 100%;
   accent-color: var(--accent);
