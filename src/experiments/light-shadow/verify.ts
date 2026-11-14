@@ -12,7 +12,15 @@ import {
   type Point,
   type Segment,
 } from './geometry.ts'
-import { MIN_ORB_RADIUS, WALL_HALF_THICKNESS, moveOrb, orbRadius, pushOut } from './collision.ts'
+import {
+  MIN_ORB_RADIUS,
+  ORB_GAP,
+  WALL_HALF_THICKNESS,
+  lightsApart,
+  moveOrb,
+  orbRadius,
+  pushOut,
+} from './collision.ts'
 import { SNAP_DISTANCE, approach } from './follow.ts'
 import { defaultWalls } from './walls.ts'
 import {
@@ -548,6 +556,74 @@ check('collision: 막힌 채로 목표가 반대편 한가운데여도 유한 �
   for (let i = 0; i < 100; i++) position = moveOrb(position, pt(150, 50), 0, wall, BOX)
   near(position.x, started.x, 1e-6, '100번 반복 x')
   assert(position.x < 100, '벽의 왼쪽에 남음')
+})
+
+// ---- 구체끼리의 충돌 (추가 광원끼리만. 같은 크기라 중심 사이가 반지름 × 2 이상이어야 함) ----
+check('collision: 구체끼리는 구체 지름보다 ORB_GAP 만큼 더 떨어짐', () => {
+  near(lightsApart(0), 2 * orbRadius(0) + ORB_GAP, 1e-9, '지름 + 여유')
+  assert(ORB_GAP > 0, '구체 사이에 여유가 있음')
+})
+
+check('collision: 다른 구체와 겹치면 서로 닿지 않을 만큼 밀려남', () => {
+  const others = [pt(100, 50)]
+  const apart = lightsApart(0)
+  const pushed = pushOut(pt(105, 50), 0, [], BOX, others)
+  near(Math.hypot(pushed.x - 100, pushed.y - 50), apart, 1e-6, '딱 닿는 거리까지')
+  assert(pushed.x > 100, '있던 쪽(오른쪽)으로 밀림')
+  const exact = pushOut(pt(100, 50), 0, [], BOX, others)
+  assert(Number.isFinite(exact.x) && Number.isFinite(exact.y), '정확히 겹쳐도 유한한 값')
+  assert(Math.hypot(exact.x - 100, exact.y - 50) >= apart - 1e-6, '정확히 겹쳐도 밀려남')
+  const free = pushOut(pt(130, 50), 0, [], BOX, others)
+  equal(free.x === 130 && free.y === 50, true, '떨어져 있으면 그대로')
+  const grown = pushOut(pt(130, 50), 20, [], { width: 400, height: 200 }, [pt(100, 50)])
+  near(Math.hypot(grown.x - 100, grown.y - 50), lightsApart(20), 1e-6, '광원이 커지면 더 멀리')
+  const alone = pushOut(pt(105, 50), 0, [], BOX, [])
+  equal(alone.x === 105 && alone.y === 50, true, '다른 구체가 없으면 그대로')
+})
+
+check('collision: 다른 구체에 막혀 앞에서 멈추고, 둘레를 따라 미끄러짐', () => {
+  const others = [pt(100, 50)]
+  const apart = lightsApart(0)
+  const blocked = moveOrb(pt(50, 50), pt(150, 50), 0, [], BOX, others)
+  near(blocked.x, 100 - apart, 1e-6, '정면이면 앞에서 멈춤')
+  const slid = moveOrb(pt(50, 50), pt(150, 40), 0, [], BOX, others)
+  assert(slid.x > blocked.x + 1, '비껴가면 둘레를 따라 더 나아감')
+  assert(Math.hypot(slid.x - 100, slid.y - 50) >= apart - 1e-6, '미끄러져도 닿지 않음')
+  // 같은 목표로 계속 불러도 제자리
+  let position = blocked
+  for (let i = 0; i < 100; i++) position = moveOrb(position, pt(150, 50), 0, [], BOX, others)
+  near(position.x, blocked.x, 1e-6, '100번 반복해도 같은 자리')
+  assert(position.x < 100, '반대편으로 넘어가지 않음')
+  // 상대(다른 구체)는 움직이지 않는다: 위치를 바꾸지 않고 읽기만 한다
+  equal(
+    others.length === 1 && others[0].x === 100 && others[0].y === 50,
+    true,
+    '다른 구체 목록은 그대로',
+  )
+})
+
+check('collision: 벽과 구체가 함께 있어도 임의의 이동이 둘 다 지킴', () => {
+  const box: Bounds = { width: 300, height: 200 }
+  const random = mulberry32(20261114)
+  let checked = 0
+  for (let trial = 0; trial < 300; trial++) {
+    const lightSize = [0, 12, 30][Math.floor(random() * 3)]
+    const walls = Array.from({ length: Math.floor(random() * 4) }, () =>
+      seg(random() * 300, random() * 200, random() * 300, random() * 200),
+    )
+    const others = Array.from({ length: 1 + Math.floor(random() * 4) }, () =>
+      pt(random() * 300, random() * 200),
+    )
+    const reach = lightsApart(lightSize)
+    const clear = (p: Point) => others.every((o) => Math.hypot(p.x - o.x, p.y - o.y) >= reach - 0.5)
+    const start = pushOut(pt(random() * 300, random() * 200), lightSize, walls, box, others)
+    // 구체 여러 개와 벽에 둘러싸여 들어갈 자리가 없는 배치는 건너뜀 (움직임이 아니라 배치가 불가능한 경우)
+    if (!clear(start)) continue
+    checked++
+    const result = moveOrb(start, pt(random() * 300, random() * 200), lightSize, walls, box, others)
+    assert(clear(result), `시도 ${trial}: 구체와 닿음`)
+  }
+  assert(checked > 150, `지킬 수 있는 배치가 충분히 검사됨 (${checked})`)
 })
 
 // ---- 구체가 목표에 다가가는 움직임 ----

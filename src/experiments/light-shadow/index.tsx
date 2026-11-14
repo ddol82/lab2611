@@ -89,14 +89,17 @@ export default function LightShadow() {
         light.current = moved
         dirty.current = true
       }
-      // 추가 광원도 자기 목표 쪽으로 가며 벽에 막힌다(놓인 자리가 벽 위면 밀려난다)
+      // 추가 광원도 자기 목표 쪽으로 가며 벽과 다른 추가 광원에 막힌다(놓인 자리가 벽이나 다른 광원
+      // 위면 밀려난다). 흰 빛과는 서로 막지 않는다
       for (const extra of extras.current) {
+        const others = extras.current.filter((e) => e !== extra).map((e) => e.position)
         const next = moveOrb(
           extra.position,
           approach(extra.position, extra.target, dt),
           lightSizeRef.current,
           walls.current,
           bounds,
+          others,
         )
         if (Math.hypot(next.x - extra.position.x, next.y - extra.position.y) > REDRAW_DISTANCE) {
           extra.position = next
