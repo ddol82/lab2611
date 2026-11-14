@@ -1,3 +1,4 @@
+import { WALL_HALF_THICKNESS, orbRadius } from '@/experiments/light-shadow/collision'
 import type { Point, Segment } from '@/experiments/light-shadow/geometry'
 import { lightSamples, visibilityPolygon } from '@/experiments/light-shadow/visibility'
 
@@ -12,10 +13,10 @@ const FLOOR = 'rgb(180, 184, 204)'
 const GRID_COLOR = 'rgba(70, 78, 110, 0.35)'
 const GRID_SIZE = 40
 const WALL_COLOR = 'rgba(190, 198, 230, 0.6)'
-const WALL_WIDTH = 6
+const WALL_WIDTH = WALL_HALF_THICKNESS * 2
 const DRAG_COLOR = 'rgba(124, 156, 255, 0.95)'
-/** 구체의 가장 작은 반지름 (px) */
-const MIN_ORB_RADIUS = 7
+/** 벽이 가득 차서 새 벽이 안 만들어질 때의 미리보기 색 */
+const DRAG_FULL_COLOR = 'rgba(255, 110, 110, 0.95)'
 
 /**
  * 빛 작업용 캔버스의 해상도 비율(화면 캔버스 대비). 광원에 크기가 있으면 그림자 경계가 어차피 부드러워서
@@ -42,6 +43,8 @@ export interface Scene {
   /** 광원 크기(반지름, px). 0 이면 점광원이라 각진 그림자 */
   lightSize: number
   walls: readonly Segment[]
+  /** 벽이 가득 차서 지금 그리는 벽이 만들어지지 않는 상태 */
+  wallsFull: boolean
   drag: Drag | null
 }
 
@@ -103,7 +106,7 @@ function paintLight(scene: Scene, radius: number) {
 
 /** 한 장면을 그린다: 바닥 → (빛으로 곱해 밝기를 입힘) → 벽 → 그리는 중인 벽 → 빛나는 구체 */
 export function drawScene(scene: Scene) {
-  const { ctx, lightLayer, width, height, dpr, light, lightSize, walls, drag } = scene
+  const { ctx, lightLayer, width, height, dpr, light, lightSize, walls, wallsFull, drag } = scene
   const radius = 0.45 * Math.hypot(width, height)
   paintLight(scene, radius)
 
@@ -136,13 +139,13 @@ export function drawScene(scene: Scene) {
   if (drag !== null) {
     ctx.save()
     ctx.setLineDash([6, 6])
-    ctx.strokeStyle = DRAG_COLOR
+    ctx.strokeStyle = wallsFull ? DRAG_FULL_COLOR : DRAG_COLOR
     ctx.lineWidth = 2
     strokeSegment(ctx, { a: drag.from, b: drag.to })
     ctx.restore()
   }
 
-  const orb = Math.max(MIN_ORB_RADIUS, lightSize)
+  const orb = orbRadius(lightSize)
   const reach = orb * 1.6
   ctx.globalCompositeOperation = 'lighter'
   const glow = ctx.createRadialGradient(light.x, light.y, 0, light.x, light.y, reach)

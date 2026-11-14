@@ -63,3 +63,14 @@
   font-size: 0.8rem;
   line-height: 1.4;
 }
+
+.count,
+.countFull {
+  margin: 0;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.countFull {
+  color: #ff8a8a;
+}

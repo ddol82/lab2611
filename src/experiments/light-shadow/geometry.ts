@@ -11,6 +11,8 @@ export interface Segment {
 
 /** 이보다 짧게 끝난 드래그는 벽을 만들지 않고 클릭으로 본다 (px) */
 export const MIN_WALL_LENGTH = 4
+/** 벽의 최대 개수 (기본 벽 포함) */
+export const MAX_WALLS = 20
 /** 클릭한 자리가 벽으로 인정되는 거리 (px). 벽 굵기의 절반 + 여유 */
 export const HIT_TOLERANCE = 6
 
@@ -19,14 +21,20 @@ function cross(ax: number, ay: number, bx: number, by: number): number {
   return ax * by - ay * bx
 }
 
-/** 점 p 에서 선분 s 까지의 가장 짧은 거리. 길이 0 인 선분은 한 점으로 본다 */
-export function distanceToSegment(p: Point, s: Segment): number {
+/** 선분 s 위에서 점 p 와 가장 가까운 점. 길이 0 인 선분은 그 한 점 */
+export function closestPoint(p: Point, s: Segment): Point {
   const dx = s.b.x - s.a.x
   const dy = s.b.y - s.a.y
   const lengthSquared = dx * dx + dy * dy
-  if (lengthSquared === 0) return Math.hypot(p.x - s.a.x, p.y - s.a.y)
+  if (lengthSquared === 0) return { x: s.a.x, y: s.a.y }
   const t = Math.min(1, Math.max(0, ((p.x - s.a.x) * dx + (p.y - s.a.y) * dy) / lengthSquared))
-  return Math.hypot(p.x - (s.a.x + t * dx), p.y - (s.a.y + t * dy))
+  return { x: s.a.x + t * dx, y: s.a.y + t * dy }
+}
+
+/** 점 p 에서 선분 s 까지의 가장 짧은 거리. 길이 0 인 선분은 한 점으로 본다 */
+export function distanceToSegment(p: Point, s: Segment): number {
+  const c = closestPoint(p, s)
+  return Math.hypot(p.x - c.x, p.y - c.y)
 }
 
 /** 끝점 근처의 계산 오차를 받아 주는 선분 위치(0~1)의 여유 */
@@ -83,12 +91,13 @@ export function wallAt(walls: readonly Segment[], p: Point, tolerance = HIT_TOLE
 }
 
 /**
- * 드래그가 끝났을 때의 새 벽 목록. 시작점에서 끝점까지가 `MIN_WALL_LENGTH` 이상이면 그 벽을 더하고,
- * 더 짧으면 클릭으로 보고 끝점 자리의 벽 하나를 지운다(없으면 그대로). 입력은 바꾸지 않는다.
+ * 드래그가 끝났을 때의 새 벽 목록. 시작점에서 끝점까지가 `MIN_WALL_LENGTH` 이상이면 그 벽을 더하되
+ * 벽이 이미 `MAX_WALLS` 개 이상이면 더하지 않고, 더 짧으면 클릭으로 보고
+ * 끝점 자리의 벽 하나를 지운다(없으면 그대로). 입력은 바꾸지 않는다.
  */
 export function finishDrag(walls: readonly Segment[], from: Point, to: Point): Segment[] {
   if (Math.hypot(to.x - from.x, to.y - from.y) >= MIN_WALL_LENGTH) {
-    return [...walls, { a: from, b: to }]
+    return walls.length >= MAX_WALLS ? [...walls] : [...walls, { a: from, b: to }]
   }
   const hit = wallAt(walls, to)
   return walls.filter((_, index) => index !== hit)
