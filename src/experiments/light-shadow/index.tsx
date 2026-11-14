@@ -37,6 +37,8 @@ const BENCH_MAX_FRAMES = 60
 const BENCH_MAX_TOTAL_MS = 3000
 /** 화면 비교에서 이 값(0~255)을 넘게 다른 채널이 있으면 "크게 다른 픽셀" */
 const COMPARE_THRESHOLD = 16
+/** 화면 비교를 켜 두었을 때 다시 재는 간격 (ms) */
+const COMPARE_INTERVAL_MS = 1000
 /** 실시간 수치를 화면에 올리는 간격 (초) */
 const PERF_INTERVAL = 0.5
 /** 그리기 시간 이동 평균에 쓰는 최근 프레임 수 */
@@ -52,6 +54,19 @@ interface BenchResult {
   scene: string
   rows: { renderer: RendererName; stats: FrameStats | null }[]
 }
+
+/** 작은 버튼 안의 선 아이콘(SVG)에 공통으로 쓰는 속성 */
+const ICON_PROPS = {
+  viewBox: '0 0 24 24',
+  width: 16,
+  height: 16,
+  fill: 'none',
+  stroke: 'currentColor',
+  strokeWidth: 2,
+  strokeLinecap: 'round',
+  strokeLinejoin: 'round',
+  'aria-hidden': true,
+} as const
 
 /** 다음 프레임까지 기다린다. 화면이 안 보이는 등으로 프레임이 안 오면 50ms 뒤에 넘어간다 */
 function nextFrame(): Promise<void> {
@@ -109,6 +124,8 @@ export default function LightShadowGl() {
   const perfClock = useRef({ elapsed: 0, frames: 0 })
   const [bench, setBench] = useState<BenchResult | null>(null)
   const [compare, setCompare] = useState<string | null>(null)
+  // 화면 비교를 켜 두면 1초마다 다시 재고, 숨기면 멈춘다
+  const [compareOn, setCompareOn] = useState(false)
 
   const setExtras = (next: ExtraLight[]) => {
     extras.current = next
@@ -145,6 +162,8 @@ export default function LightShadowGl() {
       rendererRef.current = 'canvas2d'
       setRenderer('canvas2d')
       setNotice('WebGL 컨텍스트가 끊겨 Canvas 2D 로 돌아왔어요')
+      setCompareOn(false)
+      setCompare(null)
       dirty.current = true
     })
     glRef.current = created
@@ -366,6 +385,7 @@ export default function LightShadowGl() {
     benchRef.current = true
     setBusy(true)
     setBench(null)
+    setCompareOn(false)
     setCompare(null)
     const original = rendererRef.current
     const { width, height } = sizeRef.current
@@ -406,6 +426,7 @@ export default function LightShadowGl() {
 
   /** 지금 장면을 두 renderer 로 그려 픽셀 차이를 잰다 */
   const runCompare = () => {
+    if (benchRef.current) return
     const gl = glRef.current
     const canvas2d = canvas2dRef.current
     const ctx = canvas2d?.getContext('2d')
@@ -425,6 +446,23 @@ export default function LightShadowGl() {
     )
     dirty.current = true
   }
+
+  const hideCompare = () => {
+    setCompareOn(false)
+    setCompare(null)
+  }
+
+  // 켜 두면 바로 한 번 재고 1초마다 다시 잰다. 최신 runCompare 를 ref 로 부른다
+  const runCompareRef = useRef(runCompare)
+  useEffect(() => {
+    runCompareRef.current = runCompare
+  })
+  useEffect(() => {
+    if (!compareOn) return
+    runCompareRef.current()
+    const id = setInterval(() => runCompareRef.current(), COMPARE_INTERVAL_MS)
+    return () => clearInterval(id)
+  }, [compareOn])
 
   const fmt = (ms: number) => ms.toFixed(1)
 
@@ -487,14 +525,16 @@ export default function LightShadowGl() {
                 {notice}
               </p>
             )}
-            <p className={styles.hint} data-testid="perf-text">
-              {renderer === 'webgl' ? '그리기 시간(JS 제출, GPU 시간 아님)' : '그리기 시간(JS)'}{' '}
-              {perf.drawMs === null ? '-' : `${fmt(perf.drawMs)}ms`} · {perf.fps.toFixed(0)} FPS
-              {renderer === 'webgl' &&
-                (timerSupported
-                  ? ` · GPU ${perf.gpuMs === null ? '-' : `${fmt(perf.gpuMs)}ms`}`
-                  : ' · 이 브라우저에서는 GPU 타이머를 쓸 수 없음')}
-            </p>
+            <div className={styles.hint} data-testid="perf-text">
+              <div>
+                그리기 시간(JS) {perf.drawMs === null ? '-' : `${fmt(perf.drawMs)}ms`}
+                {renderer === 'webgl' &&
+                  (timerSupported
+                    ? ` (GPU) ${perf.gpuMs === null ? '-' : `${fmt(perf.gpuMs)}ms`}`
+                    : ' (GPU) 타이머 없음')}
+              </div>
+              <div>FPS {perf.fps.toFixed(0)}</div>
+            </div>
             <div className={styles.buttons}>
               <button
                 type="button"
@@ -505,15 +545,26 @@ export default function LightShadowGl() {
               >
                 {busy ? '측정 중…' : '벤치마크'}
               </button>
-              <button
-                type="button"
-                className={styles.button}
-                data-testid="compare-run"
-                disabled={busy || !glReady}
-                onClick={runCompare}
-              >
-                화면 비교
-              </button>
+              {compareOn ? (
+                <button
+                  type="button"
+                  className={styles.button}
+                  data-testid="compare-hide"
+                  onClick={hideCompare}
+                >
+                  화면 비교 숨기기
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className={styles.button}
+                  data-testid="compare-run"
+                  disabled={busy || !glReady}
+                  onClick={() => setCompareOn(true)}
+                >
+                  화면 비교
+                </button>
+              )}
             </div>
             {bench !== null && (
               <div className={styles.hint} data-testid="bench-result">
@@ -547,22 +598,44 @@ export default function LightShadowGl() {
                 {lightSize === 0 ? '0 (각진 그림자)' : `${lightSize}px (번지는 그림자)`}
               </span>
             </label>
-            <p
-              className={wallCount >= MAX_WALLS ? styles.countFull : styles.count}
-              data-testid="wall-count"
-            >
-              벽 {wallCount} / {MAX_WALLS}
-              {wallCount >= MAX_WALLS && ' (가득 참)'}
-            </p>
-            <label className={styles.check}>
-              <input
-                type="checkbox"
-                checked={whiteOn}
-                data-testid="white-toggle"
-                onChange={(e) => toggleWhite(e.target.checked)}
-              />
-              기본 광원 (마우스 따라가기)
-            </label>
+            <div className={styles.countRow}>
+              <p
+                className={wallCount >= MAX_WALLS ? styles.countFull : styles.count}
+                data-testid="wall-count"
+              >
+                벽 {wallCount} / {MAX_WALLS}
+                {wallCount >= MAX_WALLS && ' (가득 참)'}
+              </p>
+              <div className={styles.steppers}>
+                <button
+                  type="button"
+                  className={styles.step}
+                  data-testid="walls-clear"
+                  aria-label="벽 모두 지우기"
+                  title="벽 모두 지우기"
+                  onClick={clearWalls}
+                >
+                  <svg {...ICON_PROPS}>
+                    <path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21" />
+                    <path d="M22 21H7" />
+                    <path d="m5 11 9 9" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  className={styles.step}
+                  data-testid="walls-reset"
+                  aria-label="기본 벽으로"
+                  title="기본 벽으로"
+                  onClick={resetWalls}
+                >
+                  <svg {...ICON_PROPS}>
+                    <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                    <path d="M3 3v5h5" />
+                  </svg>
+                </button>
+              </div>
+            </div>
             <div className={styles.countRow}>
               <p className={styles.count} data-testid="light-count">
                 광원 {lightCount} / {MAX_EXTRA_LIGHTS}
@@ -590,24 +663,15 @@ export default function LightShadowGl() {
                 </button>
               </div>
             </div>
-            <div className={styles.buttons}>
-              <button
-                type="button"
-                className={styles.button}
-                data-testid="walls-clear"
-                onClick={clearWalls}
-              >
-                벽 모두 지우기
-              </button>
-              <button
-                type="button"
-                className={styles.button}
-                data-testid="walls-reset"
-                onClick={resetWalls}
-              >
-                기본 벽으로
-              </button>
-            </div>
+            <label className={styles.check}>
+              <input
+                type="checkbox"
+                checked={whiteOn}
+                data-testid="white-toggle"
+                onChange={(e) => toggleWhite(e.target.checked)}
+              />
+              기본 광원 (마우스 따라가기)
+            </label>
             <p className={styles.hint}>
               드래그로 벽을 그리고, 벽을 클릭하면 지워요. 색 광원은 끌어서 옮겨요.
             </p>
