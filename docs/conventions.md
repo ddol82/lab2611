@@ -49,7 +49,7 @@ npm run verify:light-shadow
 - 보이는 영역은 임의의 벽·광원·점 300가지를 "광원에서 점까지의 선분이 벽과 안 만나면 보임"이라는 정의 그대로의 느린 기준 구현(`verify.ts` 안에만 있음)과 비교합니다. 벽끼리 가로지르는 경우, 광원이 벽 위나 캔버스 가장자리·밖에 있는 경우, 길이 0·일직선·캔버스 밖 벽도 봅니다.
 - 구체 충돌은 임의의 벽·시작·목표 300가지에서 결과가 항상 벽에서 충돌 반지름(보이는 반지름 + 벽 굵기의 절반 3px) 이상 떨어지는지 봅니다. 벽 둘이 뾰족하게 만나는 곳은 겹침이 천천히 풀려서 0.1px 까지는 허용합니다.
 - 광원이 벽에 닿아 있으면 그 벽은 투명하게 봅니다(그리던 벽의 끝에 마우스가 있어도 빛이 사라지지 않게). 계산 파일(`geometry.ts`, `visibility.ts`, `walls.ts`)은 `@/` 대신 `./x.ts` 로 import 합니다.
-- `npm run check` 에 포함돼 있습니다. 번지는 그림자(광원 크기 슬라이더), 벽 그리기·클릭으로 지우기, [벽 모두 지우기]/[기본 벽으로], 옵션 영역 접고 펴기, 마우스 따라가기는 이 검사가 아니라 브라우저에서 확인합니다.
+- `npm run check` 에 포함돼 있습니다. 번지는 그림자(광원 크기 슬라이더), 벽 그리기·클릭으로 지우기, [벽 모두 지우기]/[기본 벽으로], 옵션 영역 접고 펴기, 광원 개수 −/+, 기본 광원 켜기/끄기(꺼지면 회색 구체), 마우스 따라가기는 이 검사가 아니라 브라우저에서 확인합니다.
 - 설계: [docs/designs/2026-11-14-light-shadow-design.md](designs/2026-11-14-light-shadow-design.md), 구체 충돌과 벽 20개 제한: [docs/designs/2026-11-14-light-shadow-collision-design.md](designs/2026-11-14-light-shadow-collision-design.md), 추가 광원(0~5개, 끌어서 옮기기): [docs/designs/2026-11-14-light-shadow-extra-lights-design.md](designs/2026-11-14-light-shadow-extra-lights-design.md)
 
 ## 커밋

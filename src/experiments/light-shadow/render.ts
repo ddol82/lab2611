@@ -31,11 +31,16 @@ export interface Drag {
   to: Point
 }
 
-/** 광원 하나: 위치와 빛의 색 `'r, g, b'` */
+/** 광원 하나: 위치와 빛의 색 `'r, g, b'`. 꺼져 있으면(`lit` 이 false) 빛을 내지 않고 구체만 회색으로 보인다 */
 export interface LightSource {
   position: Point
   rgb: string
+  lit: boolean
 }
+
+/** 꺼진 광원의 구체 색 (빛을 내지 않는 회색)과 테두리 */
+const OFF_ORB_FILL = 'rgb(122, 126, 138)'
+const OFF_ORB_STROKE = 'rgba(20, 22, 30, 0.6)'
 
 /**
  * 빛 작업용 캔버스들. `each[i]` 는 i 번째 광원이 만드는 빛(그림자와 거리에 따른 어두워짐), `composite` 는 그것들과 남는 밝기를 합친 것.
@@ -159,6 +164,11 @@ function paintLights(scene: Scene, radius: number) {
   layers.each.length = lights.length
   layers.keys.length = lights.length
   lights.forEach((light, i) => {
+    if (!light.lit) {
+      // 꺼진 광원은 빛을 안 그린다. 켤 때 다시 그리도록 키를 비워 둔다
+      layers.keys[i] = 'off'
+      return
+    }
     const layer = (layers.each[i] ??= document.createElement('canvas'))
     sizeLayer(layer, layerWidth, layerHeight)
     const key = [
@@ -188,7 +198,9 @@ function paintLights(scene: Scene, radius: number) {
   cctx.fillRect(0, 0, width, height)
   cctx.globalCompositeOperation = 'lighter'
   cctx.setTransform(1, 0, 0, 1, 0, 0)
-  for (const layer of layers.each) cctx.drawImage(layer, 0, 0)
+  lights.forEach((light, i) => {
+    if (light.lit) cctx.drawImage(layers.each[i], 0, 0)
+  })
   cctx.setTransform(k, 0, 0, k, 0, 0)
   cctx.fillStyle = AMBIENT
   cctx.fillRect(0, 0, width, height)
@@ -239,7 +251,8 @@ export function drawScene(scene: Scene) {
   const orb = orbRadius(lightSize)
   const reach = orb * 1.6
   ctx.globalCompositeOperation = 'lighter'
-  lights.forEach(({ position, rgb }, i) => {
+  lights.forEach(({ position, rgb, lit }, i) => {
+    if (!lit) return
     // 흰 빛(0 번)은 따뜻한 흰색 심지, 나머지는 하얀 심지에 자기 색
     const glow = ctx.createRadialGradient(position.x, position.y, 0, position.x, position.y, reach)
     glow.addColorStop(0, i === 0 ? 'rgba(255, 252, 240, 1)' : 'rgba(255, 255, 255, 1)')
@@ -250,5 +263,16 @@ export function drawScene(scene: Scene) {
     ctx.arc(position.x, position.y, reach, 0, Math.PI * 2)
     ctx.fill()
   })
+  // 꺼진 광원: 빛을 내지 않는 회색 구체
   ctx.globalCompositeOperation = 'source-over'
+  ctx.fillStyle = OFF_ORB_FILL
+  ctx.strokeStyle = OFF_ORB_STROKE
+  ctx.lineWidth = 1.5
+  for (const { position, lit } of lights) {
+    if (lit) continue
+    ctx.beginPath()
+    ctx.arc(position.x, position.y, orb, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.stroke()
+  }
 }

@@ -41,6 +41,8 @@ export default function LightShadow() {
   const light = useRef<Point>({ x: 0, y: 0 })
   const drag = useRef<Drag | null>(null)
   const lightSizeRef = useRef(0)
+  // 마우스를 따라다니는 기본(흰) 광원이 켜져 있는지. 꺼지면 빛은 없고 회색 구체만 따라다닌다
+  const whiteOnRef = useRef(true)
   // 마우스를 따라다니는 흰 빛 말고 더 놓은 광원들 (0~5개)
   const extras = useRef<ExtraLight[]>([])
   // 지금 잡고 있는 추가 광원(번호)과, 누른 자리에서 구체 중심까지의 차이
@@ -53,6 +55,7 @@ export default function LightShadow() {
   const [lightSize, setLightSize] = useState(0)
   const [wallCount, setWallCount] = useState(0)
   const [lightCount, setLightCount] = useState(0)
+  const [whiteOn, setWhiteOn] = useState(true)
   const [controlsOpen, setControlsOpen] = useState(true)
 
   const setExtras = (next: ExtraLight[]) => {
@@ -120,10 +123,11 @@ export default function LightShadow() {
       height,
       dpr,
       lights: [
-        { position: light.current, rgb: LIGHT_RGB },
+        { position: light.current, rgb: LIGHT_RGB, lit: whiteOnRef.current },
         ...extras.current.map((extra, i) => ({
           position: extra.position,
           rgb: EXTRA_LIGHT_COLORS[i],
+          lit: true,
         })),
       ],
       lightSize: lightSizeRef.current,
@@ -209,6 +213,12 @@ export default function LightShadow() {
     dirty.current = true
   }
 
+  const toggleWhite = (on: boolean) => {
+    whiteOnRef.current = on
+    setWhiteOn(on)
+    dirty.current = true
+  }
+
   const addExtra = () => setExtras(addLight(extras.current, sizeRef.current))
   const removeExtra = () => setExtras(removeLight(extras.current))
 
@@ -270,28 +280,41 @@ export default function LightShadow() {
               벽 {wallCount} / {MAX_WALLS}
               {wallCount >= MAX_WALLS && ' (가득 참)'}
             </p>
-            <p className={styles.count} data-testid="light-count">
-              광원 {lightCount} / {MAX_EXTRA_LIGHTS}
-            </p>
-            <div className={styles.buttons}>
-              <button
-                type="button"
-                className={styles.button}
-                data-testid="light-add"
-                disabled={lightCount >= MAX_EXTRA_LIGHTS}
-                onClick={addExtra}
-              >
-                광원 추가
-              </button>
-              <button
-                type="button"
-                className={styles.button}
-                data-testid="light-remove"
-                disabled={lightCount <= 0}
-                onClick={removeExtra}
-              >
-                광원 제거
-              </button>
+            <label className={styles.check}>
+              <input
+                type="checkbox"
+                checked={whiteOn}
+                data-testid="white-toggle"
+                onChange={(e) => toggleWhite(e.target.checked)}
+              />
+              기본 광원 (마우스 따라가기)
+            </label>
+            <div className={styles.countRow}>
+              <p className={styles.count} data-testid="light-count">
+                광원 {lightCount} / {MAX_EXTRA_LIGHTS}
+              </p>
+              <div className={styles.steppers}>
+                <button
+                  type="button"
+                  className={styles.step}
+                  data-testid="light-remove"
+                  aria-label="광원 제거"
+                  disabled={lightCount <= 0}
+                  onClick={removeExtra}
+                >
+                  −
+                </button>
+                <button
+                  type="button"
+                  className={styles.step}
+                  data-testid="light-add"
+                  aria-label="광원 추가"
+                  disabled={lightCount >= MAX_EXTRA_LIGHTS}
+                  onClick={addExtra}
+                >
+                  +
+                </button>
+              </div>
             </div>
             <div className={styles.buttons}>
               <button
