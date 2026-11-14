@@ -1,0 +1,810 @@
+// 빛과 그림자 검증 스크립트. `npm run verify:light-shadow` 로 실행한다.
+// 테스트 도구 없이 Node 가 TypeScript 를 바로 실행한다. (node:* import 와 process 는 쓰지 않는다)
+import {
+  HIT_TOLERANCE,
+  MAX_WALLS,
+  MIN_WALL_LENGTH,
+  distanceToSegment,
+  finishDrag,
+  rayHit,
+  segmentIntersection,
+  wallAt,
+  type Point,
+  type Segment,
+} from './geometry.ts'
+import {
+  MIN_ORB_RADIUS,
+  ORB_GAP,
+  WALL_HALF_THICKNESS,
+  lightsApart,
+  moveOrb,
+  orbRadius,
+  pushOut,
+} from './collision.ts'
+import { SNAP_DISTANCE, approach } from './follow.ts'
+import { defaultWalls } from './walls.ts'
+import {
+  EXTRA_LIGHT_COLORS,
+  GRAB_MARGIN,
+  MAX_EXTRA_LIGHTS,
+  addLight,
+  extraLightSpot,
+  pickLight,
+  removeLight,
+  type ExtraLight,
+} from './lights.ts'
+import {
+  SAMPLE_COUNT,
+  boundsWalls,
+  lightSamples,
+  visibilityPolygon,
+  type Bounds,
+} from './visibility.ts'
+
+const results: { name: string; error?: string }[] = []
+
+function check(name: string, fn: () => void) {
+  try {
+    fn()
+    results.push({ name })
+    console.log(`✓ ${name}`)
+  } catch (e) {
+    const error = e instanceof Error ? e.message : String(e)
+    results.push({ name, error })
+    console.log(`✗ ${name}\n    ${error}`)
+  }
+}
+
+function assert(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new Error(message)
+}
+
+function equal<T>(actual: T, expected: T, label = '') {
+  if (actual !== expected) {
+    throw new Error(
+      `${label} 기대 ${JSON.stringify(expected)}, 실제 ${JSON.stringify(actual)}`.trim(),
+    )
+  }
+}
+
+function near(actual: number, expected: number, tolerance = 1e-9, label = '') {
+  assert(
+    Math.abs(actual - expected) <= tolerance,
+    `${label} 기대 ${expected}, 실제 ${actual} (허용 ${tolerance})`.trim(),
+  )
+}
+
+function report() {
+  const failed = results.filter((r) => r.error)
+  console.log(`\n${results.length - failed.length}/${results.length} 통과`)
+  if (failed.length > 0) throw new Error(`${failed.length}개 검사가 실패했습니다`)
+}
+
+const pt = (x: number, y: number): Point => ({ x, y })
+const seg = (ax: number, ay: number, bx: number, by: number): Segment => ({
+  a: pt(ax, ay),
+  b: pt(bx, by),
+})
+
+// ---- 선분 계산 ----
+check('geometry: 점과 선분 사이의 거리', () => {
+  const s = seg(0, 0, 10, 0)
+  near(distanceToSegment(pt(5, 3), s), 3, 1e-12, '가운데 위')
+  near(distanceToSegment(pt(-4, 3), s), 5, 1e-12, '왼쪽 끝점까지')
+  near(distanceToSegment(pt(14, -3), s), 5, 1e-12, '오른쪽 끝점까지')
+  near(distanceToSegment(pt(5, 6), seg(2, 2, 2, 2)), 5, 1e-12, '길이 0 인 선분')
+  near(distanceToSegment(pt(5, 0), s), 0, 1e-12, '선분 위')
+})
+
+check('geometry: 반직선과 선분이 만나는 곳', () => {
+  const origin = pt(0, 0)
+  const right = pt(1, 0)
+  equal(rayHit(origin, right, seg(5, -1, 5, 1)), 5, '앞쪽 세로 선분')
+  equal(rayHit(origin, right, seg(5, 2, 5, 3)), null, '빗나감')
+  equal(rayHit(origin, right, seg(-5, -1, -5, 1)), null, '뒤쪽')
+  equal(rayHit(origin, right, seg(1, 1, 9, 1)), null, '평행')
+  equal(rayHit(origin, right, seg(5, 0, 5, 5)), 5, '선분 끝점에 닿음')
+  equal(rayHit(origin, pt(2, 0), seg(5, -1, 5, 1)), 2.5, '방향 벡터의 길이가 곱해짐')
+  equal(rayHit(origin, right, seg(5, 0, 5, 0)), null, '길이 0 인 선분')
+})
+
+check('geometry: 두 선분이 만나는 점', () => {
+  const at = (p: Point | null) => (p === null ? null : `${p.x},${p.y}`)
+  equal(at(segmentIntersection(seg(0, 0, 10, 10), seg(0, 10, 10, 0))), '5,5', 'X 모양')
+  equal(at(segmentIntersection(seg(0, 0, 10, 0), seg(5, 0, 5, 5))), '5,0', 'T 모양(끝이 닿음)')
+  equal(at(segmentIntersection(seg(0, 0, 10, 0), seg(10, 0, 10, 5))), '10,0', '끝점끼리 닿음')
+  equal(at(segmentIntersection(seg(0, 0, 10, 0), seg(0, 5, 10, 5))), null, '평행')
+  equal(at(segmentIntersection(seg(0, 0, 10, 0), seg(5, 1, 5, 5))), null, '닿지 않음')
+  equal(at(segmentIntersection(seg(0, 0, 10, 0), seg(20, -5, 20, 5))), null, '연장선에서만 만남')
+  equal(at(segmentIntersection(seg(0, 0, 10, 0), seg(3, 0, 7, 0))), null, '겹치는 평행선')
+  equal(at(segmentIntersection(seg(5, 5, 5, 5), seg(0, 0, 10, 10))), null, '길이 0')
+})
+
+check('geometry: 클릭한 자리의 벽 찾기', () => {
+  const walls = [seg(0, 0, 100, 0), seg(0, 10, 100, 10)]
+  equal(wallAt(walls, pt(50, 2)), 0, '위쪽 벽에 가까움')
+  equal(wallAt(walls, pt(50, 8)), 1, '아래쪽 벽에 가까움')
+  equal(wallAt(walls, pt(50, 5), 20), 0, '같은 거리면 먼저 나온 벽')
+  equal(wallAt(walls, pt(50, 50)), -1, '둘 다 멀면 없음')
+  equal(wallAt([], pt(0, 0)), -1, '벽이 없음')
+  equal(wallAt(walls, pt(50, -HIT_TOLERANCE)), 0, '톨러런스 경계는 포함')
+  equal(wallAt(walls, pt(50, -HIT_TOLERANCE - 0.01)), -1, '톨러런스를 넘으면 없음')
+})
+
+check('geometry: 드래그가 끝났을 때 — 길면 벽을 더하고, 짧으면 그 자리의 벽을 지움', () => {
+  const walls = [seg(0, 0, 100, 0), seg(0, 50, 100, 50)]
+  const added = finishDrag(walls, pt(10, 10), pt(10 + MIN_WALL_LENGTH, 10))
+  equal(added.length, 3, '길이 4 이면 벽이 늘어남')
+  equal(JSON.stringify(added[2]), JSON.stringify(seg(10, 10, 10 + MIN_WALL_LENGTH, 10)), '끝점')
+  const diagonal = finishDrag(walls, pt(0, 0), pt(30, 40))
+  equal(diagonal.length, 3, '대각선 길이 50')
+  const tooShort = finishDrag(walls, pt(300, 300), pt(300, 300 + MIN_WALL_LENGTH - 0.01))
+  equal(tooShort.length, 2, '짧고 벽이 없는 자리면 그대로')
+  const erased = finishDrag(walls, pt(50, 51), pt(50, 52))
+  equal(erased.length, 1, '짧게 누른 자리의 벽이 지워짐')
+  equal(JSON.stringify(erased[0]), JSON.stringify(walls[0]), '다른 벽은 그대로')
+  equal(walls.length, 2, '입력 배열은 바뀌지 않음')
+  equal(finishDrag([], pt(1, 1), pt(1, 1)).length, 0, '벽이 없는 상태에서 눌러도 깨지지 않음')
+})
+
+check('geometry: 벽은 최대 20개 — 가득 차면 긴 드래그는 벽을 못 늘리고, 지우기는 됨', () => {
+  equal(MAX_WALLS, 20)
+  const make = (count: number): Segment[] =>
+    Array.from({ length: count }, (_, i) => seg(0, i * 30, 100, i * 30))
+  const long = (walls: readonly Segment[]) => finishDrag(walls, pt(300, 300), pt(400, 300))
+  equal(long(make(0)).length, 1, '0개 → 1개')
+  equal(long(make(19)).length, 20, '19개 → 20개')
+  const full = make(20)
+  const kept = long(full)
+  equal(kept.length, 20, '20개에서는 늘지 않음')
+  equal(JSON.stringify(kept), JSON.stringify(full), '내용도 그대로')
+  assert(kept !== full, '입력과 다른 새 배열')
+  equal(long(make(25)).length, 25, '이미 넘친 상태에서도 늘지 않음')
+  equal(finishDrag(full, pt(50, 61), pt(50, 62)).length, 19, '가득 차도 클릭하면 지워짐')
+  equal(finishDrag(full, pt(500, 500), pt(500, 501)).length, 20, '빈 곳을 눌러도 그대로')
+  equal(full.length, 20, '입력 배열은 바뀌지 않음')
+})
+
+// ---- 가시 영역 다각형 ----
+/** 고정 난수: 같은 시드는 같은 수열 */
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0
+    let t = a
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+function polygonArea(polygon: readonly Point[]): number {
+  let sum = 0
+  polygon.forEach((p, i) => {
+    const q = polygon[(i + 1) % polygon.length]
+    sum += p.x * q.y - q.x * p.y
+  })
+  return Math.abs(sum) / 2
+}
+
+/** 짝수-홀수 규칙으로 점이 다각형 안인지 */
+function pointInPolygon(p: Point, polygon: readonly Point[]): boolean {
+  let inside = false
+  polygon.forEach((a, i) => {
+    const b = polygon[(i + 1) % polygon.length]
+    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) {
+      inside = !inside
+    }
+  })
+  return inside
+}
+
+/** 기준 구현: 광원에서 점까지의 선분이 어떤 벽과도 안 만나면 보인다 (정의 그대로, 느림) */
+function visibleByDefinition(light: Point, target: Point, walls: readonly Segment[]): boolean {
+  const direction = pt(target.x - light.x, target.y - light.y)
+  return walls.every((wall) => {
+    const t = rayHit(light, direction, wall)
+    return t === null || t >= 1
+  })
+}
+
+/** 기준 비교에서 빼는 점: 그림자 경계에 너무 가까워 어느 쪽이든 맞다고 할 수 있는 점 */
+function nearBoundary(light: Point, target: Point, walls: readonly Segment[]): boolean {
+  if (Math.hypot(target.x - light.x, target.y - light.y) < 1e-3) return true
+  const angle = Math.atan2(target.y - light.y, target.x - light.x)
+  return walls.some((wall) => {
+    if (distanceToSegment(target, wall) < 1e-3) return true
+    return [wall.a, wall.b].some((end) => {
+      const endAngle = Math.atan2(end.y - light.y, end.x - light.x)
+      const diff = Math.abs(Math.atan2(Math.sin(angle - endAngle), Math.cos(angle - endAngle)))
+      return diff < 1e-3
+    })
+  })
+}
+
+const BOX: Bounds = { width: 200, height: 100 }
+
+check('visibility: 벽이 없으면 다각형은 캔버스 전체', () => {
+  const polygon = visibilityPolygon(pt(30, 40), [], BOX)
+  near(polygonArea(polygon), 200 * 100, 1e-6, '넓이')
+  for (const p of polygon) {
+    assert(
+      p.x >= -1e-9 && p.x <= 200 + 1e-9 && p.y >= -1e-9 && p.y <= 100 + 1e-9,
+      '캔버스 밖 꼭짓점',
+    )
+  }
+  equal(boundsWalls(BOX).length, 4, '경계는 선분 4개')
+})
+
+check('visibility: 벽 하나 — 벽 뒤는 그림자, 경계는 벽 끝점을 지남', () => {
+  const light = pt(50, 50)
+  const wall = seg(100, 30, 100, 70)
+  const polygon = visibilityPolygon(light, [wall], BOX)
+  assert(!pointInPolygon(pt(150, 50), polygon), '벽 바로 뒤는 그림자')
+  assert(pointInPolygon(pt(90, 50), polygon), '벽 앞은 밝음')
+  assert(pointInPolygon(pt(150, 5), polygon), '벽 위쪽 옆은 밝음')
+  assert(pointInPolygon(pt(150, 95), polygon), '벽 아래쪽 옆은 밝음')
+  // 광원에서 끝점 (100,30) 을 지나는 반직선(방향 (50,-20))이 위 경계 y=0 과 만나는 곳.
+  // 끝점 양옆으로 1e-5 rad 비껴 쏜 광선이라 그 자리에서 거리 × 1e-5 (약 1.3e-3) 안쪽으로 어긋날 수 있다
+  assert(
+    polygon.some((p) => Math.abs(p.x - 175) < 0.01 && Math.abs(p.y) < 0.01),
+    '그림자 경계가 위 경계의 (175,0) 에 닿음',
+  )
+})
+
+check('visibility: ㄱ자 벽의 모서리 둘레에서 빛이 새지 않음', () => {
+  const box: Bounds = { width: 200, height: 120 }
+  const walls = [seg(100, 20, 100, 60), seg(100, 60, 140, 60)]
+  const polygon = visibilityPolygon(pt(60, 100), walls, box)
+  assert(!pointInPolygon(pt(120, 50), polygon), '모서리 안쪽은 가려짐')
+  assert(pointInPolygon(pt(120, 90), polygon), '아래쪽은 보임')
+  assert(!pointInPolygon(pt(150, 50), polygon), '가로 벽(100~140)에 막힘')
+  assert(pointInPolygon(pt(170, 50), polygon), '가로 벽 끝을 돌아 들어온 빛')
+  assert(!pointInPolygon(pt(100.5, 40), polygon), '세로 벽 바로 뒤')
+})
+
+check('visibility: 서로 가로지르는 벽(X 모양)에서도 그림자가 맞음', () => {
+  const walls = [seg(80, 20, 140, 80), seg(80, 80, 140, 20)]
+  const light = pt(30, 50)
+  const polygon = visibilityPolygon(light, walls, BOX)
+  for (const target of [
+    pt(105, 50),
+    pt(115, 50),
+    pt(150, 50),
+    pt(100, 45),
+    pt(100, 55),
+    pt(100, 50),
+    pt(120, 30),
+  ]) {
+    equal(
+      pointInPolygon(target, polygon),
+      visibleByDefinition(light, target, walls),
+      `${target.x},${target.y}`,
+    )
+  }
+  assert(pointInPolygon(pt(90, 50), polygon), 'X 의 열린 쪽은 밝음')
+  assert(!pointInPolygon(pt(120, 50), polygon), 'X 의 교점 뒤는 그림자')
+})
+
+check(
+  'visibility: 임의의 벽·광원·점 — 다각형 안인 것과 정의대로 보이는 것이 같음 (300가지)',
+  () => {
+    const rng = mulberry32(2026)
+    let compared = 0
+    for (let c = 0; c < 300; c++) {
+      const box: Bounds = { width: 100 + rng() * 300, height: 100 + rng() * 200 }
+      const at = () => pt(rng() * box.width, rng() * box.height)
+      const walls = Array.from({ length: 1 + Math.floor(rng() * 8) }, () => ({ a: at(), b: at() }))
+      const light = at()
+      const polygon = visibilityPolygon(light, walls, box)
+      for (let i = 0; i < 40; i++) {
+        const target = at()
+        if (nearBoundary(light, target, walls)) continue
+        compared++
+        equal(
+          pointInPolygon(target, polygon),
+          visibleByDefinition(light, target, walls),
+          `케이스 ${c} 점 (${target.x.toFixed(3)}, ${target.y.toFixed(3)}) 광원 (${light.x.toFixed(3)}, ${light.y.toFixed(3)})`,
+        )
+      }
+    }
+    assert(compared > 10000, `비교한 점이 너무 적음: ${compared}`)
+  },
+)
+
+check('visibility: 깨지지 않음 — 광원이 벽 위·끝점·캔버스 밖, 길이 0·일직선·밖으로 나간 벽', () => {
+  const full = 200 * 100
+  const finite = (polygon: readonly Point[], label: string) => {
+    assert(polygon.length >= 3, `${label}: 꼭짓점이 3개 미만`)
+    for (const p of polygon) {
+      assert(Number.isFinite(p.x) && Number.isFinite(p.y), `${label}: 유한하지 않음`)
+    }
+  }
+  // 광원이 벽 위나 끝점에 있으면 그 벽은 투명하게 본다 (그리던 벽의 끝에 마우스가 있는 경우)
+  const wall = seg(80, 30, 120, 70)
+  for (const [label, light] of [
+    ['벽 가운데', pt(100, 50)],
+    ['벽 끝점', pt(80, 30)],
+  ] as const) {
+    const polygon = visibilityPolygon(light, [wall], BOX)
+    finite(polygon, label)
+    near(polygonArea(polygon), full, 1e-6, `${label}: 그 벽만 있으면 전체가 밝음`)
+  }
+  // 광원이 만지는 벽만 투명하다: 다른 벽은 그대로 그림자를 만든다
+  const touched = visibilityPolygon(pt(100, 50), [wall, seg(150, 20, 150, 80)], BOX)
+  assert(!pointInPolygon(pt(180, 50), touched), '다른 벽 뒤는 그림자')
+  // 길이 0 인 벽은 없는 것과 같다
+  near(polygonArea(visibilityPolygon(pt(30, 40), [seg(70, 50, 70, 50)], BOX)), full, 1e-6, '길이 0')
+  // 광원과 일직선인 벽(옆에서 본 벽)은 거의 그림자를 만들지 않는다
+  const edgeOn = polygonArea(visibilityPolygon(pt(50, 50), [seg(80, 50, 120, 50)], BOX))
+  assert(edgeOn <= full && edgeOn >= full - 1, `일직선 벽의 넓이 ${edgeOn}`)
+  // 캔버스 밖 벽은 영향이 없고, 경계를 가로지르는 벽은 그림자를 만든다
+  const outside = visibilityPolygon(pt(30, 40), [seg(300, 300, 400, 400)], BOX)
+  near(polygonArea(outside), full, 1e-6, '밖')
+  const crossing = visibilityPolygon(
+    pt(30, 50),
+    [seg(150, 20, 250, 20), seg(150, 20, 150, 80)],
+    BOX,
+  )
+  finite(crossing, '경계를 가로지름')
+  assert(polygonArea(crossing) < full, '경계를 가로지르는 벽은 그림자를 만듦')
+  // 광원이 캔버스 밖이면 안으로 가둔다
+  for (const light of [pt(-10, -10), pt(1e6, 1e6), pt(100, -5), pt(NaN, 50)]) {
+    const polygon = visibilityPolygon(light, [], BOX)
+    finite(polygon, `광원 (${light.x}, ${light.y})`)
+    near(polygonArea(polygon), full, 1e-3, '캔버스 밖 광원')
+  }
+  // 경계에 딱 붙은 광원
+  near(polygonArea(visibilityPolygon(pt(0, 50), [], BOX)), full, 1e-3, '왼쪽 경계 위')
+  near(polygonArea(visibilityPolygon(pt(200, 100), [], BOX)), full, 1e-3, '오른쪽 아래 모서리')
+})
+
+check('visibility: 광원 점 개수는 255 의 약수 — 점마다 정수 밝기를 더해 합이 정확히 255', () => {
+  // 화면에서 점마다 같은 정수(255 ÷ 개수)를 더하므로, 나누어떨어져야 반올림 오차가 안 쌓인다
+  equal(255 % SAMPLE_COUNT, 0, `255 ÷ ${SAMPLE_COUNT}`)
+  assert(SAMPLE_COUNT >= 17, '반그림자가 너무 거칠지 않으려면 17개 이상')
+})
+
+check('visibility: 광원 원판 위의 점들', () => {
+  const center = pt(120, 80)
+  const points = lightSamples(center, 30)
+  equal(points.length, SAMPLE_COUNT, '기본 개수')
+  equal(lightSamples(center, 30, 10).length, 10, '직접 준 개수')
+  for (const p of points) {
+    assert(Math.hypot(p.x - center.x, p.y - center.y) <= 30 + 1e-9, '반지름 안')
+  }
+  equal(JSON.stringify(lightSamples(center, 30)), JSON.stringify(points), '같은 입력은 같은 값')
+  for (const p of lightSamples(center, 0))
+    equal(JSON.stringify(p), JSON.stringify(center), '크기 0')
+  const mean = pt(
+    points.reduce((sum, p) => sum + p.x, 0) / points.length,
+    points.reduce((sum, p) => sum + p.y, 0) / points.length,
+  )
+  assert(Math.hypot(mean.x - center.x, mean.y - center.y) < 3, '점들이 중심 둘레에 고르게 퍼짐')
+  const distinct = new Set(points.map((p) => `${p.x.toFixed(6)},${p.y.toFixed(6)}`))
+  equal(distinct.size, SAMPLE_COUNT, '서로 다른 위치')
+})
+
+// ---- 구체 충돌 ----
+const reachOf = (lightSize: number) => orbRadius(lightSize) + WALL_HALF_THICKNESS
+
+check('collision: 구체 반지름과 충돌 반지름', () => {
+  equal(MIN_ORB_RADIUS, 7)
+  equal(WALL_HALF_THICKNESS, 3)
+  equal(orbRadius(0), 7, '점광원도 최소 반지름')
+  equal(orbRadius(5), 7)
+  equal(orbRadius(20), 20, '광원 크기가 반지름')
+  equal(reachOf(0), 10)
+  equal(reachOf(60), 63)
+})
+
+check('collision: 벽이 없으면 목표까지 가고 화면 가장자리 안에 머묾', () => {
+  const at = (target: Point) => moveOrb(pt(100, 50), target, 0, [], BOX)
+  const near2 = (p: Point, x: number, y: number, label: string) => {
+    near(p.x, x, 1e-6, `${label} x`)
+    near(p.y, y, 1e-6, `${label} y`)
+  }
+  near2(at(pt(150, 50)), 150, 50, '목표')
+  near2(at(pt(500, 500)), 193, 93, '오른쪽 아래 바깥')
+  near2(at(pt(-50, -50)), 7, 7, '왼쪽 위 바깥')
+  near2(moveOrb(pt(100, 50), pt(100, 50), 0, [], BOX), 100, 50, '제자리')
+})
+
+check('collision: 벽에 막혀 벽 앞에서 멈추고, 벽을 따라 미끄러짐', () => {
+  const wall = [seg(100, 20, 100, 80)]
+  const blocked = moveOrb(pt(50, 50), pt(150, 50), 0, wall, BOX)
+  near(blocked.x, 90, 1e-3, '벽 앞에서 멈춤 x')
+  near(blocked.y, 50, 1e-3, '벽 앞에서 멈춤 y')
+  const slid = moveOrb(pt(50, 50), pt(150, 30), 0, wall, BOX)
+  near(slid.x, 90, 1e-3, '미끄러짐 x')
+  near(slid.y, 30, 1e-3, '미끄러짐 y')
+})
+
+check('collision: 벽 끝을 돌아서 목표에 닿음', () => {
+  const box: Bounds = { width: 400, height: 300 }
+  const result = moveOrb(pt(100, 150), pt(300, 250), 0, [seg(200, 100, 200, 200)], box)
+  near(result.x, 300, 1e-3, 'x')
+  near(result.y, 250, 1e-3, 'y')
+})
+
+check('collision: 광원이 크면 벽에서 더 멀리 멈춤', () => {
+  const box: Bounds = { width: 400, height: 300 }
+  const wall = [seg(200, 50, 200, 250)]
+  const small = moveOrb(pt(100, 150), pt(300, 150), 0, wall, box)
+  const big = moveOrb(pt(100, 150), pt(300, 150), 60, wall, box)
+  near(small.x, 190, 1e-3, '점광원')
+  near(big.x, 137, 1e-3, '반지름 60')
+  assert(big.x < small.x, '큰 광원이 더 멀리서 멈춤')
+})
+
+check('collision: 먼 목표로 한 번에 보내도 얇은 벽을 건너뛰지 않음', () => {
+  const box: Bounds = { width: 1000, height: 100 }
+  const walls = [seg(300, 0, 300, 100), seg(500, 0, 500, 100), seg(700, 0, 700, 100)]
+  for (const target of [pt(990, 50), pt(5000, 50), pt(1e6, 50)]) {
+    const result = moveOrb(pt(20, 50), target, 0, walls, box)
+    assert(result.x <= 290 + 1e-3, `목표 ${target.x}: 첫 벽 앞에서 멈춰야 함, 실제 ${result.x}`)
+    assert(result.x >= 289, `목표 ${target.x}: 벽 앞까지는 가야 함, 실제 ${result.x}`)
+  }
+})
+
+check('collision: 벽과 겹친 구체는 가장 가까운 빈자리로 밀려남', () => {
+  const walls = [seg(50, 50, 150, 50)]
+  const cases: [string, Point][] = [
+    ['벽 한가운데', pt(100, 50)],
+    ['벽 끝점', pt(50, 50)],
+    ['벽 위 (위쪽)', pt(100, 48)],
+    ['벽 위 (아래쪽)', pt(100, 52)],
+    ['벽 끝 바로 바깥', pt(48, 50)],
+  ]
+  for (const [label, start] of cases) {
+    const result = pushOut(start, 0, walls, BOX)
+    assert(Number.isFinite(result.x) && Number.isFinite(result.y), `${label}: 유한하지 않음`)
+    const gap = distanceToSegment(result, walls[0])
+    assert(gap >= reachOf(0) - 1e-6, `${label}: 벽에서 ${gap} 떨어짐 (충돌 반지름 ${reachOf(0)})`)
+  }
+  // 벽이 세로나 비스듬해도 벽 위에 정확히 있는 구체가 밀려남 (수직 방향을 가로·세로 둘 다 쓴다)
+  for (const wall of [seg(100, 20, 100, 80), seg(60, 20, 140, 80), seg(140, 20, 60, 80)]) {
+    for (const t of [0, 0.5, 1]) {
+      const onWall = pt(wall.a.x + (wall.b.x - wall.a.x) * t, wall.a.y + (wall.b.y - wall.a.y) * t)
+      const result = pushOut(onWall, 0, [wall], BOX)
+      assert(
+        Number.isFinite(result.x) && distanceToSegment(result, wall) >= reachOf(0) - 1e-6,
+        `벽 ${JSON.stringify(wall)} 위 ${t}: (${result.x}, ${result.y})`,
+      )
+    }
+  }
+  // 위쪽에 있던 구체는 위쪽으로, 아래쪽에 있던 구체는 아래쪽으로 나옴
+  assert(pushOut(pt(100, 48), 0, walls, BOX).y < 50, '위쪽에서 위쪽으로')
+  assert(pushOut(pt(100, 52), 0, walls, BOX).y > 50, '아래쪽에서 아래쪽으로')
+  // 이미 빈자리면 그대로
+  const free = pushOut(pt(100, 20), 0, walls, BOX)
+  near(free.x, 100, 1e-9, '빈자리 x')
+  near(free.y, 20, 1e-9, '빈자리 y')
+  // 길이 0 인 벽은 무시
+  const dot = pushOut(pt(30, 30), 0, [seg(30, 30, 30, 30)], BOX)
+  near(dot.x, 30, 1e-9, '길이 0 벽 x')
+  near(dot.y, 30, 1e-9, '길이 0 벽 y')
+})
+
+check('collision: 광원 크기를 키워 벽과 겹쳐도 밀려나고, 가장자리 밖이면 안으로 들어옴', () => {
+  const box: Bounds = { width: 400, height: 300 }
+  const walls = [seg(200, 50, 200, 250)]
+  const grown = pushOut(pt(190, 150), 60, walls, box)
+  assert(distanceToSegment(grown, walls[0]) >= reachOf(60) - 1e-6, '밀려난 거리')
+  const outside = pushOut(pt(-100, 1e6), 20, [], box)
+  near(outside.x, 20, 1e-6, '가장자리 안쪽 x')
+  near(outside.y, 280, 1e-6, '가장자리 안쪽 y')
+  const notANumber = pushOut(pt(NaN, NaN), 0, [], box)
+  assert(Number.isFinite(notANumber.x) && Number.isFinite(notANumber.y), 'NaN 도 유한한 값으로')
+})
+
+check(
+  'collision: 임의의 벽·시작·목표 — 항상 벽에서 충돌 반지름 이상 떨어지고 화면 안 (300가지)',
+  () => {
+    const rng = mulberry32(77)
+    let compared = 0
+    for (let c = 0; c < 300; c++) {
+      const box: Bounds = { width: 200 + rng() * 200, height: 150 + rng() * 150 }
+      const lightSize = rng() < 0.5 ? 0 : 20
+      const reach = reachOf(lightSize)
+      const radius = orbRadius(lightSize)
+      const at = () => pt(rng() * box.width, rng() * box.height)
+      const walls = Array.from({ length: 1 + Math.floor(rng() * 5) }, () => ({ a: at(), b: at() }))
+      let start: Point | null = null
+      for (let tries = 0; tries < 50 && start === null; tries++) {
+        const candidate = at()
+        const inside =
+          candidate.x >= radius &&
+          candidate.x <= box.width - radius &&
+          candidate.y >= radius &&
+          candidate.y <= box.height - radius
+        if (inside && walls.every((w) => distanceToSegment(candidate, w) >= reach))
+          start = candidate
+      }
+      if (start === null) continue
+      for (let i = 0; i < 5; i++) {
+        const target = pt((rng() * 2 - 0.5) * box.width, (rng() * 2 - 0.5) * box.height)
+        const result = moveOrb(start, target, lightSize, walls, box)
+        compared++
+        assert(
+          result.x >= radius - 1e-6 &&
+            result.x <= box.width - radius + 1e-6 &&
+            result.y >= radius - 1e-6 &&
+            result.y <= box.height - radius + 1e-6,
+          `케이스 ${c}: 화면 밖 (${result.x}, ${result.y})`,
+        )
+        for (const wall of walls) {
+          const gap = distanceToSegment(result, wall)
+          // 벽 둘이 뾰족하게 만나는 곳에서는 겹침이 천천히 풀려서 조금(0.1px) 남을 수 있다
+          assert(gap >= reach - 0.1, `케이스 ${c}: 벽에서 ${gap} (충돌 반지름 ${reach})`)
+        }
+      }
+    }
+    assert(compared >= 200, `비교한 경우가 너무 적음: ${compared}`)
+  },
+)
+
+check('collision: 막힌 채로 목표가 반대편 한가운데여도 유한 시간에 끝나고 같은 쪽에 남음', () => {
+  const wall = [seg(100, 0, 100, 100)]
+  const started = moveOrb(pt(50, 50), pt(150, 50), 0, wall, BOX)
+  const again = moveOrb(started, pt(150, 50), 0, wall, BOX)
+  near(again.x, started.x, 1e-6, '다시 움직여도 같은 자리')
+  near(again.y, started.y, 1e-6, '다시 움직여도 같은 자리')
+  assert(started.x < 100, '벽의 왼쪽에 남음')
+  // 여러 번 반복해도 그 자리에 머묾 (매 프레임 같은 목표로 부르는 경우)
+  let position = started
+  for (let i = 0; i < 100; i++) position = moveOrb(position, pt(150, 50), 0, wall, BOX)
+  near(position.x, started.x, 1e-6, '100번 반복 x')
+  assert(position.x < 100, '벽의 왼쪽에 남음')
+})
+
+// ---- 구체끼리의 충돌 (추가 광원끼리만. 같은 크기라 중심 사이가 반지름 × 2 이상이어야 함) ----
+check('collision: 구체끼리는 구체 지름보다 ORB_GAP 만큼 더 떨어짐', () => {
+  near(lightsApart(0), 2 * orbRadius(0) + ORB_GAP, 1e-9, '지름 + 여유')
+  assert(ORB_GAP > 0, '구체 사이에 여유가 있음')
+})
+
+check('collision: 다른 구체와 겹치면 서로 닿지 않을 만큼 밀려남', () => {
+  const others = [pt(100, 50)]
+  const apart = lightsApart(0)
+  const pushed = pushOut(pt(105, 50), 0, [], BOX, others)
+  near(Math.hypot(pushed.x - 100, pushed.y - 50), apart, 1e-6, '딱 닿는 거리까지')
+  assert(pushed.x > 100, '있던 쪽(오른쪽)으로 밀림')
+  const exact = pushOut(pt(100, 50), 0, [], BOX, others)
+  assert(Number.isFinite(exact.x) && Number.isFinite(exact.y), '정확히 겹쳐도 유한한 값')
+  assert(Math.hypot(exact.x - 100, exact.y - 50) >= apart - 1e-6, '정확히 겹쳐도 밀려남')
+  const free = pushOut(pt(130, 50), 0, [], BOX, others)
+  equal(free.x === 130 && free.y === 50, true, '떨어져 있으면 그대로')
+  const grown = pushOut(pt(130, 50), 20, [], { width: 400, height: 200 }, [pt(100, 50)])
+  near(Math.hypot(grown.x - 100, grown.y - 50), lightsApart(20), 1e-6, '광원이 커지면 더 멀리')
+  const alone = pushOut(pt(105, 50), 0, [], BOX, [])
+  equal(alone.x === 105 && alone.y === 50, true, '다른 구체가 없으면 그대로')
+})
+
+check('collision: 다른 구체에 막혀 앞에서 멈추고, 둘레를 따라 미끄러짐', () => {
+  const others = [pt(100, 50)]
+  const apart = lightsApart(0)
+  const blocked = moveOrb(pt(50, 50), pt(150, 50), 0, [], BOX, others)
+  near(blocked.x, 100 - apart, 1e-6, '정면이면 앞에서 멈춤')
+  const slid = moveOrb(pt(50, 50), pt(150, 40), 0, [], BOX, others)
+  assert(slid.x > blocked.x + 1, '비껴가면 둘레를 따라 더 나아감')
+  assert(Math.hypot(slid.x - 100, slid.y - 50) >= apart - 1e-6, '미끄러져도 닿지 않음')
+  // 같은 목표로 계속 불러도 제자리
+  let position = blocked
+  for (let i = 0; i < 100; i++) position = moveOrb(position, pt(150, 50), 0, [], BOX, others)
+  near(position.x, blocked.x, 1e-6, '100번 반복해도 같은 자리')
+  assert(position.x < 100, '반대편으로 넘어가지 않음')
+  // 상대(다른 구체)는 움직이지 않는다: 위치를 바꾸지 않고 읽기만 한다
+  equal(
+    others.length === 1 && others[0].x === 100 && others[0].y === 50,
+    true,
+    '다른 구체 목록은 그대로',
+  )
+})
+
+check('collision: 벽과 구체가 함께 있어도 임의의 이동이 둘 다 지킴', () => {
+  const box: Bounds = { width: 300, height: 200 }
+  const random = mulberry32(20261114)
+  let checked = 0
+  for (let trial = 0; trial < 300; trial++) {
+    const lightSize = [0, 12, 30][Math.floor(random() * 3)]
+    const walls = Array.from({ length: Math.floor(random() * 4) }, () =>
+      seg(random() * 300, random() * 200, random() * 300, random() * 200),
+    )
+    const others = Array.from({ length: 1 + Math.floor(random() * 4) }, () =>
+      pt(random() * 300, random() * 200),
+    )
+    const reach = lightsApart(lightSize)
+    const clear = (p: Point) => others.every((o) => Math.hypot(p.x - o.x, p.y - o.y) >= reach - 0.5)
+    const start = pushOut(pt(random() * 300, random() * 200), lightSize, walls, box, others)
+    // 구체 여러 개와 벽에 둘러싸여 들어갈 자리가 없는 배치는 건너뜀 (움직임이 아니라 배치가 불가능한 경우)
+    if (!clear(start)) continue
+    checked++
+    const result = moveOrb(start, pt(random() * 300, random() * 200), lightSize, walls, box, others)
+    assert(clear(result), `시도 ${trial}: 구체와 닿음`)
+  }
+  assert(checked > 150, `지킬 수 있는 배치가 충분히 검사됨 (${checked})`)
+})
+
+// ---- 구체가 목표에 다가가는 움직임 ----
+check('follow: 목표에 다가가는 움직임 — 멀수록 빠르고 가까울수록 느림', () => {
+  const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y)
+  const target = pt(300, 0)
+  // 시간이 안 흐르면 제자리, 아주 오래 흐르면 목표
+  const none = approach(pt(0, 0), target, 0)
+  near(none.x, 0, 1e-12, '시간 0 x')
+  near(none.y, 0, 1e-12, '시간 0 y')
+  const long = approach(pt(0, 0), target, 100)
+  near(long.x, 300, 1e-9, '아주 긴 시간')
+  // 목표 방향으로만 가고 목표를 넘지 않음
+  for (const dt of [0.001, 0.016, 0.1, 1]) {
+    const next = approach(pt(10, 20), pt(110, -80), dt)
+    const toward = (next.x - 10) * 100 + (next.y - 20) * -100
+    assert(toward >= 0, `dt ${dt}: 목표 반대로 감`)
+    assert(dist(next, pt(110, -80)) <= dist(pt(10, 20), pt(110, -80)) + 1e-9, `dt ${dt}: 멀어짐`)
+    near(next.x - 10, -(next.y - 20), 1e-9, `dt ${dt}: 목표 방향 직선 위`)
+  }
+  // 걸음의 크기는 점점 줄어든다 (빠르게 접근해서 점점 느려짐)
+  let position = pt(0, 0)
+  let previousStep = Infinity
+  for (let i = 0; i < 30; i++) {
+    const next = approach(position, target, 1 / 60)
+    const step = dist(position, next)
+    assert(step <= previousStep + 1e-12, `프레임 ${i}: 걸음이 커짐 ${step} > ${previousStep}`)
+    previousStep = step
+    position = next
+  }
+  assert(dist(position, target) < 300 * 0.5, '30프레임이면 절반 넘게 접근')
+  // 첫 프레임이 마지막보다 훨씬 크다
+  const first = dist(pt(0, 0), approach(pt(0, 0), target, 1 / 60))
+  assert(first < 300 * 0.4, `한 프레임에 순간이동하면 안 됨: ${first}`)
+  assert(
+    first > 5 * previousStep,
+    `첫 걸음 ${first} 은 30번째 걸음 ${previousStep} 보다 훨씬 커야 함`,
+  )
+})
+
+check('follow: 프레임 속도와 상관없이 같은 시간이면 같은 거리를 감', () => {
+  const target = pt(500, 200)
+  const one = approach(pt(20, 30), target, 0.1)
+  let split = pt(20, 30)
+  for (let i = 0; i < 10; i++) split = approach(split, target, 0.01)
+  near(split.x, one.x, 1e-9, '10번에 나눠도 같은 x')
+  near(split.y, one.y, 1e-9, '10번에 나눠도 같은 y')
+  let fine = pt(20, 30)
+  for (let i = 0; i < 100; i++) fine = approach(fine, target, 0.001)
+  near(fine.x, one.x, 1e-9, '100번에 나눠도 같은 x')
+})
+
+check('follow: 거의 닿으면 목표에 딱 붙고, 음수·NaN 시간은 제자리', () => {
+  const target = pt(100, 100)
+  const close = approach(pt(100 + SNAP_DISTANCE / 2, 100), target, 0.016)
+  equal(close.x, 100, '아주 가까우면 목표 x')
+  equal(close.y, 100, '아주 가까우면 목표 y')
+  const notClose = approach(pt(100 + SNAP_DISTANCE * 10, 100), target, 1e-6)
+  assert(notClose.x > 100, '조금 멀면 아직 붙지 않음')
+  for (const dt of [-1, NaN]) {
+    const same = approach(pt(5, 5), target, dt)
+    equal(same.x, 5, `dt ${dt} x`)
+    equal(same.y, 5, `dt ${dt} y`)
+  }
+  const arrived = approach(pt(7, 7), pt(7, 7), 0.016)
+  equal(arrived.x, 7)
+})
+
+// ---- 기본 벽 ----
+check('walls: 기본 벽은 화면 크기에 맞춰 캔버스 안에 놓임', () => {
+  const lengthOf = (wall: Segment) => Math.hypot(wall.b.x - wall.a.x, wall.b.y - wall.a.y)
+  const totalLength = (walls: readonly Segment[]) =>
+    walls.reduce((sum, wall) => sum + lengthOf(wall), 0)
+  for (const box of [
+    { width: 400, height: 300 },
+    { width: 1600, height: 900 },
+    { width: 1024, height: 700 },
+  ]) {
+    const walls = defaultWalls(box)
+    assert(walls.length >= 3, `${box.width}×${box.height}: 벽이 3개 미만`)
+    for (const wall of walls) {
+      for (const end of [wall.a, wall.b]) {
+        assert(
+          end.x >= 0 && end.x <= box.width && end.y >= 0 && end.y <= box.height,
+          `${box.width}×${box.height}: 캔버스 밖 끝점`,
+        )
+      }
+      assert(lengthOf(wall) >= MIN_WALL_LENGTH, '너무 짧은 벽')
+    }
+    equal(new Set(walls.map((wall) => JSON.stringify(wall))).size, walls.length, '서로 다른 선분')
+  }
+  assert(
+    totalLength(defaultWalls({ width: 1600, height: 900 })) >
+      totalLength(defaultWalls({ width: 400, height: 300 })),
+    '큰 캔버스의 벽이 더 김',
+  )
+})
+
+// ---- 추가 광원 ----
+const SPOT_BOXES: Bounds[] = [
+  { width: 400, height: 300 },
+  { width: 1600, height: 900 },
+  { width: 1024, height: 700 },
+]
+const lightAt = (x: number, y: number): ExtraLight => ({ position: pt(x, y), target: pt(x, y) })
+
+check('lights: 정해진 자리와 색', () => {
+  equal(MAX_EXTRA_LIGHTS, 5, '최대 개수')
+  equal(EXTRA_LIGHT_COLORS.length, MAX_EXTRA_LIGHTS, '색 개수')
+  equal(new Set(EXTRA_LIGHT_COLORS).size, MAX_EXTRA_LIGHTS, '서로 다른 색')
+  for (const color of EXTRA_LIGHT_COLORS) {
+    assert(/^\d{1,3}, \d{1,3}, \d{1,3}$/.test(color), `색 모양 ${color}`)
+  }
+  for (const box of SPOT_BOXES) {
+    const spots = Array.from({ length: MAX_EXTRA_LIGHTS }, (_, i) => extraLightSpot(i, box))
+    equal(new Set(spots.map((s) => `${s.x},${s.y}`)).size, MAX_EXTRA_LIGHTS, '서로 다른 자리')
+    const walls = defaultWalls(box)
+    for (const spot of spots) {
+      assert(
+        spot.x > 0 && spot.x < box.width && spot.y > 0 && spot.y < box.height,
+        `${box.width}×${box.height}: 캔버스 밖 자리`,
+      )
+      // 왼쪽 위의 컨트롤 패널(약 300×420px) 밑이면 마우스로 못 잡는다 (넓은 화면에서만 본다)
+      if (box.width >= 1000) {
+        assert(!(spot.x < 300 && spot.y < 420), `${box.width}×${box.height}: 컨트롤 패널 밑 자리`)
+      }
+      for (const wall of walls) {
+        assert(
+          distanceToSegment(spot, wall) >= orbRadius(0) + WALL_HALF_THICKNESS,
+          `${box.width}×${box.height}: 기본 벽과 겹치는 자리`,
+        )
+      }
+    }
+  }
+})
+
+check('lights: 추가는 5개까지, 제거는 마지막 것부터', () => {
+  const box = SPOT_BOXES[0]
+  let lights: ExtraLight[] = []
+  for (let i = 0; i < MAX_EXTRA_LIGHTS; i++) {
+    lights = addLight(lights, box)
+    equal(lights.length, i + 1, '추가 후 개수')
+  }
+  lights.forEach((light, i) => {
+    const spot = extraLightSpot(i, box)
+    equal(light.position.x, spot.x, `${i}번 x`)
+    equal(light.position.y, spot.y, `${i}번 y`)
+    equal(light.target.x, spot.x, `${i}번 목표 x`)
+    equal(light.target.y, spot.y, `${i}번 목표 y`)
+  })
+  const full = addLight(lights, box)
+  equal(full.length, MAX_EXTRA_LIGHTS, '가득 차면 안 늘어남')
+  equal(JSON.stringify(full), JSON.stringify(lights), '가득 찼을 때 내용 그대로')
+
+  const before = JSON.stringify(lights)
+  let rest = lights
+  for (let i = MAX_EXTRA_LIGHTS - 1; i >= 0; i--) {
+    rest = removeLight(rest)
+    equal(rest.length, i, '제거 후 개수')
+    rest.forEach((light, j) => equal(light.position.x, extraLightSpot(j, box).x, '남은 것은 앞쪽'))
+  }
+  equal(removeLight(rest).length, 0, '0개에서 제거해도 0개')
+  equal(JSON.stringify(lights), before, '원래 배열은 안 바뀜')
+})
+
+check('lights: 구체 고르기', () => {
+  equal(pickLight(pt(10, 10), [], 0), null, '광원 없음')
+  const one = [lightAt(100, 100)]
+  const reach = orbRadius(0) + GRAB_MARGIN
+  equal(pickLight(pt(100, 100), one, 0), 0, '한가운데')
+  equal(pickLight(pt(100 + reach, 100), one, 0), 0, '경계는 포함')
+  equal(pickLight(pt(100 + reach + 0.01, 100), one, 0), null, '경계 밖')
+  equal(pickLight(pt(100 + reach, 100), one, 40), 0, '크기 40 에서는 범위가 더 넓음')
+  equal(pickLight(pt(100 + 44, 100), one, 40), 0, '크기 40 의 경계 = 40 + 여유')
+  equal(pickLight(pt(100 + 44.01, 100), one, 40), null, '크기 40 의 경계 밖')
+  equal(GRAB_MARGIN, 4, '여유')
+  // 겹치면 더 가까운 쪽, 같은 거리면 앞 번호
+  const two = [lightAt(100, 100), lightAt(106, 100)]
+  equal(pickLight(pt(101, 100), two, 0), 0, '앞쪽이 더 가까움')
+  equal(pickLight(pt(105, 100), two, 0), 1, '뒤쪽이 더 가까움')
+  equal(pickLight(pt(103, 100), two, 0), 0, '같은 거리면 앞 번호')
+})
+
+report()

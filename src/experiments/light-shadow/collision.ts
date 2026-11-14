@@ -1,0 +1,127 @@
+import { closestPoint, type Point, type Segment } from './geometry.ts'
+import type { Bounds } from './visibility.ts'
+
+/** 구체의 가장 작은 반지름 (px). 광원 크기가 이보다 작으면 이 크기로 그린다 */
+export const MIN_ORB_RADIUS = 7
+/** 벽 굵기(6px)의 절반 (px). 구체는 벽의 가운데 선분에서 이만큼 더 떨어진다 */
+export const WALL_HALF_THICKNESS = 3
+
+/** 한 걸음의 최대 거리 (px). 충돌 반지름(최소 10)보다 작아서 얇은 벽을 건너뛸 수 없다 */
+const STEP = 3
+/** 한 번의 이동에서 걷는 최대 걸음 수 */
+const MAX_STEPS = 2000
+/** 한 걸음에 실제로 이만큼도 못 움직이면(벽에 밀려 제자리) 막힌 것으로 보고 멈춘다 (px) */
+const MIN_MOVE = 1e-7
+/** 겹침을 푸는 최대 반복 횟수. 하나를 풀면 다른 벽과 겹칠 수 있고, 벽 둘이 뾰족하게 만나는 곳에서는 천천히 맞춰져서 넉넉히 둔다(밀 게 없으면 바로 끝남) */
+const MAX_PUSH_ITERATIONS = 128
+/** 이만큼 이내의 겹침은 계산 오차로 보고 밀지 않는다 (px) */
+const OVERLAP_SLACK = 1e-9
+
+/** 보이는 구체의 반지름: 광원 크기, 단 `MIN_ORB_RADIUS` 보다 작을 수 없다 */
+export function orbRadius(lightSize: number): number {
+  return Math.max(MIN_ORB_RADIUS, lightSize)
+}
+
+/** 추가 광원끼리 구체가 맞닿지 않도록 더 두는 간격 (px). 번지는 빛(글로우)이 붙어 보이지 않게 한다 */
+export const ORB_GAP = 7
+
+/** 같은 크기의 두 구체 중심 사이의 최소 거리: 구체 지름 + `ORB_GAP` */
+export function lightsApart(lightSize: number): number {
+  return 2 * orbRadius(lightSize) + ORB_GAP
+}
+
+/** 구체 중심이 벽의 가운데 선분에서 떨어져야 하는 거리 */
+function reachOf(lightSize: number): number {
+  return orbRadius(lightSize) + WALL_HALF_THICKNESS
+}
+
+/** 값을 [radius, size − radius] 로 가둔다. 캔버스가 너무 작으면 가운데, NaN 은 radius */
+function confine(value: number, size: number, radius: number): number {
+  if (size < 2 * radius) return size / 2
+  return value > radius ? Math.min(value, size - radius) : radius
+}
+
+function confinePoint(p: Point, radius: number, bounds: Bounds): Point {
+  return { x: confine(p.x, bounds.width, radius), y: confine(p.y, bounds.height, radius) }
+}
+
+/**
+ * 벽과 겹친 구체를 가장 가까운 빈자리로 민다. 구체 중심은 벽의 가운데 선분에서 충돌 반지름 이상,
+ * 화면 가장자리에서 구체 반지름 이상 떨어진다. 벽 위에 정확히 있으면 벽에 수직인 쪽으로 민다.
+ * 길이 0 인 벽은 무시한다. 이미 빈자리면 그대로(가장자리 안으로만 가둔다).
+ * `others` 는 같은 크기의 다른 구체들의 중심이다. 구체끼리도 중심이 `lightsApart`(지름 + `ORB_GAP`) 이상 떨어지도록 밀되
+ * 다른 구체는 움직이지 않는다(정확히 겹치면 오른쪽으로 민다).
+ */
+export function pushOut(
+  position: Point,
+  lightSize: number,
+  walls: readonly Segment[],
+  bounds: Bounds,
+  others: readonly Point[] = [],
+): Point {
+  const radius = orbRadius(lightSize)
+  const reach = reachOf(lightSize)
+  const apart = lightsApart(lightSize)
+  let p = confinePoint(position, radius, bounds)
+  for (let iteration = 0; iteration < MAX_PUSH_ITERATIONS; iteration++) {
+    let moved = false
+    for (const wall of walls) {
+      const length = Math.hypot(wall.b.x - wall.a.x, wall.b.y - wall.a.y)
+      if (length === 0) continue
+      const closest = closestPoint(p, wall)
+      const gap = Math.hypot(p.x - closest.x, p.y - closest.y)
+      if (gap >= reach - OVERLAP_SLACK) continue
+      // 가장 가까운 점에서 멀어지는 쪽. 거의 0 이면 벽에 수직인 쪽
+      const nx = gap > 1e-9 ? (p.x - closest.x) / gap : -(wall.b.y - wall.a.y) / length
+      const ny = gap > 1e-9 ? (p.y - closest.y) / gap : (wall.b.x - wall.a.x) / length
+      p = { x: p.x + nx * (reach - gap), y: p.y + ny * (reach - gap) }
+      moved = true
+    }
+    for (const other of others) {
+      const gap = Math.hypot(p.x - other.x, p.y - other.y)
+      if (gap >= apart - OVERLAP_SLACK) continue
+      const nx = gap > 1e-9 ? (p.x - other.x) / gap : 1
+      const ny = gap > 1e-9 ? (p.y - other.y) / gap : 0
+      p = { x: p.x + nx * (apart - gap), y: p.y + ny * (apart - gap) }
+      moved = true
+    }
+    p = confinePoint(p, radius, bounds)
+    if (!moved) break
+  }
+  return p
+}
+
+/**
+ * 구체를 목표 쪽으로 최대한 옮긴다. 먼저 겹침을 풀고, 3px 이하의 걸음으로 나눠 걸으며 걸음마다 겹침을 푼다
+ * (그래서 벽에 막혀 벽을 따라 미끄러지고, 빠른 이동에서도 얇은 벽을 건너뛰지 않는다).
+ * 한 걸음에 거의 못 움직이면(벽에 밀려 제자리) 막힌 것이니 멈춘다. 마우스를 따라다니는 구체라서 프레임마다 부른다.
+ * `others`(다른 구체들의 중심)에도 벽처럼 막혀 둘레를 따라 미끄러진다.
+ */
+export function moveOrb(
+  from: Point,
+  target: Point,
+  lightSize: number,
+  walls: readonly Segment[],
+  bounds: Bounds,
+  others: readonly Point[] = [],
+): Point {
+  let p = pushOut(from, lightSize, walls, bounds, others)
+  for (let i = 0; i < MAX_STEPS; i++) {
+    const dx = target.x - p.x
+    const dy = target.y - p.y
+    const distance = Math.hypot(dx, dy)
+    if (!(distance > 1e-9)) break
+    const step = Math.min(STEP, distance)
+    const next = pushOut(
+      { x: p.x + (dx / distance) * step, y: p.y + (dy / distance) * step },
+      lightSize,
+      walls,
+      bounds,
+      others,
+    )
+    const moved = Math.hypot(next.x - p.x, next.y - p.y)
+    p = next
+    if (moved < MIN_MOVE) break
+  }
+  return p
+}

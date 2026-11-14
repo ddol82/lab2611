@@ -32,11 +32,25 @@ npm run verify:dungeon
 npm run verify:big-number
 ```
 
-- 단위(`A`…`ZZZZZZZZZZZ`) 변환, 큰 수의 정규화·한계 보정, 표기, 사칙연산·거듭제곱, 재화 입력 해석, 롱터치가 끊기는 거리, 스탯 강화 구매 판단(스탯 6개의 값과 최대 레벨), 능력치 계산(치명타 판정 경계와 확률 100% 초과 시 횟수·곱해지는 피해·기대 피해 포함), 더미1 체력과 레벨업, 더미2(체력이 레벨당 +10, 큰 수 레벨)의 레벨업, 롱터치 시점을 확인합니다. 새 도구 없이 Node 가 TypeScript 를 바로 실행합니다.
+- 단위(`A`…`ZZZZZZZZZZZ`) 변환, 큰 수의 정규화·한계 보정, 표기, 사칙연산·거듭제곱, 재화 입력 해석, 롱터치가 끊기는 거리, 스탯 강화 구매 판단(스탯 6개의 값과 최대 레벨), 능력치 계산(치명타 판정 경계와 확률 100% 초과 시 횟수·곱해지는 피해·기대 피해 포함), 더미1 체력과 레벨업, 더미2(체력이 레벨당 +9, 큰 수 레벨)의 레벨업, 롱터치 시점을 확인합니다. 새 도구 없이 Node 가 TypeScript 를 바로 실행합니다.
 - 연산은 `BigInt` 로 구한 정확한 값과 비교해 오차 기준(곱하기·나누기·같은 부호 더하기 1e-13, 상쇄되는 빼기 1e-14, 거듭제곱 1e-12, 비용 합계 1e-11) 안인지 봅니다. 검사 입력은 이 실험 안의 고정 난수로 만들어 매번 같습니다. 더미 레벨업은 반복해서 클리어하는 느린 기준 구현(`verify.ts` 안에만 있음)과 비교하고, 치명타 판정은 난수를 인자로 넘겨 재현합니다. 더미2는 레벨이 큰 수라 1000 이상의 정수를 정확히 담지 못하므로(4087 = 4.087 × 1000) 반올림한 레벨로 비교하고, 레벨 10¹⁴ 이상의 경계 피해와 피해 10⁴⁰·10³⁰⁰ 에서 남은 값이 음수이거나 새 체력을 넘지 않는지도 봅니다.
 - `npm run check` 에 포함돼 있어 `main` 병합 전 확인에서도 자동으로 돌지만, 숫자형이나 강화 규칙을 고치는 중에는 단독으로 자주 실행합니다.
 - 화면(강화 배율 선택, 롱터치 반복, 재화 입력, 더미1·더미2 치기와 각 칸의 [더미 초기화]/전체 [초기화])은 이 검사가 아니라 브라우저에서 확인합니다. 무한 공격력처럼 클릭으로 닿을 수 없는 최대 레벨(비용 한계)은 로직 검사로만 확인합니다.
 - 설계: [docs/designs/2026-11-10-big-number-design.md](designs/2026-11-10-big-number-design.md), 스탯과 더미: [docs/designs/2026-11-11-big-number-stats-design.md](designs/2026-11-11-big-number-stats-design.md), 더미2: [docs/designs/2026-11-12-big-number-dummy2-design.md](designs/2026-11-12-big-number-dummy2-design.md)
+
+## 빛과 그림자 검증
+
+```bash
+npm run verify:light-shadow
+```
+
+- 선분 계산(거리, 반직선과 선분의 교점, 두 선분의 교점), 벽 그리기·지우기 판정(4px 미만 드래그는 클릭, 벽은 최대 20개), 광원에서 보이는 영역의 다각형, 광원 원판 위의 점들, 구체 충돌(벽·화면 가장자리·다른 추가 광원에 막혀 미끄러짐, 빠른 이동에서도 벽을 안 뚫음, 겹치면 밀려남), 구체가 목표에 다가가는 움직임(점점 느려짐, 프레임 속도와 무관), 기본 벽을 확인합니다. 새 도구 없이 Node 가 TypeScript 를 바로 실행합니다.
+- 추가 광원(`lights.ts`): 추가는 5개까지·제거는 마지막 것부터, 정해진 자리가 기본 벽이나 컨트롤 패널 밑이 아닌지, 색이 5개 서로 다른지, 마우스로 잡을 광원 고르기(구체 반지름 + 4px, 겹치면 더 가까운 쪽)를 확인합니다.
+- 보이는 영역은 임의의 벽·광원·점 300가지를 "광원에서 점까지의 선분이 벽과 안 만나면 보임"이라는 정의 그대로의 느린 기준 구현(`verify.ts` 안에만 있음)과 비교합니다. 벽끼리 가로지르는 경우, 광원이 벽 위나 캔버스 가장자리·밖에 있는 경우, 길이 0·일직선·캔버스 밖 벽도 봅니다.
+- 구체 충돌은 임의의 벽·시작·목표 300가지에서 결과가 항상 벽에서 충돌 반지름(보이는 반지름 + 벽 굵기의 절반 3px) 이상 떨어지는지 봅니다. 벽 둘이 뾰족하게 만나는 곳은 겹침이 천천히 풀려서 0.1px 까지는 허용합니다.
+- 광원이 벽에 닿아 있으면 그 벽은 투명하게 봅니다(그리던 벽의 끝에 마우스가 있어도 빛이 사라지지 않게). 계산 파일(`geometry.ts`, `visibility.ts`, `walls.ts`)은 `@/` 대신 `./x.ts` 로 import 합니다.
+- `npm run check` 에 포함돼 있습니다. 번지는 그림자(광원 크기 슬라이더), 벽 그리기·클릭으로 지우기, [벽 모두 지우기]/[기본 벽으로], 옵션 영역 접고 펴기, 광원 개수 −/+, 기본 광원 켜기/끄기(꺼지면 회색 구체), 마우스 따라가기는 이 검사가 아니라 브라우저에서 확인합니다.
+- 설계: [docs/designs/2026-11-14-light-shadow-design.md](designs/2026-11-14-light-shadow-design.md), 구체 충돌과 벽 20개 제한: [docs/designs/2026-11-14-light-shadow-collision-design.md](designs/2026-11-14-light-shadow-collision-design.md), 추가 광원(0~5개, 끌어서 옮기기): [docs/designs/2026-11-14-light-shadow-extra-lights-design.md](designs/2026-11-14-light-shadow-extra-lights-design.md)
 
 ## 커밋
 
@@ -55,7 +69,7 @@ npm run verify:big-number
   npm run format        # 전체 포맷 적용
   npm run format:check  # 검사만
   npm run lint
-  npm run check         # lint + format:check + verify:dungeon + verify:big-number + build 를 한 번에
+  npm run check         # lint + format:check + verify:dungeon + verify:big-number + verify:light-shadow + build 를 한 번에
   npm run check:release # check + 취약점 검사 (main 병합 전 확인용, docs/security.md 참고)
   ```
 
