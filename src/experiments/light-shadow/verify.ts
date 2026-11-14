@@ -28,7 +28,7 @@ import {
   orbRadius,
   pushOut,
 } from './collision.ts'
-import { SNAP_DISTANCE, approach } from './follow.ts'
+import { SNAP_DISTANCE, STUCK_MOVE, approach, targetAfterMove } from './follow.ts'
 import { defaultWalls } from './walls.ts'
 import { SEGMENT_SLOTS, packSegments, segmentBlocks, shadowFraction } from './gl-data.ts'
 import { benchLightPosition, compareImages, summarize } from './bench.ts'
@@ -801,6 +801,106 @@ check('follow: 거의 닿으면 목표에 딱 붙고, 음수·NaN 시간은 제�
   }
   const arrived = approach(pt(7, 7), pt(7, 7), 0.016)
   equal(arrived.x, 7)
+})
+
+check(
+  'follow: 벽에 막혀 서 있을 때 그 벽이 지워지면 목표를 제자리로 — 뒤늦게 건너가지 않음',
+  () => {
+    const box = { width: 300, height: 200 }
+    const wall = [seg(110, 0, 110, 200)]
+    const dt = 1 / 60
+    type State = { position: Point; target: Point }
+    /** 한 프레임: 목표 쪽으로 다가가다 벽에 막힌다 (프레임마다 목표를 바꾸지는 않는다) */
+    const frame = (state: State, walls: readonly Segment[]): State => {
+      const goal = approach(state.position, state.target, dt)
+      return { position: moveOrb(state.position, goal, 0, walls, box), target: state.target }
+    }
+    const run = (start: State, walls: readonly Segment[], frames: number): State => {
+      let state = start
+      for (let i = 0; i < frames; i++) state = frame(state, walls)
+      return state
+    }
+    /** 벽이 바뀌는 순간(지우기 등): 바뀌기 전 벽에 막혀 못 가던 구체는 목표를 제자리로 */
+    const wallsChange = (state: State, oldWalls: readonly Segment[]): State => {
+      const goal = approach(state.position, state.target, dt)
+      const moved = moveOrb(state.position, goal, 0, oldWalls, box)
+      return {
+        position: state.position,
+        target: targetAfterMove(state.target, state.position, goal, moved),
+      }
+    }
+    const start = { position: pt(50, 100), target: pt(200, 100) }
+    const blocked = run(start, wall, 180)
+    assert(blocked.position.x < 110, '벽에 막혀 못 넘어감')
+    assert(blocked.position.x > 90, '벽 앞까지는 감')
+    equal(blocked.target.x, 200, '프레임마다 목표를 바꾸지는 않음(미끄러지다 풀릴 수도 있어서)')
+    const settled = wallsChange(blocked, wall)
+    near(settled.target.x, blocked.position.x, 1e-9, '벽이 바뀌는 순간 목표가 제자리로')
+    near(settled.target.y, blocked.position.y, 1e-9, '목표 y 도 제자리로')
+    const afterErase = run(settled, [], 180)
+    near(afterErase.position.x, blocked.position.x, 1e-6, '벽이 지워져도 그 자리에 남음')
+    near(afterErase.position.y, blocked.position.y, 1e-6, '벽이 지워져도 y 도 그대로')
+    // 비교: 목표를 바꾸지 않으면 벽이 지워진 뒤 목표까지 뒤늦게 건너간다
+    const late = run(blocked, [], 180)
+    assert(late.position.x > 150, '(옛 동작) 벽 너머 목표로 뒤늦게 감')
+    // 마우스가 다시 움직여 새 목표가 정해지면 다시 따라감
+    const again = run({ position: afterErase.position, target: pt(60, 100) }, [], 180)
+    near(again.position.x, 60, 0.2, '새 목표를 다시 따라감')
+    // 막히지 않고 가는 중에 벽이 바뀌면 목표는 그대로
+    const moving = wallsChange(start, wall)
+    equal(moving.target.x, 200, '움직일 수 있는 구체는 목표 그대로')
+  },
+)
+
+check(
+  'follow: 다른 광원에 막혀 서 있을 때 그 광원이 치워지면 목표를 제자리로 — 이전 목적지로 가지 않음',
+  () => {
+    const box = { width: 300, height: 200 }
+    const dt = 1 / 60
+    const blocker = pt(110, 100)
+    type State = { position: Point; target: Point }
+    const run = (start: State, others: readonly Point[], frames: number): State => {
+      let state = start
+      for (let i = 0; i < frames; i++) {
+        const goal = approach(state.position, state.target, dt)
+        state = {
+          position: moveOrb(state.position, goal, 0, [], box, others),
+          target: state.target,
+        }
+      }
+      return state
+    }
+    const start = { position: pt(40, 100), target: pt(250, 100) }
+    const pinned = run(start, [blocker], 180)
+    assert(pinned.position.x < 110 - lightsApart(0) + 1, '다른 광원 앞에서 막힘')
+    // 광원이 치워지는 순간: 치우기 전 상태로 막혀 있었는지 보고 목표를 제자리로
+    const goal = approach(pinned.position, pinned.target, dt)
+    const moved = moveOrb(pinned.position, goal, 0, [], box, [blocker])
+    const settledTarget = targetAfterMove(pinned.target, pinned.position, goal, moved)
+    near(settledTarget.x, pinned.position.x, 1e-9, '목표가 제자리로')
+    const stays = run({ position: pinned.position, target: settledTarget }, [], 180)
+    near(stays.position.x, pinned.position.x, 1e-6, '막던 광원이 치워져도 그 자리에 남음')
+    const late = run(pinned, [], 180)
+    assert(late.position.x > 200, '(옛 동작) 치워지면 이전 목적지로 감')
+  },
+)
+
+check('follow: targetAfterMove — 못 움직인 때만 목표를 제자리로', () => {
+  const target = pt(200, 100)
+  const from = pt(50, 100)
+  const goal = pt(80, 100)
+  const stuck = targetAfterMove(target, from, goal, pt(50, 100))
+  equal(`${stuck.x},${stuck.y}`, '50,100', '제자리에서 못 움직임')
+  const drift = targetAfterMove(target, from, goal, pt(50 + STUCK_MOVE / 2, 100))
+  near(drift.x, 50 + STUCK_MOVE / 2, 1e-12, '아주 조금(STUCK_MOVE 이하) 움직인 것은 막힌 것')
+  const slides = targetAfterMove(target, from, goal, pt(50 + STUCK_MOVE * 2, 100))
+  equal(slides, target, '벽을 따라 미끄러지는 중이면 목표 그대로')
+  const walked = targetAfterMove(target, from, goal, goal)
+  equal(walked, target, '잘 움직였으면 목표 그대로')
+  const arrived = targetAfterMove(target, from, pt(50 + SNAP_DISTANCE / 2, 100), from)
+  equal(arrived, target, '가려던 거리가 거의 없으면(목표에 다 옴) 막힌 게 아님')
+  const stopped = targetAfterMove(target, from, from, from)
+  equal(stopped, target, '가려는 곳이 제자리면 그대로')
 })
 
 // ---- 기본 벽 ----

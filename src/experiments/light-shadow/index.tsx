@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 
 import { useAnimationLoop } from '@/hooks/useAnimationLoop'
 import { useCanvas } from '@/hooks/useCanvas'
 import { moveOrb } from '@/experiments/light-shadow/collision'
-import { approach } from '@/experiments/light-shadow/follow'
+import { approach, targetAfterMove } from '@/experiments/light-shadow/follow'
 import {
   MAX_WALLS,
   canDraw,
@@ -129,6 +129,8 @@ export default function LightShadowGl() {
   const layers = useRef<LightLayers | null>(null)
   // 벽이 바뀔 때마다 오른다. 광원별 빛을 다시 그릴지 가르는 데 쓴다
   const wallsVersion = useRef(0)
+  // 캔버스 크기(CSS px). 벽이 바뀔 때 광원이 막혔는지 보는 데 쓴다
+  const boundsRef = useRef({ width: 0, height: 0 })
   const started = useRef(false)
   const dirty = useRef(true)
   const [lightSize, setLightSize] = useState(0)
@@ -163,6 +165,29 @@ export default function LightShadowGl() {
     dirty.current = true
   }
 
+  /**
+   * 막고 있던 것이 바뀌기 직전(벽이 바뀜, 광원이 치워지거나 잡혀 움직임)에, 지금 벽이나 다른 광원에 막혀
+   * 더 못 가고 서 있는 광원은 목표를 제자리로 바꾼다. 그러면 막던 것이 사라져도 광원이 이전 목적지로
+   * 뒤늦게 가지 않고 그 자리에 남는다(마우스가 다시 움직이면 따라간다). `except` 번 추가 광원은 건너뛴다(잡고 있는 광원).
+   * 프레임마다 하는 게 아니라 이럴 때만 한다: 벽 모서리를 돌아가며 천천히 미끄러지는 중에는 멈추지 않게.
+   */
+  const settleBlockedLights = (except = -1) => {
+    const bounds = boundsRef.current
+    if (bounds.width <= 0 || bounds.height <= 0) return
+    const dt = 1 / 60 // 한 프레임 동안 가려는 만큼으로 막혔는지 본다
+    const size = lightSizeRef.current
+    const goal = approach(light.current, target.current, dt)
+    const moved = moveOrb(light.current, goal, size, walls.current, bounds)
+    target.current = targetAfterMove(target.current, light.current, goal, moved)
+    extras.current = extras.current.map((extra, i) => {
+      if (i === except) return extra
+      const others = extras.current.filter((e) => e !== extra).map((e) => e.position)
+      const extraGoal = approach(extra.position, extra.target, dt)
+      const next = moveOrb(extra.position, extraGoal, size, walls.current, bounds, others)
+      return { ...extra, target: targetAfterMove(extra.target, extra.position, extraGoal, next) }
+    })
+  }
+
   const setWalls = (next: Segment[]) => {
     walls.current = next
     wallsVersion.current += 1
@@ -170,8 +195,15 @@ export default function LightShadowGl() {
     dirty.current = true
   }
 
+  /** 사용자가 벽을 바꿀 때(그리기·지우기·초기화): 막혀 서 있던 광원을 먼저 제자리로 두고 벽을 바꾼다 */
+  const changeWalls = (next: Segment[]) => {
+    settleBlockedLights()
+    setWalls(next)
+  }
+
   // 캔버스 두 장(Canvas 2D 용, WebGL 용)이 같은 자리에 겹쳐 있고 보이는 쪽만 그린다. 크기는 같다
   const { canvasRef: canvas2dRef, sizeRef } = useCanvas(({ width, height }) => {
+    boundsRef.current = { width, height }
     if (!started.current) {
       started.current = true
       setWalls(defaultWalls({ width, height }))
@@ -278,9 +310,10 @@ export default function LightShadowGl() {
       // 위면 밀려난다). 흰 빛과는 서로 막지 않는다
       for (const extra of extras.current) {
         const others = extras.current.filter((e) => e !== extra).map((e) => e.position)
+        const goal = approach(extra.position, extra.target, dt)
         const next = moveOrb(
           extra.position,
-          approach(extra.position, extra.target, dt),
+          goal,
           lightSizeRef.current,
           walls.current,
           bounds,
@@ -334,6 +367,8 @@ export default function LightShadowGl() {
       const extra = extras.current[grabbed.index]
       if (extra !== undefined) {
         extra.target = { x: point.x + grabbed.offset.x, y: point.y + grabbed.offset.y }
+        // 잡은 광원이 움직이며 길을 막거나 비켜 주니, 그 광원에 막혀 서 있는 다른 광원은 제자리에 둔다
+        settleBlockedLights(grabbed.index)
         return
       }
       grab.current = null // 잡고 있던 광원이 제거됐다
@@ -349,7 +384,7 @@ export default function LightShadowGl() {
   /** 삭제 도구: 점 자리의 벽 하나를 지운다 (없으면 아무것도 안 한다) */
   const eraseWallAt = (point: Point) => {
     const next = eraseAt(walls.current, point)
-    if (next.length !== walls.current.length) setWalls(next)
+    if (next.length !== walls.current.length) changeWalls(next)
   }
 
   const handleDown = (e: PointerEvent<HTMLCanvasElement>) => {
@@ -363,6 +398,7 @@ export default function LightShadowGl() {
     const point = pointOf(e)
     const index = pickLight(point, extras.current, lightSizeRef.current)
     if (index !== null) {
+      settleBlockedLights(index)
       // 광원 위에서 누르면 그 광원을 잡는다(벽은 시작하지 않는다). 누른 자리와 구체 중심의 차이를 기억해서 튀지 않게 한다
       const { position } = extras.current[index]
       grab.current = { index, offset: { x: position.x - point.x, y: position.y - point.y } }
@@ -381,17 +417,19 @@ export default function LightShadowGl() {
   const handleUp = (e: PointerEvent<HTMLCanvasElement>) => {
     if (benchRef.current) return
     if (grab.current !== null) {
+      settleBlockedLights()
       grab.current = null
       updateCursor(e.currentTarget, pointOf(e))
       return
     }
+    // 지우던 중이었으면 목표를 그대로 둔다(막혀 서 있던 광원이 지워진 벽 자리로 가지 않고, 마우스가 다시 움직여야 따라간다)
     erasing.current = false
-    target.current = pointOf(e) // 놓으면 흰 빛이 다시 마우스를 따라온다
     const current = drag.current
     if (current === null) return
+    target.current = pointOf(e) // 벽을 그리고 놓으면 흰 빛이 다시 마우스를 따라온다
     drag.current = null
     const next = finishDraw(walls.current, current.shape, current.from, pointOf(e))
-    if (next.length !== walls.current.length) setWalls(next)
+    if (next.length !== walls.current.length) changeWalls(next)
     dirty.current = true
   }
 
@@ -416,8 +454,14 @@ export default function LightShadowGl() {
     dirty.current = true
   }
 
-  const addExtra = () => setExtras(addLight(extras.current, sizeRef.current))
-  const removeExtra = () => setExtras(removeLight(extras.current))
+  const addExtra = () => {
+    settleBlockedLights()
+    setExtras(addLight(extras.current, sizeRef.current))
+  }
+  const removeExtra = () => {
+    settleBlockedLights()
+    setExtras(removeLight(extras.current))
+  }
 
   /**
    * 펼친 [쓰레기통]/[기본 벽으로] 아이콘을 눌렀을 때: 기능을 하고 [초기화] 버튼으로 돌아간다.
@@ -429,11 +473,11 @@ export default function LightShadowGl() {
     setResetOpen(false)
   }
 
-  const clearWalls = () => setWalls([])
+  const clearWalls = () => changeWalls([])
 
   const resetWalls = () => {
     const { width, height } = sizeRef.current
-    setWalls(defaultWalls({ width, height }))
+    changeWalls(defaultWalls({ width, height }))
   }
 
   /** 두 renderer 를 차례로 같은 조건(매 프레임 흰 빛이 움직임)에서 돌려 프레임당 시간을 잰다 */
