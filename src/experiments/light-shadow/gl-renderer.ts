@@ -1,5 +1,5 @@
 import { orbRadius } from '@/experiments/light-shadow/collision'
-import type { Segment } from '@/experiments/light-shadow/geometry'
+import { dragSegments, type Segment } from '@/experiments/light-shadow/geometry'
 import {
   AMBIENT,
   DRAG_COLOR,
@@ -18,7 +18,7 @@ import {
 } from '@/experiments/light-shadow/render'
 import { SAMPLE_COUNT, lightSamples } from '@/experiments/light-shadow/visibility'
 import { SEGMENT_SLOTS, packSegments } from './gl-data'
-import { COMPOSITE_FRAG, LIGHT_FRAG, VERT } from './gl-shaders'
+import { COMPOSITE_FRAG, DRAG_SLOTS, LIGHT_FRAG, VERT } from './gl-shaders'
 
 /** 한 장면에 그릴 광원의 최대 개수: 흰 빛 하나와 추가 광원 5개 */
 const MAX_LIGHTS = 6
@@ -34,7 +34,8 @@ export interface GlScene {
   walls: readonly Segment[]
   /** 벽이 바뀔 때마다 오르는 번호. 광원 텍스처를 다시 그릴지 가르는 데 쓴다 */
   wallsVersion: number
-  wallsFull: boolean
+  /** 벽 칸이 모자라서 끌고 있는 모양이 만들어지지 않는 상태 */
+  dragBlocked: boolean
   drag: Drag | null
 }
 
@@ -199,7 +200,7 @@ export function createGlRenderer(
   }
 
   const draw = (scene: GlScene) => {
-    const { width, height, lights, lightSize, wallsVersion, walls, wallsFull, drag } = scene
+    const { width, height, lights, lightSize, wallsVersion, walls, dragBlocked, drag } = scene
     const cw = canvas.width
     const ch = canvas.height
 
@@ -274,13 +275,16 @@ export function createGlRenderer(
     const wall = parseCss(WALL_COLOR)
     gl.uniform4f(loc(c, 'uWallColor'), ...wall.rgb, wall.a)
     gl.uniform1f(loc(c, 'uWallHalf'), WALL_WIDTH / 2)
-    gl.uniform1i(loc(c, 'uDragOn'), drag === null ? 0 : 1)
-    if (drag !== null) {
-      gl.uniform2f(loc(c, 'uDragFrom'), drag.from.x, drag.from.y)
-      gl.uniform2f(loc(c, 'uDragTo'), drag.to.x, drag.to.y)
-      const dragColor = parseCss(wallsFull ? DRAG_FULL_COLOR : DRAG_COLOR)
-      gl.uniform4f(loc(c, 'uDragColor'), ...dragColor.rgb, dragColor.a)
-    }
+    // 끌고 있는 모양의 변들(선 1개, 사각형 4개). 안 끌면 0개
+    const dragSides = drag === null ? [] : dragSegments(drag.shape, drag.from, drag.to)
+    const dragData = new Float32Array(DRAG_SLOTS * 4)
+    dragSides.slice(0, DRAG_SLOTS).forEach((side, i) => {
+      dragData.set([side.a.x, side.a.y, side.b.x, side.b.y], i * 4)
+    })
+    gl.uniform4fv(loc(c, 'uDragSegs[0]'), dragData)
+    gl.uniform1i(loc(c, 'uDragCount'), Math.min(dragSides.length, DRAG_SLOTS))
+    const dragColor = parseCss(dragBlocked ? DRAG_FULL_COLOR : DRAG_COLOR)
+    gl.uniform4f(loc(c, 'uDragColor'), ...dragColor.rgb, dragColor.a)
     const orbPos = new Float32Array(MAX_LIGHTS * 3)
     const orbRgb = new Float32Array(MAX_LIGHTS * 3)
     lights.slice(0, MAX_LIGHTS).forEach((source, i) => {

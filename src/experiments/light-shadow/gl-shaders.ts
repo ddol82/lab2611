@@ -1,6 +1,9 @@
 import { SAMPLE_COUNT } from '@/experiments/light-shadow/visibility'
 import { SEGMENT_SLOTS } from './gl-data'
 
+/** 끌고 있는 모양의 변을 셰이더에 넘기는 칸 수 (사각형의 네 변) */
+export const DRAG_SLOTS = 4
+
 /** 화면을 정점 3개로 덮는 큰 삼각형 (버퍼 불필요, `webgl-triangle` 과 같은 방식) */
 export const VERT = `#version 300 es
 void main() {
@@ -84,9 +87,8 @@ uniform vec4 uSegs[${SEGMENT_SLOTS}];
 uniform int uWallCount;
 uniform vec4 uWallColor;
 uniform float uWallHalf;
-uniform int uDragOn;
-uniform vec2 uDragFrom;
-uniform vec2 uDragTo;
+uniform vec4 uDragSegs[${DRAG_SLOTS}];
+uniform int uDragCount;
 uniform vec4 uDragColor;
 uniform vec3 uOrbPos[6];   // x, y, 상태 (0 없음, 1 켜짐, 2 꺼짐)
 uniform vec3 uOrbRgb[6];
@@ -124,22 +126,26 @@ void main() {
     col = mix(col, uWallColor.rgb, uWallColor.a * cov);
   }
 
-  if (uDragOn == 1) {
-    vec2 dv = uDragTo - uDragFrom;
+  // 끌고 있는 모양: 변마다 처음부터 6px 선, 6px 빈칸이 이어지는 점선. 변들이 만나는 곳은 한 번만 칠한다
+  float dragCov = 0.0;
+  for (int j = 0; j < ${DRAG_SLOTS}; j++) {
+    if (j >= uDragCount) break;
+    vec4 ds = uDragSegs[j];
+    vec2 dv = ds.zw - ds.xy;
     float len = length(dv);
     if (len > 0.0) {
       vec2 dir = dv / len;
-      vec2 rel = css - uDragFrom;
+      vec2 rel = css - ds.xy;
       float s = dot(rel, dir);
       float perp = abs(rel.x * dir.y - rel.y * dir.x);
       float sc = clamp(s, 0.0, len);
       float a = mod(sc, 12.0);
       float da = a <= 6.0 ? 0.0 : min(a - 6.0, 12.0 - a);
       float dist = length(vec3(perp, da, s - sc));
-      float cov = clamp((1.0 - dist) * scale + 0.5, 0.0, 1.0);
-      col = mix(col, uDragColor.rgb, uDragColor.a * cov);
+      dragCov = max(dragCov, clamp((1.0 - dist) * scale + 0.5, 0.0, 1.0));
     }
   }
+  col = mix(col, uDragColor.rgb, uDragColor.a * dragCov);
 
   // 켜진 구체: 가산 합성하는 방사 기울기 (0 → 심지, 1/1.6 → 알파 0.9, 1 → 알파 0)
   float reach = uOrb * 1.6;

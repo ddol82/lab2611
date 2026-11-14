@@ -5,7 +5,10 @@ import { moveOrb } from '@/experiments/light-shadow/collision'
 import { approach } from '@/experiments/light-shadow/follow'
 import {
   MAX_WALLS,
-  finishDrag,
+  canDraw,
+  eraseAt,
+  finishDraw,
+  type DrawShape,
   type Point,
   type Segment,
 } from '@/experiments/light-shadow/geometry'
@@ -30,6 +33,11 @@ import { createGlRenderer, type GlRenderer } from './gl-renderer'
 import styles from './LightShadowGl.module.css'
 
 type RendererName = 'canvas2d' | 'webgl'
+/** 벽 팔레트의 도구: 삭제(누른 자리의 벽을 지움), 선, 사각형 */
+type Tool = 'erase' | DrawShape
+
+const TOOL_LABEL: Record<Tool, string> = { erase: '삭제', line: '선', rect: '사각형' }
+const TOOLS: readonly Tool[] = ['erase', 'line', 'rect']
 
 const RENDERER_LABEL: Record<RendererName, string> = { canvas2d: 'Canvas 2D', webgl: 'WebGL' }
 /** 벤치마크: 한 renderer 당 최대 프레임 수와, 잰 시간의 합이 넘으면 멈추는 한도 (ms) */
@@ -68,6 +76,23 @@ const ICON_PROPS = {
   'aria-hidden': true,
 } as const
 
+/** 팔레트 도구별 아이콘 */
+function ToolIcon({ tool }: { tool: Tool }) {
+  return (
+    <svg {...ICON_PROPS}>
+      {tool === 'erase' && (
+        <>
+          <path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21" />
+          <path d="M22 21H7" />
+          <path d="m5 11 9 9" />
+        </>
+      )}
+      {tool === 'line' && <path d="M5 19 19 5" />}
+      {tool === 'rect' && <rect x="4" y="5" width="16" height="14" rx="1" />}
+    </svg>
+  )
+}
+
 /** 다음 프레임까지 기다린다. 화면이 안 보이는 등으로 프레임이 안 오면 50ms 뒤에 넘어간다 */
 function nextFrame(): Promise<void> {
   return new Promise((resolve) => {
@@ -92,6 +117,8 @@ export default function LightShadowGl() {
   const target = useRef<Point>({ x: 0, y: 0 })
   const light = useRef<Point>({ x: 0, y: 0 })
   const drag = useRef<Drag | null>(null)
+  // 삭제 도구로 누르고 있는 동안 true. 누른 채 지나가는 벽도 지운다
+  const erasing = useRef(false)
   const lightSizeRef = useRef(0)
   // 마우스를 따라다니는 기본(흰) 광원이 켜져 있는지. 꺼지면 빛은 없고 회색 구체만 따라다닌다
   const whiteOnRef = useRef(true)
@@ -109,6 +136,7 @@ export default function LightShadowGl() {
   const [lightCount, setLightCount] = useState(0)
   const [whiteOn, setWhiteOn] = useState(true)
   const [controlsOpen, setControlsOpen] = useState(true)
+  const [tool, setTool] = useState<Tool>('line')
   // 지금 그리는 renderer. 상태와 같은 값을 ref 에도 둔다(프레임 루프가 읽는다)
   const [renderer, setRenderer] = useState<RendererName>('webgl')
   const rendererRef = useRef<RendererName>('webgl')
@@ -202,7 +230,7 @@ export default function LightShadowGl() {
       lightSize: lightSizeRef.current,
       walls: walls.current,
       wallsVersion: wallsVersion.current,
-      wallsFull: walls.current.length >= MAX_WALLS,
+      dragBlocked: drag.current !== null && !canDraw(walls.current.length, drag.current.shape),
       drag: drag.current,
     }
     if (which === 'webgl') {
@@ -309,9 +337,17 @@ export default function LightShadowGl() {
       grab.current = null // 잡고 있던 광원이 제거됐다
     }
     updateCursor(e.currentTarget, point)
-    target.current = point
-    if (drag.current !== null) drag.current = { from: drag.current.from, to: point }
+    // 벽을 그리거나 지우느라 누르고 있는 동안은 기본(흰) 광원이 따라오지 않고 가만히 있는다
+    if (drag.current === null && !erasing.current) target.current = point
+    if (drag.current !== null) drag.current = { ...drag.current, to: point }
+    if (erasing.current) eraseWallAt(point)
     dirty.current = true
+  }
+
+  /** 삭제 도구: 점 자리의 벽 하나를 지운다 (없으면 아무것도 안 한다) */
+  const eraseWallAt = (point: Point) => {
+    const next = eraseAt(walls.current, point)
+    if (next.length !== walls.current.length) setWalls(next)
   }
 
   const handleDown = (e: PointerEvent<HTMLCanvasElement>) => {
@@ -331,9 +367,13 @@ export default function LightShadowGl() {
       e.currentTarget.style.cursor = 'grabbing'
       return
     }
-    drag.current = { from: point, to: point }
-    target.current = point
     dirty.current = true
+    if (tool === 'erase') {
+      erasing.current = true
+      eraseWallAt(point)
+      return
+    }
+    drag.current = { from: point, to: point, shape: tool }
   }
 
   const handleUp = (e: PointerEvent<HTMLCanvasElement>) => {
@@ -343,15 +383,20 @@ export default function LightShadowGl() {
       updateCursor(e.currentTarget, pointOf(e))
       return
     }
+    erasing.current = false
+    target.current = pointOf(e) // 놓으면 흰 빛이 다시 마우스를 따라온다
     const current = drag.current
     if (current === null) return
     drag.current = null
-    setWalls(finishDrag(walls.current, current.from, pointOf(e)))
+    const next = finishDraw(walls.current, current.shape, current.from, pointOf(e))
+    if (next.length !== walls.current.length) setWalls(next)
+    dirty.current = true
   }
 
   const handleCancel = (e: PointerEvent<HTMLCanvasElement>) => {
     if (benchRef.current) return
     grab.current = null
+    erasing.current = false
     e.currentTarget.style.cursor = ''
     drag.current = null
     dirty.current = true
@@ -584,6 +629,21 @@ export default function LightShadowGl() {
                 {compare}
               </p>
             )}
+            <div className={styles.palette} role="group" aria-label="벽 도구">
+              {TOOLS.map((name) => (
+                <button
+                  key={name}
+                  type="button"
+                  className={tool === name ? styles.toolActive : styles.tool}
+                  data-testid={`tool-${name}`}
+                  aria-pressed={tool === name}
+                  onClick={() => setTool(name)}
+                >
+                  <ToolIcon tool={name} />
+                  {TOOL_LABEL[name]}
+                </button>
+              ))}
+            </div>
             <div className={styles.countRow}>
               <p
                 className={wallCount >= MAX_WALLS ? styles.countFull : styles.count}
@@ -602,9 +662,11 @@ export default function LightShadowGl() {
                   onClick={clearWalls}
                 >
                   <svg {...ICON_PROPS}>
-                    <path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21" />
-                    <path d="M22 21H7" />
-                    <path d="m5 11 9 9" />
+                    <path d="M3 6h18" />
+                    <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+                    <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+                    <path d="M10 11v6" />
+                    <path d="M14 11v6" />
                   </svg>
                 </button>
                 <button
@@ -656,7 +718,7 @@ export default function LightShadowGl() {
                 data-testid="white-toggle"
                 onChange={(e) => toggleWhite(e.target.checked)}
               />
-              기본 광원 (마우스 따라가기)
+              기본 광원
             </label>
             <label className={styles.slider}>
               <span className={styles.sliderHead}>
@@ -675,7 +737,8 @@ export default function LightShadowGl() {
               />
             </label>
             <p className={styles.hint}>
-              드래그로 벽을 그리고, 벽을 클릭하면 지워요. 색 광원은 끌어서 옮겨요.
+              도구를 고르고 드래그해서 벽을 그려요. 삭제는 벽을 누르거나 누른 채 지나가요. 색 광원은
+              끌어서 옮겨요.
             </p>
           </div>
         )}

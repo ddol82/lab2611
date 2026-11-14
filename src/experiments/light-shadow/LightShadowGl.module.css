@@ -186,3 +186,36 @@
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+/* 벽 도구 팔레트: 삭제 / 선 / 사각형 */
+.palette {
+  display: flex;
+  gap: 6px;
+}
+
+.tool,
+.toolActive {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 4px;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.tool:hover {
+  border-color: var(--accent);
+}
+
+.toolActive {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: rgba(124, 156, 255, 0.14);
+}

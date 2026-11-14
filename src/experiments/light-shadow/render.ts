@@ -1,5 +1,10 @@
 import { WALL_HALF_THICKNESS, orbRadius } from '@/experiments/light-shadow/collision'
-import type { Point, Segment } from '@/experiments/light-shadow/geometry'
+import {
+  dragSegments,
+  type DrawShape,
+  type Point,
+  type Segment,
+} from '@/experiments/light-shadow/geometry'
 import { lightSamples, visibilityPolygon } from '@/experiments/light-shadow/visibility'
 
 /** 빛이 하나도 안 닿는 곳에 남는 밝기 */
@@ -26,9 +31,11 @@ export function lightLayerScale(lightSize: number): number {
   return lightSize > 0 ? 0.5 : 1
 }
 
+/** 끌고 있는 중인 모양: 시작점, 지금 위치, 선인지 사각형인지 */
 export interface Drag {
   from: Point
   to: Point
+  shape: DrawShape
 }
 
 /** 광원 하나: 위치와 빛의 색 `'r, g, b'`. 꺼져 있으면(`lit` 이 false) 빛을 내지 않고 구체만 회색으로 보인다 */
@@ -70,8 +77,8 @@ export interface Scene {
   walls: readonly Segment[]
   /** 벽이 바뀔 때마다 오르는 번호. 광원별 빛을 다시 그릴지 가르는 데 쓴다 */
   wallsVersion: number
-  /** 벽이 가득 차서 지금 그리는 벽이 만들어지지 않는 상태 */
-  wallsFull: boolean
+  /** 벽 칸이 모자라서 지금 끌고 있는 모양이 만들어지지 않는 상태 (미리보기를 빨갛게 보인다) */
+  dragBlocked: boolean
   drag: Drag | null
 }
 
@@ -209,7 +216,7 @@ function paintLights(scene: Scene, radius: number) {
 
 /** 한 장면을 그린다: 바닥 → (빛으로 곱해 밝기를 입힘) → 벽 → 그리는 중인 벽 → 빛나는 구체 */
 export function drawScene(scene: Scene) {
-  const { ctx, layers, width, height, dpr, lights, lightSize, walls, wallsFull, drag } = scene
+  const { ctx, layers, width, height, dpr, lights, lightSize, walls, dragBlocked, drag } = scene
   const radius = 0.45 * Math.hypot(width, height)
   paintLights(scene, radius)
 
@@ -242,9 +249,9 @@ export function drawScene(scene: Scene) {
   if (drag !== null) {
     ctx.save()
     ctx.setLineDash([6, 6])
-    ctx.strokeStyle = wallsFull ? DRAG_FULL_COLOR : DRAG_COLOR
+    ctx.strokeStyle = dragBlocked ? DRAG_FULL_COLOR : DRAG_COLOR
     ctx.lineWidth = 2
-    strokeSegment(ctx, { a: drag.from, b: drag.to })
+    for (const side of dragSegments(drag.shape, drag.from, drag.to)) strokeSegment(ctx, side)
     ctx.restore()
   }
 

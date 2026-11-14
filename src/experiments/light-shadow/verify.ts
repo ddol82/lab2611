@@ -7,11 +7,15 @@ import {
   HIT_TOLERANCE,
   MAX_WALLS,
   MIN_WALL_LENGTH,
+  canDraw,
   distanceToSegment,
-  finishDrag,
+  dragSegments,
+  eraseAt,
+  finishDraw,
   rayHit,
   segmentIntersection,
   wallAt,
+  wallsNeeded,
   type Point,
   type Segment,
 } from './geometry.ts'
@@ -136,38 +140,101 @@ check('geometry: 클릭한 자리의 벽 찾기', () => {
   equal(wallAt(walls, pt(50, -HIT_TOLERANCE - 0.01)), -1, '톨러런스를 넘으면 없음')
 })
 
-check('geometry: 드래그가 끝났을 때 — 길면 벽을 더하고, 짧으면 그 자리의 벽을 지움', () => {
+check('geometry: 선 그리기가 끝났을 때 — 길면 벽을 더하고, 짧으면 아무것도 안 함', () => {
   const walls = [seg(0, 0, 100, 0), seg(0, 50, 100, 50)]
-  const added = finishDrag(walls, pt(10, 10), pt(10 + MIN_WALL_LENGTH, 10))
+  const added = finishDraw(walls, 'line', pt(10, 10), pt(10 + MIN_WALL_LENGTH, 10))
   equal(added.length, 3, '길이 4 이면 벽이 늘어남')
   equal(JSON.stringify(added[2]), JSON.stringify(seg(10, 10, 10 + MIN_WALL_LENGTH, 10)), '끝점')
-  const diagonal = finishDrag(walls, pt(0, 0), pt(30, 40))
+  const diagonal = finishDraw(walls, 'line', pt(0, 0), pt(30, 40))
   equal(diagonal.length, 3, '대각선 길이 50')
-  const tooShort = finishDrag(walls, pt(300, 300), pt(300, 300 + MIN_WALL_LENGTH - 0.01))
-  equal(tooShort.length, 2, '짧고 벽이 없는 자리면 그대로')
-  const erased = finishDrag(walls, pt(50, 51), pt(50, 52))
-  equal(erased.length, 1, '짧게 누른 자리의 벽이 지워짐')
-  equal(JSON.stringify(erased[0]), JSON.stringify(walls[0]), '다른 벽은 그대로')
+  const tooShort = finishDraw(walls, 'line', pt(300, 300), pt(300, 300 + MIN_WALL_LENGTH - 0.01))
+  equal(tooShort.length, 2, '짧으면 그대로')
+  const clickOnWall = finishDraw(walls, 'line', pt(50, 51), pt(50, 52))
+  equal(clickOnWall.length, 2, '벽 위를 짧게 눌러도 지워지지 않음(지우기는 삭제 도구로만)')
+  assert(clickOnWall !== walls, '입력과 다른 새 배열')
   equal(walls.length, 2, '입력 배열은 바뀌지 않음')
-  equal(finishDrag([], pt(1, 1), pt(1, 1)).length, 0, '벽이 없는 상태에서 눌러도 깨지지 않음')
+  equal(finishDraw([], 'line', pt(1, 1), pt(1, 1)).length, 0, '벽이 없는 상태에서도 안 깨짐')
 })
 
-check('geometry: 벽은 최대 20개 — 가득 차면 긴 드래그는 벽을 못 늘리고, 지우기는 됨', () => {
-  equal(MAX_WALLS, 20)
+check('geometry: 삭제 도구 — 누른 자리의 벽 하나를 지움', () => {
+  const walls = [seg(0, 0, 100, 0), seg(0, 50, 100, 50)]
+  const erased = eraseAt(walls, pt(50, 52))
+  equal(erased.length, 1, '가까운 벽이 지워짐')
+  equal(JSON.stringify(erased[0]), JSON.stringify(walls[0]), '다른 벽은 그대로')
+  equal(eraseAt(walls, pt(50, 52 + HIT_TOLERANCE)).length, 2, '멀면 그대로')
+  equal(eraseAt(walls, pt(50, 50 + HIT_TOLERANCE)).length, 1, '톨러런스 경계는 포함')
+  equal(walls.length, 2, '입력 배열은 바뀌지 않음')
+  equal(eraseAt([], pt(0, 0)).length, 0, '벽이 없어도 안 깨짐')
+  const crossing = [seg(0, 0, 100, 100), seg(0, 100, 100, 0)]
+  equal(eraseAt(crossing, pt(50, 50)).length, 1, '겹친 자리에서도 하나만 지움')
+})
+
+check('geometry: 사각형 — 끌어서 네 변(벽 4개)을 만들고, 어느 방향으로 끌어도 같음', () => {
+  const sides = (p: Segment[]) => p.map((s) => `${s.a.x},${s.a.y}-${s.b.x},${s.b.y}`).join(' ')
+  const down = finishDraw([], 'rect', pt(10, 20), pt(110, 70))
+  equal(down.length, 4, '변 4개')
+  equal(sides(down), '10,20-110,20 110,20-110,70 110,70-10,70 10,70-10,20', '위·오른쪽·아래·왼쪽')
+  const up = finishDraw([], 'rect', pt(110, 70), pt(10, 20))
+  equal(
+    sides(up),
+    '110,70-10,70 10,70-10,20 10,20-110,20 110,20-110,70',
+    '반대 방향도 네 변이 닫힘',
+  )
+  const first = down[0]
+  const last = down[3]
+  equal(JSON.stringify(first.a), JSON.stringify(last.b), '마지막 변이 첫 변의 시작으로 돌아옴')
+  const base = [seg(0, 0, 5, 5)]
+  equal(finishDraw(base, 'rect', pt(0, 0), pt(50, 50)).length, 5, '기존 벽 뒤에 더해짐')
+  equal(base.length, 1, '입력 배열은 바뀌지 않음')
+  const flat = finishDraw(base, 'rect', pt(0, 0), pt(100, MIN_WALL_LENGTH - 0.01))
+  equal(flat.length, 1, '한 변이 너무 짧으면 안 만듦')
+  const narrow = finishDraw(base, 'rect', pt(0, 0), pt(MIN_WALL_LENGTH - 0.01, 100))
+  equal(narrow.length, 1, '너비가 너무 짧아도 안 만듦')
+  const minimal = finishDraw([], 'rect', pt(0, 0), pt(MIN_WALL_LENGTH, MIN_WALL_LENGTH))
+  equal(minimal.length, 4, '두 변이 딱 최소 길이면 만들어짐')
+})
+
+check('geometry: 벽은 최대 50개 — 모자라면 못 만들고, 사각형은 4칸이 필요함', () => {
+  equal(MAX_WALLS, 50)
+  equal(wallsNeeded('line'), 1)
+  equal(wallsNeeded('rect'), 4)
   const make = (count: number): Segment[] =>
     Array.from({ length: count }, (_, i) => seg(0, i * 30, 100, i * 30))
-  const long = (walls: readonly Segment[]) => finishDrag(walls, pt(300, 300), pt(400, 300))
-  equal(long(make(0)).length, 1, '0개 → 1개')
-  equal(long(make(19)).length, 20, '19개 → 20개')
-  const full = make(20)
-  const kept = long(full)
-  equal(kept.length, 20, '20개에서는 늘지 않음')
+  const line = (walls: readonly Segment[]) => finishDraw(walls, 'line', pt(300, 300), pt(400, 300))
+  const rect = (walls: readonly Segment[]) => finishDraw(walls, 'rect', pt(300, 300), pt(400, 400))
+  equal(line(make(0)).length, 1, '0개 → 1개')
+  equal(line(make(49)).length, 50, '49개 → 50개')
+  const full = make(50)
+  const kept = line(full)
+  equal(kept.length, 50, '50개에서는 늘지 않음')
   equal(JSON.stringify(kept), JSON.stringify(full), '내용도 그대로')
   assert(kept !== full, '입력과 다른 새 배열')
-  equal(long(make(25)).length, 25, '이미 넘친 상태에서도 늘지 않음')
-  equal(finishDrag(full, pt(50, 61), pt(50, 62)).length, 19, '가득 차도 클릭하면 지워짐')
-  equal(finishDrag(full, pt(500, 500), pt(500, 501)).length, 20, '빈 곳을 눌러도 그대로')
-  equal(full.length, 20, '입력 배열은 바뀌지 않음')
+  equal(line(make(55)).length, 55, '이미 넘친 상태에서도 늘지 않음')
+  equal(rect(make(46)).length, 50, '46개 + 사각형 = 50개')
+  equal(rect(make(47)).length, 47, '47개면 사각형 4개가 안 들어가서 통째로 안 만듦')
+  equal(rect(make(50)).length, 50, '가득 차면 사각형도 안 만듦')
+  equal(canDraw(0, 'rect'), true)
+  equal(canDraw(46, 'rect'), true, '딱 맞음')
+  equal(canDraw(47, 'rect'), false)
+  equal(canDraw(49, 'line'), true)
+  equal(canDraw(50, 'line'), false)
+  equal(eraseAt(full, pt(50, 61)).length, 49, '가득 차도 삭제 도구로 지워짐')
+  equal(full.length, 50, '입력 배열은 바뀌지 않음')
+})
+
+check('geometry: 그리는 중에 보여 줄 선분 — 선은 1개, 사각형은 4개', () => {
+  const line = dragSegments('line', pt(1, 2), pt(30, 40))
+  equal(line.length, 1)
+  equal(JSON.stringify(line[0]), JSON.stringify(seg(1, 2, 30, 40)))
+  const tiny = dragSegments('line', pt(5, 5), pt(5, 5))
+  equal(tiny.length, 1, '아직 안 움직여도 선분 하나(길이 0)')
+  const rect = dragSegments('rect', pt(10, 20), pt(110, 70))
+  equal(
+    JSON.stringify(rect),
+    JSON.stringify(finishDraw([], 'rect', pt(10, 20), pt(110, 70))),
+    '완성될 사각형과 같음',
+  )
+  equal(dragSegments('rect', pt(5, 5), pt(5, 5)).length, 4, '아직 안 움직여도 변 4개(길이 0)')
 })
 
 // ---- 가시 영역 다각형 ----
@@ -814,7 +881,7 @@ check('lights: 구체 고르기', () => {
 
 // ---- 선분 데이터 ----
 check('gl-data: packSegments — 칸 채우기', () => {
-  equal(SEGMENT_SLOTS, 20, '칸 수는 벽 최대 개수')
+  equal(SEGMENT_SLOTS, 50, '칸 수는 벽 최대 개수')
   const walls = [seg(1, 2, 3, 4), seg(5, 6, 7, 8)]
   const before = JSON.stringify(walls)
   const packed = packSegments(walls)
@@ -828,10 +895,10 @@ check('gl-data: packSegments — 칸 채우기', () => {
     packSegments([]).every((v) => v === 0),
     '벽이 없으면 전부 0',
   )
-  const many = Array.from({ length: 25 }, (_, i) => seg(i, i, i + 1, i + 1))
+  const many = Array.from({ length: 55 }, (_, i) => seg(i, i, i + 1, i + 1))
   const packedMany = packSegments(many)
-  equal(packedMany.length, SEGMENT_SLOTS * 4, '25개여도 길이는 그대로')
-  equal(packedMany[19 * 4], 19, '20번째 칸까지만 쓰임')
+  equal(packedMany.length, SEGMENT_SLOTS * 4, '55개여도 길이는 그대로')
+  equal(packedMany[49 * 4], 49, '50번째 칸까지만 쓰임')
   equal(JSON.stringify(walls), before, '입력은 바뀌지 않음')
 })
 
@@ -925,7 +992,8 @@ check('gl-data: shadowFraction — 막힘의 기본 모양', () => {
   )
   const empty = packSegments([])
   assert(
-    Number.isFinite(shadowFraction(pt(1, 1), samples, [seg(5, 5, 5, 5)])) && empty.length === 80,
+    Number.isFinite(shadowFraction(pt(1, 1), samples, [seg(5, 5, 5, 5)])) &&
+      empty.length === SEGMENT_SLOTS * 4,
     '길이 0 인 벽에서도 유한한 값',
   )
 })
