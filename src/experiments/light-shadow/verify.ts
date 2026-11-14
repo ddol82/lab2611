@@ -698,6 +698,45 @@ check('collision: 벽과 구체가 함께 있어도 임의의 이동이 둘 다 
   assert(checked > 150, `지킬 수 있는 배치가 충분히 검사됨 (${checked})`)
 })
 
+check(
+  'collision: 사각형 겉면을 따라 미끄러져 모서리를 돌아 목표까지 간다 (모서리에서 걸리지 않음)',
+  () => {
+    const box = { width: 1024, height: 686 }
+    const rect = [
+      seg(500, 200, 800, 200),
+      seg(800, 200, 800, 420),
+      seg(800, 420, 500, 420),
+      seg(500, 420, 500, 200),
+    ]
+    const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y)
+    /** 한 프레임씩 목표에 다가가는 것을 `frames` 번 */
+    const follow = (start: Point, target: Point, lightSize: number, frames: number): Point => {
+      let position = start
+      for (let i = 0; i < frames; i++) {
+        position = moveOrb(position, approach(position, target, 1 / 60), lightSize, rect, box)
+      }
+      return position
+    }
+    // 겉면에 붙은 채 모서리 쪽으로 미끄러져야 하고, 목표가 모서리 바로 너머(몇 px 비껴남)여도 돌아가 닿아야 한다
+    const cases: { name: string; start: Point; target: Point }[] = [
+      { name: '왼쪽 면 → 오른쪽 아래', start: pt(488, 300), target: pt(950, 440) },
+      { name: '왼쪽 면 → 바로 아래(모서리 비껴남)', start: pt(488, 300), target: pt(560, 470) },
+      { name: '위쪽 면 → 오른쪽 위', start: pt(650, 188), target: pt(840, 100) },
+      { name: '오른쪽 면 → 아래쪽', start: pt(812, 300), target: pt(700, 520) },
+      { name: '아래쪽 면 → 왼쪽', start: pt(650, 432), target: pt(300, 330) },
+    ]
+    for (const lightSize of [0, 30]) {
+      for (const { name, start, target } of cases) {
+        const end = follow(start, target, lightSize, 600)
+        assert(
+          dist(end, target) < 1,
+          `${name} (크기 ${lightSize}): 목표 ${JSON.stringify(target)} 에 못 닿고 ${JSON.stringify(end)} 에서 멈춤`,
+        )
+      }
+    }
+  },
+)
+
 // ---- 구체가 목표에 다가가는 움직임 ----
 check('follow: 목표에 다가가는 움직임 — 멀수록 빠르고 가까울수록 느림', () => {
   const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y)
