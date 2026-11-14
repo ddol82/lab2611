@@ -35,4 +35,7 @@ for (const e of experiments) {
   slugById.set(e.id, e.slug)
 }
 
+/** 홈 목록에 보여 줄 실험: `enabled: false` 로 숨긴 것은 뺀다 */
+export const listedExperiments = experiments.filter((e) => e.enabled !== false)
+
 export const findExperiment = (slug: string | undefined) => experiments.find((e) => e.slug === slug)
