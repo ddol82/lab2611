@@ -9,10 +9,10 @@ export interface Segment {
   b: Point
 }
 
-/** 이보다 짧게 끝난 드래그는 벽을 만들지 않고 클릭으로 본다 (px) */
+/** 이보다 짧게 끝난 드래그는 벽을 만들지 않는다 (px) */
 export const MIN_WALL_LENGTH = 4
 /** 벽의 최대 개수 (기본 벽 포함) */
-export const MAX_WALLS = 20
+export const MAX_WALLS = 50
 /** 클릭한 자리가 벽으로 인정되는 거리 (px). 벽 굵기의 절반 + 여유 */
 export const HIT_TOLERANCE = 6
 
@@ -90,15 +90,52 @@ export function wallAt(walls: readonly Segment[], p: Point, tolerance = HIT_TOLE
   return best
 }
 
+/** 그릴 수 있는 모양. 선은 벽 1개, 사각형은 네 변(벽 4개) */
+export type DrawShape = 'line' | 'rect'
+
+/** 모양 하나를 그리는 데 필요한 벽(칸)의 수 */
+export function wallsNeeded(shape: DrawShape): number {
+  return shape === 'rect' ? 4 : 1
+}
+
+/** 벽이 `count` 개일 때 그 모양을 더 그릴 수 있는지 (최대 `MAX_WALLS` 개) */
+export function canDraw(count: number, shape: DrawShape): boolean {
+  return count + wallsNeeded(shape) <= MAX_WALLS
+}
+
 /**
- * 드래그가 끝났을 때의 새 벽 목록. 시작점에서 끝점까지가 `MIN_WALL_LENGTH` 이상이면 그 벽을 더하되
- * 벽이 이미 `MAX_WALLS` 개 이상이면 더하지 않고, 더 짧으면 클릭으로 보고
- * 끝점 자리의 벽 하나를 지운다(없으면 그대로). 입력은 바꾸지 않는다.
+ * 드래그 시작점과 끝점으로 만들 선분들. 선은 한 개, 사각형은 시작점이 한 꼭짓점이고 끝점이 반대
+ * 꼭짓점인 네 변이다(시작점에서 가로로 먼저 가서 한 바퀴 돌아 시작점으로 돌아온다).
+ * 너무 짧은지는 따지지 않는다. 그리는 중의 미리보기에도 쓴다.
  */
-export function finishDrag(walls: readonly Segment[], from: Point, to: Point): Segment[] {
-  if (Math.hypot(to.x - from.x, to.y - from.y) >= MIN_WALL_LENGTH) {
-    return walls.length >= MAX_WALLS ? [...walls] : [...walls, { a: from, b: to }]
-  }
-  const hit = wallAt(walls, to)
+export function dragSegments(shape: DrawShape, from: Point, to: Point): Segment[] {
+  if (shape === 'line') return [{ a: from, b: to }]
+  const corners = [from, { x: to.x, y: from.y }, to, { x: from.x, y: to.y }]
+  return corners.map((a, i) => ({ a, b: corners[(i + 1) % 4] }))
+}
+
+/**
+ * 그리기가 끝났을 때의 새 벽 목록. 모양이 너무 짧거나(선은 길이, 사각형은 가로·세로 모두
+ * `MIN_WALL_LENGTH` 미만) 벽 칸이 모자라면 아무것도 더하지 않는다. 입력은 바꾸지 않는다.
+ */
+export function finishDraw(
+  walls: readonly Segment[],
+  shape: DrawShape,
+  from: Point,
+  to: Point,
+): Segment[] {
+  const width = Math.abs(to.x - from.x)
+  const height = Math.abs(to.y - from.y)
+  const longEnough =
+    shape === 'rect'
+      ? width >= MIN_WALL_LENGTH && height >= MIN_WALL_LENGTH
+      : Math.hypot(width, height) >= MIN_WALL_LENGTH
+  if (!longEnough || !canDraw(walls.length, shape)) return [...walls]
+  return [...walls, ...dragSegments(shape, from, to)]
+}
+
+/** 점 p 자리의 벽 하나를 지운 새 벽 목록 (삭제 도구). 그 자리에 벽이 없으면 그대로. 입력은 바꾸지 않는다 */
+export function eraseAt(walls: readonly Segment[], p: Point): Segment[] {
+  const hit = wallAt(walls, p)
   return walls.filter((_, index) => index !== hit)
 }

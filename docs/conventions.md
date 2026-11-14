@@ -8,7 +8,7 @@
   한쪽만 바꾸면 타입 체크나 빌드 중 하나가 깨집니다.
 - 예외: `src/registry.ts` 의 `import.meta.glob('./experiments/*/...')` 는 상대 경로를 유지합니다.
   실험 폴더를 자동으로 찾는 패턴이고, slug 추출이 이 경로 모양에 의존합니다.
-- 예외: `src/experiments/dungeon-generator/` 와 `src/experiments/big-number/` 의 로직 `.ts` 파일은 Node 로 직접 실행해 검증하므로(`@/` 를 Node 가 모름)
+- 예외: `src/experiments/dungeon-generator/` 와 `src/experiments/big-number/` 의 로직 `.ts` 파일(`light-shadow` 의 순수 파일도 같다)은 Node 로 직접 실행해 검증하므로(`@/` 를 Node 가 모름)
   같은 폴더 안에서 확장자를 붙인 상대 경로(`./rng.ts`)로 import 합니다. 화면 `.tsx` 는 `@/` 별칭을 씁니다.
 
 ## 던전 생성기 검증
@@ -38,10 +38,10 @@ npm run verify:big-number
 - 화면(강화 배율 선택, 롱터치 반복, 재화 입력, 더미1·더미2 치기와 각 칸의 [더미 초기화]/전체 [초기화])은 이 검사가 아니라 브라우저에서 확인합니다. 무한 공격력처럼 클릭으로 닿을 수 없는 최대 레벨(비용 한계)은 로직 검사로만 확인합니다.
 - 설계: [docs/designs/2026-11-10-big-number-design.md](designs/2026-11-10-big-number-design.md), 스탯과 더미: [docs/designs/2026-11-11-big-number-stats-design.md](designs/2026-11-11-big-number-stats-design.md), 더미2: [docs/designs/2026-11-12-big-number-dummy2-design.md](designs/2026-11-12-big-number-dummy2-design.md)
 
-## 빛과 그림자 검증
+## 빛과 그림자 테스트 검증
 
 ```bash
-npm run verify:light-shadow
+npm run verify:light-shadow-test
 ```
 
 - 선분 계산(거리, 반직선과 선분의 교점, 두 선분의 교점), 벽 그리기·지우기 판정(4px 미만 드래그는 클릭, 벽은 최대 20개), 광원에서 보이는 영역의 다각형, 광원 원판 위의 점들, 구체 충돌(벽·화면 가장자리·다른 추가 광원에 막혀 미끄러짐, 빠른 이동에서도 벽을 안 뚫음, 겹치면 밀려남), 구체가 목표에 다가가는 움직임(점점 느려짐, 프레임 속도와 무관), 기본 벽을 확인합니다. 새 도구 없이 Node 가 TypeScript 를 바로 실행합니다.
@@ -51,6 +51,20 @@ npm run verify:light-shadow
 - 광원이 벽에 닿아 있으면 그 벽은 투명하게 봅니다(그리던 벽의 끝에 마우스가 있어도 빛이 사라지지 않게). 계산 파일(`geometry.ts`, `visibility.ts`, `walls.ts`)은 `@/` 대신 `./x.ts` 로 import 합니다.
 - `npm run check` 에 포함돼 있습니다. 번지는 그림자(광원 크기 슬라이더), 벽 그리기·클릭으로 지우기, [벽 모두 지우기]/[기본 벽으로], 옵션 영역 접고 펴기, 광원 개수 −/+, 기본 광원 켜기/끄기(꺼지면 회색 구체), 마우스 따라가기는 이 검사가 아니라 브라우저에서 확인합니다.
 - 설계: [docs/designs/2026-11-14-light-shadow-design.md](designs/2026-11-14-light-shadow-design.md), 구체 충돌과 벽 20개 제한: [docs/designs/2026-11-14-light-shadow-collision-design.md](designs/2026-11-14-light-shadow-collision-design.md), 추가 광원(0~5개, 끌어서 옮기기): [docs/designs/2026-11-14-light-shadow-extra-lights-design.md](designs/2026-11-14-light-shadow-extra-lights-design.md)
+
+## 빛과 그림자 검증
+
+```bash
+npm run verify:light-shadow
+```
+
+- 셰이더를 그대로 옮긴 CPU 판(`gl-data.ts`)을 확인합니다. 선분을 셰이더에 넘기는 데이터 채우기(남는 칸은 0, 50개 초과는 무시), 선분과 선분이 가로지르는지(`segmentBlocks`), 광원 점들 가운데 막히지 않는 비율(`shadowFraction`: 광원 점 하나는 기존 `verify.ts` 의 기준 구현과 300가지에서, 51개는 점마다 센 비율과 100가지에서, 다각형 안·밖과 200가지에서 일치), 벤치마크 도우미(프레임 시간 요약, 흰 빛이 매 프레임 움직이는 경로, 두 이미지의 차이)를 봅니다. 새 도구 없이 Node 가 TypeScript 를 바로 실행합니다.
+- 벽 팔레트(`geometry.ts`)를 확인합니다. 선은 짧으면 아무것도 안 만들고(벽 위를 짧게 눌러도 안 지워짐), 사각형은 가로·세로가 모두 4px 이상일 때 네 변을 만들며 끌기 방향과 상관없이 변이 닫히고, 벽 칸이 4개 미만이면 통째로 안 만들고(벽은 최대 50개), 삭제 도구는 누른 자리의 벽 하나만 지웁니다.
+- 구체 움직임(`collision.ts`, `follow.ts`)도 확인합니다. 사각형 겉면을 따라 미끄러져 모서리를 돌아 목표에 닿는지(모서리 앞에서 안 멈춤), 벽에 막혀 서 있다가 벽이 바뀌는 순간 목표가 제자리로 바뀌어 벽이 지워져도 그 자리에 남는지를 봅니다.
+- 셰이더(`gl-shaders.ts`)와 그리기(`gl-renderer.ts`)는 Node 에서 못 돌립니다. 브라우저에서 옵션 패널의 **[화면 비교]** 로 같은 장면을 Canvas 2D 와 WebGL 로 그려 픽셀 차이를 잽니다(켜 두면 3초마다 다시 재고, **[화면 비교 숨기기]** 로 끕니다). 장면마다 평균 차이가 0.5/255 안팎, 16 넘게 다른 픽셀이 1% 안쪽이면 눈에 띄지 않는 차이로 봅니다(첫 측정: 평균 0.14~0.40, 크게 다른 픽셀 0.01~0.62%). 전환, 벤치마크, 컨텍스트 소실 시 Canvas 2D 로 돌아가는 것도 브라우저에서 확인합니다.
+- `verify.ts` 의 앞부분은 이 폴더로 복사해 온 계산 파일(`geometry`, `visibility`, `collision`, `follow`, `lights`, `walls`)의 검사(`빛과 그림자 테스트` 의 검사를 복사한 것), 뒷부분이 위 검사입니다. 실험끼리 코드를 공유하지 않아서 복사본은 따로 관리합니다.
+- `npm run check` 에 포함돼 있습니다.
+- 설계: [docs/designs/2026-11-14-light-shadow-gl-design.md](designs/2026-11-14-light-shadow-gl-design.md)
 
 ## 커밋
 
@@ -69,7 +83,7 @@ npm run verify:light-shadow
   npm run format        # 전체 포맷 적용
   npm run format:check  # 검사만
   npm run lint
-  npm run check         # lint + format:check + verify:dungeon + verify:big-number + verify:light-shadow + build 를 한 번에
+  npm run check         # lint + format:check + verify:dungeon + verify:big-number + verify:light-shadow-test + verify:light-shadow + build 를 한 번에
   npm run check:release # check + 취약점 검사 (main 병합 전 확인용, docs/security.md 참고)
   ```
 

@@ -22,3 +22,20 @@ export function approach(from: Point, target: Point, dt: number): Point {
   const fraction = 1 - Math.exp(-dt / FOLLOW_TIME)
   return { x: from.x + dx * fraction, y: from.y + dy * fraction }
 }
+
+/** 한 프레임에 이만큼(px)도 못 움직였으면 막힌 것으로 본다. 벽을 따라 미끄러지는 것은 이보다 많이 움직인다 */
+export const STUCK_MOVE = 0.01
+
+/**
+ * 구체가 `from` 에서 `goal` 로 가려다 `moved` 에 닿은 뒤의 목표. 가려는 거리는 충분한데(`SNAP_DISTANCE` 초과)
+ * 거의 못 움직였으면(`STUCK_MOVE` 이하) 벽이나 다른 구체에 막힌 것이니, 목표를 지금 자리로 바꾼다.
+ * 그러면 막고 있던 벽이 지워져도 구체는 멈춘 자리에 그대로 남고, 마우스가 다시 움직여 새 목표가 정해져야 다시 따라간다.
+ * 매 프레임이 아니라 벽이 바뀌는 순간에만 쓴다(벽 모서리를 돌며 천천히 미끄러지는 중에 멈추지 않게).
+ * 막히지 않았으면 목표를 그대로 돌려준다(같은 객체).
+ */
+export function targetAfterMove(target: Point, from: Point, goal: Point, moved: Point): Point {
+  const wanted = Math.hypot(goal.x - from.x, goal.y - from.y)
+  const got = Math.hypot(moved.x - from.x, moved.y - from.y)
+  if (wanted > SNAP_DISTANCE && got <= STUCK_MOVE) return { x: moved.x, y: moved.y }
+  return target
+}

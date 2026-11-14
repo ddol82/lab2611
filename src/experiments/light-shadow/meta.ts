@@ -1,10 +1,9 @@
 import type { ExperimentMeta } from '@/types'
 
 export default {
-  id: 6,
+  id: 7,
   title: '빛과 그림자',
-  description:
-    '마우스를 따라다니는 빛과 끌어서 옮기는 색 광원들이 직접 그린 벽에 막혀 그림자를 만드는 Canvas 2D 실험',
-  tags: ['canvas', 'light'],
+  description: '같은 빛과 그림자를 Canvas 2D 와 WebGL 로 그려 전환하며 성능을 비교하는 실험',
+  tags: ['webgl', 'canvas', 'light'],
   date: '2026-11-14',
 } satisfies ExperimentMeta

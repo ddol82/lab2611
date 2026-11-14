@@ -1,22 +1,27 @@
 import { WALL_HALF_THICKNESS, orbRadius } from '@/experiments/light-shadow/collision'
-import type { Point, Segment } from '@/experiments/light-shadow/geometry'
+import {
+  dragSegments,
+  type DrawShape,
+  type Point,
+  type Segment,
+} from '@/experiments/light-shadow/geometry'
 import { lightSamples, visibilityPolygon } from '@/experiments/light-shadow/visibility'
 
 /** 빛이 하나도 안 닿는 곳에 남는 밝기 */
-const AMBIENT = 'rgb(14, 16, 26)'
+export const AMBIENT = 'rgb(14, 16, 26)'
 /** 마우스를 따라다니는 흰 빛의 색 (r, g, b) */
 export const LIGHT_RGB = '255, 236, 200'
 /** 광원에서 반지름의 35% 떨어진 곳의 빛 밝기(약 55%) */
-const MID_BRIGHTNESS = 0.55
+export const MID_BRIGHTNESS = 0.55
 /** 바닥 색과 격자 */
-const FLOOR = 'rgb(180, 184, 204)'
-const GRID_COLOR = 'rgba(70, 78, 110, 0.35)'
-const GRID_SIZE = 40
-const WALL_COLOR = 'rgba(190, 198, 230, 0.6)'
-const WALL_WIDTH = WALL_HALF_THICKNESS * 2
-const DRAG_COLOR = 'rgba(124, 156, 255, 0.95)'
+export const FLOOR = 'rgb(180, 184, 204)'
+export const GRID_COLOR = 'rgba(70, 78, 110, 0.35)'
+export const GRID_SIZE = 40
+export const WALL_COLOR = 'rgba(190, 198, 230, 0.6)'
+export const WALL_WIDTH = WALL_HALF_THICKNESS * 2
+export const DRAG_COLOR = 'rgba(124, 156, 255, 0.95)'
 /** 벽이 가득 차서 새 벽이 안 만들어질 때의 미리보기 색 */
-const DRAG_FULL_COLOR = 'rgba(255, 110, 110, 0.95)'
+export const DRAG_FULL_COLOR = 'rgba(255, 110, 110, 0.95)'
 
 /**
  * 빛 작업용 캔버스의 해상도 비율(화면 캔버스 대비). 광원에 크기가 있으면 그림자 경계가 어차피 부드러워서
@@ -26,9 +31,11 @@ export function lightLayerScale(lightSize: number): number {
   return lightSize > 0 ? 0.5 : 1
 }
 
+/** 끌고 있는 중인 모양: 시작점, 지금 위치, 선인지 사각형인지 */
 export interface Drag {
   from: Point
   to: Point
+  shape: DrawShape
 }
 
 /** 광원 하나: 위치와 빛의 색 `'r, g, b'`. 꺼져 있으면(`lit` 이 false) 빛을 내지 않고 구체만 회색으로 보인다 */
@@ -39,8 +46,8 @@ export interface LightSource {
 }
 
 /** 꺼진 광원의 구체 색 (빛을 내지 않는 회색)과 테두리 */
-const OFF_ORB_FILL = 'rgb(122, 126, 138)'
-const OFF_ORB_STROKE = 'rgba(20, 22, 30, 0.6)'
+export const OFF_ORB_FILL = 'rgb(122, 126, 138)'
+export const OFF_ORB_STROKE = 'rgba(20, 22, 30, 0.6)'
 
 /**
  * 빛 작업용 캔버스들. `each[i]` 는 i 번째 광원이 만드는 빛(그림자와 거리에 따른 어두워짐), `composite` 는 그것들과 남는 밝기를 합친 것.
@@ -70,8 +77,8 @@ export interface Scene {
   walls: readonly Segment[]
   /** 벽이 바뀔 때마다 오르는 번호. 광원별 빛을 다시 그릴지 가르는 데 쓴다 */
   wallsVersion: number
-  /** 벽이 가득 차서 지금 그리는 벽이 만들어지지 않는 상태 */
-  wallsFull: boolean
+  /** 벽 칸이 모자라서 지금 끌고 있는 모양이 만들어지지 않는 상태 (미리보기를 빨갛게 보인다) */
+  dragBlocked: boolean
   drag: Drag | null
 }
 
@@ -89,7 +96,7 @@ function strokeSegment(ctx: CanvasRenderingContext2D, s: Segment) {
 }
 
 /** `'r, g, b'` 를 반지름의 35% 떨어진 곳에서의 색(`MID_BRIGHTNESS` 배)으로 */
-function midColor(rgb: string): string {
+export function midColor(rgb: string): string {
   return rgb
     .split(', ')
     .map((v) => Math.round(Number(v) * MID_BRIGHTNESS))
@@ -209,7 +216,7 @@ function paintLights(scene: Scene, radius: number) {
 
 /** 한 장면을 그린다: 바닥 → (빛으로 곱해 밝기를 입힘) → 벽 → 그리는 중인 벽 → 빛나는 구체 */
 export function drawScene(scene: Scene) {
-  const { ctx, layers, width, height, dpr, lights, lightSize, walls, wallsFull, drag } = scene
+  const { ctx, layers, width, height, dpr, lights, lightSize, walls, dragBlocked, drag } = scene
   const radius = 0.45 * Math.hypot(width, height)
   paintLights(scene, radius)
 
@@ -242,9 +249,9 @@ export function drawScene(scene: Scene) {
   if (drag !== null) {
     ctx.save()
     ctx.setLineDash([6, 6])
-    ctx.strokeStyle = wallsFull ? DRAG_FULL_COLOR : DRAG_COLOR
+    ctx.strokeStyle = dragBlocked ? DRAG_FULL_COLOR : DRAG_COLOR
     ctx.lineWidth = 2
-    strokeSegment(ctx, { a: drag.from, b: drag.to })
+    for (const side of dragSegments(drag.shape, drag.from, drag.to)) strokeSegment(ctx, side)
     ctx.restore()
   }
 
