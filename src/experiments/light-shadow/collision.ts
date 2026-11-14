@@ -22,6 +22,14 @@ export function orbRadius(lightSize: number): number {
   return Math.max(MIN_ORB_RADIUS, lightSize)
 }
 
+/** 추가 광원끼리 구체가 맞닿지 않도록 더 두는 간격 (px). 번지는 빛(글로우)이 붙어 보이지 않게 한다 */
+export const ORB_GAP = 7
+
+/** 같은 크기의 두 구체 중심 사이의 최소 거리: 구체 지름 + `ORB_GAP` */
+export function lightsApart(lightSize: number): number {
+  return 2 * orbRadius(lightSize) + ORB_GAP
+}
+
 /** 구체 중심이 벽의 가운데 선분에서 떨어져야 하는 거리 */
 function reachOf(lightSize: number): number {
   return orbRadius(lightSize) + WALL_HALF_THICKNESS
@@ -41,15 +49,19 @@ function confinePoint(p: Point, radius: number, bounds: Bounds): Point {
  * 벽과 겹친 구체를 가장 가까운 빈자리로 민다. 구체 중심은 벽의 가운데 선분에서 충돌 반지름 이상,
  * 화면 가장자리에서 구체 반지름 이상 떨어진다. 벽 위에 정확히 있으면 벽에 수직인 쪽으로 민다.
  * 길이 0 인 벽은 무시한다. 이미 빈자리면 그대로(가장자리 안으로만 가둔다).
+ * `others` 는 같은 크기의 다른 구체들의 중심이다. 구체끼리도 중심이 `lightsApart`(지름 + `ORB_GAP`) 이상 떨어지도록 밀되
+ * 다른 구체는 움직이지 않는다(정확히 겹치면 오른쪽으로 민다).
  */
 export function pushOut(
   position: Point,
   lightSize: number,
   walls: readonly Segment[],
   bounds: Bounds,
+  others: readonly Point[] = [],
 ): Point {
   const radius = orbRadius(lightSize)
   const reach = reachOf(lightSize)
+  const apart = lightsApart(lightSize)
   let p = confinePoint(position, radius, bounds)
   for (let iteration = 0; iteration < MAX_PUSH_ITERATIONS; iteration++) {
     let moved = false
@@ -65,6 +77,14 @@ export function pushOut(
       p = { x: p.x + nx * (reach - gap), y: p.y + ny * (reach - gap) }
       moved = true
     }
+    for (const other of others) {
+      const gap = Math.hypot(p.x - other.x, p.y - other.y)
+      if (gap >= apart - OVERLAP_SLACK) continue
+      const nx = gap > 1e-9 ? (p.x - other.x) / gap : 1
+      const ny = gap > 1e-9 ? (p.y - other.y) / gap : 0
+      p = { x: p.x + nx * (apart - gap), y: p.y + ny * (apart - gap) }
+      moved = true
+    }
     p = confinePoint(p, radius, bounds)
     if (!moved) break
   }
@@ -75,6 +95,7 @@ export function pushOut(
  * 구체를 목표 쪽으로 최대한 옮긴다. 먼저 겹침을 풀고, 3px 이하의 걸음으로 나눠 걸으며 걸음마다 겹침을 푼다
  * (그래서 벽에 막혀 벽을 따라 미끄러지고, 빠른 이동에서도 얇은 벽을 건너뛰지 않는다).
  * 한 걸음에 거의 못 움직이면(벽에 밀려 제자리) 막힌 것이니 멈춘다. 마우스를 따라다니는 구체라서 프레임마다 부른다.
+ * `others`(다른 구체들의 중심)에도 벽처럼 막혀 둘레를 따라 미끄러진다.
  */
 export function moveOrb(
   from: Point,
@@ -82,8 +103,9 @@ export function moveOrb(
   lightSize: number,
   walls: readonly Segment[],
   bounds: Bounds,
+  others: readonly Point[] = [],
 ): Point {
-  let p = pushOut(from, lightSize, walls, bounds)
+  let p = pushOut(from, lightSize, walls, bounds, others)
   for (let i = 0; i < MAX_STEPS; i++) {
     const dx = target.x - p.x
     const dy = target.y - p.y
@@ -95,6 +117,7 @@ export function moveOrb(
       lightSize,
       walls,
       bounds,
+      others,
     )
     const moved = Math.hypot(next.x - p.x, next.y - p.y)
     p = next
