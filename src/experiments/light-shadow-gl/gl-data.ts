@@ -1,4 +1,4 @@
-import { MAX_WALLS, type Point, type Segment } from '../light-shadow/geometry.ts'
+import { MAX_WALLS, type Point, type Segment } from './geometry.ts'
 
 /** 셰이더에 넘기는 선분 칸의 수. 벽은 최대 `MAX_WALLS` 개라서 그만큼이면 충분하다 */
 export const SEGMENT_SLOTS = MAX_WALLS

@@ -1,4 +1,4 @@
-import { SAMPLE_COUNT } from '@/experiments/light-shadow/visibility'
+import { SAMPLE_COUNT } from '@/experiments/light-shadow-gl/visibility'
 import { SEGMENT_SLOTS } from './gl-data'
 
 /** 화면을 정점 3개로 덮는 큰 삼각형 (버퍼 불필요, `webgl-triangle` 과 같은 방식) */

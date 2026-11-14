@@ -1,5 +1,5 @@
-import type { Point } from '../light-shadow/geometry.ts'
-import type { Bounds } from '../light-shadow/visibility.ts'
+import type { Point } from './geometry.ts'
+import type { Bounds } from './visibility.ts'
 
 /** 프레임 시간 요약 (ms) */
 export interface FrameStats {

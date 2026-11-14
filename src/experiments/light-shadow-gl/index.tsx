@@ -1,21 +1,21 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { useAnimationLoop } from '@/hooks/useAnimationLoop'
 import { useCanvas } from '@/hooks/useCanvas'
-import { moveOrb } from '@/experiments/light-shadow/collision'
-import { approach } from '@/experiments/light-shadow/follow'
+import { moveOrb } from '@/experiments/light-shadow-gl/collision'
+import { approach } from '@/experiments/light-shadow-gl/follow'
 import {
   MAX_WALLS,
   finishDrag,
   type Point,
   type Segment,
-} from '@/experiments/light-shadow/geometry'
+} from '@/experiments/light-shadow-gl/geometry'
 import {
   LIGHT_RGB,
   createLightLayers,
   drawScene,
   type Drag,
   type LightLayers,
-} from '@/experiments/light-shadow/render'
+} from '@/experiments/light-shadow-gl/render'
 import {
   EXTRA_LIGHT_COLORS,
   MAX_EXTRA_LIGHTS,
@@ -23,8 +23,8 @@ import {
   pickLight,
   removeLight,
   type ExtraLight,
-} from '@/experiments/light-shadow/lights'
-import { defaultWalls } from '@/experiments/light-shadow/walls'
+} from '@/experiments/light-shadow-gl/lights'
+import { defaultWalls } from '@/experiments/light-shadow-gl/walls'
 import { benchLightPosition, compareImages, summarize, type FrameStats } from './bench'
 import { createGlRenderer, type GlRenderer } from './gl-renderer'
 import styles from './LightShadowGl.module.css'

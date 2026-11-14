@@ -28,7 +28,7 @@
 - **한계 보기**(부하 슬라이더로 벽을 늘리기, 장치 값 패널). 이번에는 넣지 않고 나중에 따로 살펴본다. (사용자)
 - 도형 벽(사각형·원), 광원마다 설정, 새 시각 효과. 기존과 같은 모습을 만드는 것이 목적이다.
 - 픽셀 하나까지 같은 그림. 눈에 띄지 않는 차이(그림자 경계 한 픽셀, 구체 가장자리 보간)는 허용한다.
-- 기존 `light-shadow` 코드 변경. 단, WebGL 쪽이 색 상수를 같이 쓰도록 `render.ts` 의 상수에 `export` 만 붙인다(동작 불변).
+- 기존 `light-shadow` 코드 변경, 그리고 실험끼리 코드를 나눠 쓰는 것. 필요한 계산·그리기 파일은 이 실험 폴더로 복사해서 따로 관리한다. (사용자: "실험 간의 자원 공유는 딱히 하고 싶지 않다")
 - 모바일·터치, 저장. 기존 실험과 같다.
 
 ## 접근
@@ -85,7 +85,8 @@
 - `gl-renderer.ts`: 컨텍스트·프로그램·텍스처·프레임버퍼 만들기와 해제, 광원별 텍스처 캐시, `draw(scene)`, 타이머 쿼리. `@/` 별칭 사용. StrictMode 재마운트에서는 `loseContext()` 를 부르지 않고 만든 리소스만 해제한다([experiments.md](../experiments.md)).
 - `bench.ts` (순수): 프레임 시간 목록에서 평균·최대 구하기.
 - `index.tsx`: 화면. 기존 `light-shadow/index.tsx` 의 상호작용(따라가기, 벽 그리기·지우기, 광원 끌기, 개수 −/+, 기본 광원, 접기)을 옮기고 전환·성능 패널을 더한다.
-  **기존 코드를 공용으로 빼지 않고 복사한다**: 비교 기준인 기존 실험이 바뀌지 않아야 하기 때문이다. 대신 충돌·따라가기·기하·광원·기본 벽·Canvas 2D 그리기(`drawScene`)는 `@/experiments/light-shadow/...` 에서 가져다 쓴다.
+  충돌·따라가기·기하·가시 영역·광원·기본 벽·Canvas 2D 그리기(`collision.ts`, `follow.ts`, `geometry.ts`, `visibility.ts`, `lights.ts`, `walls.ts`, `render.ts`)도 기존 `light-shadow` 에서 이 폴더로 **복사해서 따로 관리한다.** 실험끼리 자원을 공유하지 않는다는 사용자의 결정이라, 기존 실험이 바뀌어도 이쪽은 안 바뀌고 반대도 같다. 복사한 파일의 검사도 이 폴더 `verify.ts` 앞부분에 복사해 둔다. `render.ts` 복사본에는 셰이더가 색 상수를 읽도록 `export` 가 붙어 있다.
+  (처음에는 기존 모듈을 가져다 쓰고 상수에 `export` 만 붙이는 것으로 구현했다가, 사용자가 공유하지 않기로 해서 복사로 바꿨다.)
 - `LightShadowGl.module.css`, `meta.ts`, `verify.ts`. `package.json` 에 `verify:light-shadow-gl` 을 더하고 `check` 에 넣는다. `docs/conventions.md`, `docs/branching.md`, `README.md` 의 목록을 갱신한다.
 - 새 브랜치: `feature/light-shadow-gl` (develop 에서).
 
@@ -98,7 +99,7 @@
   - 벤치 요약: 평균·최대, 빈 목록.
 - **브라우저**(자동으로 확인할 수 없는 부분)
   - **화면 비교**: 같은 장면을 Canvas 2D 와 WebGL 로 그려 읽어 낸 픽셀의 차이(평균 절대 차이와 크게 다른 픽셀 비율)를 장면마다 잰다. 장면: 점광원 기본 벽, 번짐 30, 색 광원 3개, 기본 광원 끔, 직접 그린 벽. 허용 기준은 처음 재어 보고 정한다.
-  - 기존 `light-shadow` 가 바뀌지 않았는지(`render.ts` 에 `export` 만 붙인 것): 광원 0개일 때 픽셀 해시가 변경 전과 같다.
+  - 기존 `light-shadow` 가 바뀌지 않았는지: `git diff develop -- src/experiments/light-shadow` 가 비어 있다. 복사본의 Canvas 2D 그림이 원본과 같은지: 새로 불러온 직후 같은 창 크기에서 캔버스 픽셀 해시가 같다.
   - 전환, 벤치마크, 실시간 수치, 컨텍스트 소실 시 Canvas 2D 로 전환(`WEBGL_lose_context` 로 흉내), 콘솔 오류 없음.
 
 ## 위험

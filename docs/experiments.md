@@ -29,6 +29,7 @@
 
 ## 작성 시 주의
 
+- **실험끼리 코드를 공유하지 않기:** 한 실험 폴더는 다른 실험 폴더를 import 하지 않습니다. 비슷한 계산이 필요하면 파일을 복사해서 그 실험 안에서 따로 관리합니다(공용 훅 `src/hooks/` 와 `src/types` 는 예외). 예: `light-shadow-gl` 은 `light-shadow` 의 계산·그리기 파일을 복사해 씁니다.
 - **WebGL 정리:** StrictMode 가 같은 canvas 를 재마운트하므로 cleanup 에서 `loseContext()` 를 부르지 않습니다.
   우리가 만든 프로그램/셰이더/버퍼만 해제합니다.
 - **프레임마다 React state 를 쓰지 않기:** 게임/애니메이션 상태는 `useRef` 에 두고 canvas 에 직접 그립니다.

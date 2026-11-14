@@ -10,6 +10,8 @@
 
 **설계:** [2026-11-14-light-shadow-gl-design.md](2026-11-14-light-shadow-gl-design.md)
 
+> **구현 후 바뀐 점:** 작업을 끝낸 뒤 사용자가 "실험 간의 자원 공유는 하지 않는다"고 해서, 아래의 `@/experiments/light-shadow/...` 가져오기와 기존 `render.ts` 상수 `export` 는 **적용하지 않았다.** 필요한 파일(`geometry`, `visibility`, `collision`, `follow`, `lights`, `walls`, `render`)을 `light-shadow-gl` 폴더로 복사해 쓰고, 기존 `light-shadow` 는 한 줄도 바뀌지 않았다. `verify.ts` 도 기존 검사를 복사한 앞부분 + 이 실험의 검사로 합쳤다(44개). 계획 본문은 당시 기록이라 그대로 둔다.
+
 ## 전체 조건
 
 - 브랜치 `feature/light-shadow-gl`(develop 에서, 만들어 둠). **커밋은 사용자가 요청할 때만** 한다(그래서 계획에 커밋 단계가 없다). 커밋 메시지는 한글, 끝에 `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`.
