@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react'
 import { useAnimationLoop } from '@/hooks/useAnimationLoop'
 import { useCanvas } from '@/hooks/useCanvas'
 import { moveOrb } from '@/experiments/light-shadow/collision'
@@ -137,6 +137,8 @@ export default function LightShadowGl() {
   const [whiteOn, setWhiteOn] = useState(true)
   const [controlsOpen, setControlsOpen] = useState(true)
   const [tool, setTool] = useState<Tool>('line')
+  // 벽 전체 지우기·기본 벽으로는 실수로 누르기 쉬워서, 평소엔 [초기화] 버튼 하나만 보이고 눌러야 펼쳐진다
+  const [resetOpen, setResetOpen] = useState(false)
   // 지금 그리는 renderer. 상태와 같은 값을 ref 에도 둔다(프레임 루프가 읽는다)
   const [renderer, setRenderer] = useState<RendererName>('webgl')
   const rendererRef = useRef<RendererName>('webgl')
@@ -417,6 +419,16 @@ export default function LightShadowGl() {
   const addExtra = () => setExtras(addLight(extras.current, sizeRef.current))
   const removeExtra = () => setExtras(removeLight(extras.current))
 
+  /**
+   * 펼친 [쓰레기통]/[기본 벽으로] 아이콘을 눌렀을 때: 기능을 하고 [초기화] 버튼으로 돌아간다.
+   * [초기화] 를 두 번 빠르게 눌러서(더블클릭) 펼쳐진 아이콘이 바로 눌리는 일은 무시한다
+   */
+  const afterReset = (e: MouseEvent<HTMLButtonElement>, action: () => void) => {
+    if (e.detail > 1) return
+    action()
+    setResetOpen(false)
+  }
+
   const clearWalls = () => setWalls([])
 
   const resetWalls = () => {
@@ -652,36 +664,56 @@ export default function LightShadowGl() {
                 벽 {wallCount} / {MAX_WALLS}
                 {wallCount >= MAX_WALLS && ' (가득 참)'}
               </p>
-              <div className={styles.steppers}>
-                <button
-                  type="button"
-                  className={styles.step}
-                  data-testid="walls-clear"
-                  aria-label="벽 모두 지우기"
-                  title="벽 모두 지우기"
-                  onClick={clearWalls}
-                >
-                  <svg {...ICON_PROPS}>
-                    <path d="M3 6h18" />
-                    <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
-                    <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
-                    <path d="M10 11v6" />
-                    <path d="M14 11v6" />
-                  </svg>
-                </button>
-                <button
-                  type="button"
-                  className={styles.step}
-                  data-testid="walls-reset"
-                  aria-label="기본 벽으로"
-                  title="기본 벽으로"
-                  onClick={resetWalls}
-                >
-                  <svg {...ICON_PROPS}>
-                    <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-                    <path d="M3 3v5h5" />
-                  </svg>
-                </button>
+              <div
+                className={styles.resetZone}
+                onMouseLeave={() => setResetOpen(false)}
+                onBlur={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget)) setResetOpen(false)
+                }}
+              >
+                {resetOpen ? (
+                  <>
+                    <button
+                      type="button"
+                      className={styles.step}
+                      data-testid="walls-clear"
+                      aria-label="벽 모두 지우기"
+                      title="벽 모두 지우기"
+                      onClick={(e) => afterReset(e, clearWalls)}
+                    >
+                      <svg {...ICON_PROPS}>
+                        <path d="M3 6h18" />
+                        <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+                        <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+                        <path d="M10 11v6" />
+                        <path d="M14 11v6" />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.step}
+                      data-testid="walls-reset"
+                      aria-label="기본 벽으로"
+                      title="기본 벽으로"
+                      onClick={(e) => afterReset(e, resetWalls)}
+                    >
+                      <svg {...ICON_PROPS}>
+                        <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                        <path d="M3 3v5h5" />
+                      </svg>
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className={styles.resetOpen}
+                    data-testid="walls-reset-open"
+                    aria-label="벽 초기화 (쓰레기통·기본 벽으로 열기)"
+                    onClick={() => setResetOpen(true)}
+                  >
+                    초기화
+                  </button>
+                )}
               </div>
             </div>
             <div className={styles.countRow}>
