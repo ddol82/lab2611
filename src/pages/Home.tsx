@@ -1,14 +1,14 @@
 import { Link } from 'react-router-dom'
-import { experiments } from '@/registry'
+import { listedExperiments } from '@/registry'
 
 export default function Home() {
-  if (experiments.length === 0) {
+  if (listedExperiments.length === 0) {
     return <p className="notice">아직 실험이 없어요. src/experiments/ 에 추가해 보세요.</p>
   }
   return (
     <div className="home">
       <ul className="card-grid">
-        {experiments.map((e) => (
+        {listedExperiments.map((e) => (
           <li key={e.slug}>
             <Link to={`/lab/${e.slug}`} className="card">
               <h2>{e.title}</h2>
