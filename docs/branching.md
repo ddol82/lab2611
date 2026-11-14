@@ -25,7 +25,7 @@ git-flow 에서 `release` 를 뺀 간단한 구성입니다.
 
 ## `main` 병합 기준
 
-`develop` 이 안정화됐다고 보는 기준은 `lint`, `format:check`, `verify:dungeon`(던전 규칙 검증), `verify:big-number`(큰 수 연산 검증), `verify:light-shadow`(빛과 그림자 계산 검증), `build`, 그리고 취약점 검사(기준은 [security.md](security.md))가 모두 통과하는 것입니다.
+`develop` 이 안정화됐다고 보는 기준은 `lint`, `format:check`, `verify:dungeon`(던전 규칙 검증), `verify:big-number`(큰 수 연산 검증), `verify:light-shadow`(빛과 그림자 계산 검증), `verify:light-shadow-gl`(빛과 그림자 WebGL 이식의 계산 검증), `build`, 그리고 취약점 검사(기준은 [security.md](security.md))가 모두 통과하는 것입니다.
 `main` 에 병합하기 전에 `develop` 에서 아래 명령 하나로 확인합니다. 차례로 실행하고, 하나라도 실패하면 거기서 멈춥니다.
 
 ```bash

@@ -8,7 +8,7 @@
   한쪽만 바꾸면 타입 체크나 빌드 중 하나가 깨집니다.
 - 예외: `src/registry.ts` 의 `import.meta.glob('./experiments/*/...')` 는 상대 경로를 유지합니다.
   실험 폴더를 자동으로 찾는 패턴이고, slug 추출이 이 경로 모양에 의존합니다.
-- 예외: `src/experiments/dungeon-generator/` 와 `src/experiments/big-number/` 의 로직 `.ts` 파일은 Node 로 직접 실행해 검증하므로(`@/` 를 Node 가 모름)
+- 예외: `src/experiments/dungeon-generator/` 와 `src/experiments/big-number/` 의 로직 `.ts` 파일(`light-shadow-gl` 의 `gl-data.ts`, `bench.ts` 도 같고, 기존 `light-shadow` 의 순수 파일은 `../light-shadow/x.ts` 로 가져옴)은 Node 로 직접 실행해 검증하므로(`@/` 를 Node 가 모름)
   같은 폴더 안에서 확장자를 붙인 상대 경로(`./rng.ts`)로 import 합니다. 화면 `.tsx` 는 `@/` 별칭을 씁니다.
 
 ## 던전 생성기 검증
@@ -52,6 +52,17 @@ npm run verify:light-shadow
 - `npm run check` 에 포함돼 있습니다. 번지는 그림자(광원 크기 슬라이더), 벽 그리기·클릭으로 지우기, [벽 모두 지우기]/[기본 벽으로], 옵션 영역 접고 펴기, 광원 개수 −/+, 기본 광원 켜기/끄기(꺼지면 회색 구체), 마우스 따라가기는 이 검사가 아니라 브라우저에서 확인합니다.
 - 설계: [docs/designs/2026-11-14-light-shadow-design.md](designs/2026-11-14-light-shadow-design.md), 구체 충돌과 벽 20개 제한: [docs/designs/2026-11-14-light-shadow-collision-design.md](designs/2026-11-14-light-shadow-collision-design.md), 추가 광원(0~5개, 끌어서 옮기기): [docs/designs/2026-11-14-light-shadow-extra-lights-design.md](designs/2026-11-14-light-shadow-extra-lights-design.md)
 
+## 빛과 그림자 WebGL 검증
+
+```bash
+npm run verify:light-shadow-gl
+```
+
+- 셰이더를 그대로 옮긴 CPU 판(`gl-data.ts`)을 확인합니다. 선분을 셰이더에 넘기는 데이터 채우기(남는 칸은 0, 20개 초과는 무시), 선분과 선분이 가로지르는지(`segmentBlocks`), 광원 점들 가운데 막히지 않는 비율(`shadowFraction`: 광원 점 하나는 기존 `verify.ts` 의 기준 구현과 300가지에서, 51개는 점마다 센 비율과 100가지에서, 다각형 안·밖과 200가지에서 일치), 벤치마크 도우미(프레임 시간 요약, 흰 빛이 매 프레임 움직이는 경로, 두 이미지의 차이)를 봅니다. 새 도구 없이 Node 가 TypeScript 를 바로 실행합니다.
+- 셰이더(`gl-shaders.ts`)와 그리기(`gl-renderer.ts`)는 Node 에서 못 돌립니다. 브라우저에서 옵션 패널의 **[화면 비교]** 로 같은 장면을 Canvas 2D 와 WebGL 로 그려 픽셀 차이를 잽니다. 장면마다 평균 차이가 0.5/255 안팎, 16 넘게 다른 픽셀이 1% 안쪽이면 눈에 띄지 않는 차이로 봅니다(첫 측정: 평균 0.14~0.40, 크게 다른 픽셀 0.01~0.62%). 전환, 벤치마크, 컨텍스트 소실 시 Canvas 2D 로 돌아가는 것도 브라우저에서 확인합니다.
+- `npm run check` 에 포함돼 있습니다. 기존 `light-shadow` 는 `render.ts` 의 색 상수에 `export` 만 붙였습니다.
+- 설계: [docs/designs/2026-11-14-light-shadow-gl-design.md](designs/2026-11-14-light-shadow-gl-design.md)
+
 ## 커밋
 
 - 커밋 메시지는 한글로 작성합니다.
@@ -69,7 +80,7 @@ npm run verify:light-shadow
   npm run format        # 전체 포맷 적용
   npm run format:check  # 검사만
   npm run lint
-  npm run check         # lint + format:check + verify:dungeon + verify:big-number + verify:light-shadow + build 를 한 번에
+  npm run check         # lint + format:check + verify:dungeon + verify:big-number + verify:light-shadow + verify:light-shadow-gl + build 를 한 번에
   npm run check:release # check + 취약점 검사 (main 병합 전 확인용, docs/security.md 참고)
   ```
 
