@@ -186,3 +186,61 @@
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+/* 벽 도구 팔레트: 삭제 / 선 / 사각형 */
+.palette {
+  display: flex;
+  gap: 6px;
+}
+
+.tool,
+.toolActive {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 4px;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.tool:hover {
+  border-color: var(--accent);
+}
+
+.toolActive {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: rgba(124, 156, 255, 0.14);
+}
+
+/* 벽 초기화: 평소엔 [초기화] 하나, 누르면 쓰레기통·기본 벽으로 아이콘으로 바뀐다.
+   패딩만큼 마우스가 벗어나도 바로 닫히지 않게 하고, 음수 마진으로 자리는 그대로 둔다 */
+.resetZone {
+  display: flex;
+  gap: 6px;
+  padding: 8px;
+  margin: -8px;
+}
+
+.resetOpen {
+  height: 28px;
+  padding: 0 10px;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.resetOpen:hover {
+  border-color: var(--accent);
+}

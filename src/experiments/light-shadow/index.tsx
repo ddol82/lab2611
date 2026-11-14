@@ -1,11 +1,14 @@
-import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react'
 import { useAnimationLoop } from '@/hooks/useAnimationLoop'
 import { useCanvas } from '@/hooks/useCanvas'
 import { moveOrb } from '@/experiments/light-shadow/collision'
-import { approach } from '@/experiments/light-shadow/follow'
+import { approach, targetAfterMove } from '@/experiments/light-shadow/follow'
 import {
   MAX_WALLS,
-  finishDrag,
+  canDraw,
+  eraseAt,
+  finishDraw,
+  type DrawShape,
   type Point,
   type Segment,
 } from '@/experiments/light-shadow/geometry'
@@ -30,6 +33,11 @@ import { createGlRenderer, type GlRenderer } from './gl-renderer'
 import styles from './LightShadowGl.module.css'
 
 type RendererName = 'canvas2d' | 'webgl'
+/** 벽 팔레트의 도구: 삭제(누른 자리의 벽을 지움), 선, 사각형 */
+type Tool = 'erase' | DrawShape
+
+const TOOL_LABEL: Record<Tool, string> = { erase: '삭제', line: '선', rect: '사각형' }
+const TOOLS: readonly Tool[] = ['erase', 'line', 'rect']
 
 const RENDERER_LABEL: Record<RendererName, string> = { canvas2d: 'Canvas 2D', webgl: 'WebGL' }
 /** 벤치마크: 한 renderer 당 최대 프레임 수와, 잰 시간의 합이 넘으면 멈추는 한도 (ms) */
@@ -68,6 +76,23 @@ const ICON_PROPS = {
   'aria-hidden': true,
 } as const
 
+/** 팔레트 도구별 아이콘 */
+function ToolIcon({ tool }: { tool: Tool }) {
+  return (
+    <svg {...ICON_PROPS}>
+      {tool === 'erase' && (
+        <>
+          <path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21" />
+          <path d="M22 21H7" />
+          <path d="m5 11 9 9" />
+        </>
+      )}
+      {tool === 'line' && <path d="M5 19 19 5" />}
+      {tool === 'rect' && <rect x="4" y="5" width="16" height="14" rx="1" />}
+    </svg>
+  )
+}
+
 /** 다음 프레임까지 기다린다. 화면이 안 보이는 등으로 프레임이 안 오면 50ms 뒤에 넘어간다 */
 function nextFrame(): Promise<void> {
   return new Promise((resolve) => {
@@ -92,6 +117,8 @@ export default function LightShadowGl() {
   const target = useRef<Point>({ x: 0, y: 0 })
   const light = useRef<Point>({ x: 0, y: 0 })
   const drag = useRef<Drag | null>(null)
+  // 삭제 도구로 누르고 있는 동안 true. 누른 채 지나가는 벽도 지운다
+  const erasing = useRef(false)
   const lightSizeRef = useRef(0)
   // 마우스를 따라다니는 기본(흰) 광원이 켜져 있는지. 꺼지면 빛은 없고 회색 구체만 따라다닌다
   const whiteOnRef = useRef(true)
@@ -102,6 +129,8 @@ export default function LightShadowGl() {
   const layers = useRef<LightLayers | null>(null)
   // 벽이 바뀔 때마다 오른다. 광원별 빛을 다시 그릴지 가르는 데 쓴다
   const wallsVersion = useRef(0)
+  // 캔버스 크기(CSS px). 벽이 바뀔 때 광원이 막혔는지 보는 데 쓴다
+  const boundsRef = useRef({ width: 0, height: 0 })
   const started = useRef(false)
   const dirty = useRef(true)
   const [lightSize, setLightSize] = useState(0)
@@ -109,6 +138,9 @@ export default function LightShadowGl() {
   const [lightCount, setLightCount] = useState(0)
   const [whiteOn, setWhiteOn] = useState(true)
   const [controlsOpen, setControlsOpen] = useState(true)
+  const [tool, setTool] = useState<Tool>('line')
+  // 벽 전체 지우기·기본 벽으로는 실수로 누르기 쉬워서, 평소엔 [초기화] 버튼 하나만 보이고 눌러야 펼쳐진다
+  const [resetOpen, setResetOpen] = useState(false)
   // 지금 그리는 renderer. 상태와 같은 값을 ref 에도 둔다(프레임 루프가 읽는다)
   const [renderer, setRenderer] = useState<RendererName>('webgl')
   const rendererRef = useRef<RendererName>('webgl')
@@ -133,6 +165,29 @@ export default function LightShadowGl() {
     dirty.current = true
   }
 
+  /**
+   * 막고 있던 것이 바뀌기 직전(벽이 바뀜, 광원이 치워지거나 잡혀 움직임)에, 지금 벽이나 다른 광원에 막혀
+   * 더 못 가고 서 있는 광원은 목표를 제자리로 바꾼다. 그러면 막던 것이 사라져도 광원이 이전 목적지로
+   * 뒤늦게 가지 않고 그 자리에 남는다(마우스가 다시 움직이면 따라간다). `except` 번 추가 광원은 건너뛴다(잡고 있는 광원).
+   * 프레임마다 하는 게 아니라 이럴 때만 한다: 벽 모서리를 돌아가며 천천히 미끄러지는 중에는 멈추지 않게.
+   */
+  const settleBlockedLights = (except = -1) => {
+    const bounds = boundsRef.current
+    if (bounds.width <= 0 || bounds.height <= 0) return
+    const dt = 1 / 60 // 한 프레임 동안 가려는 만큼으로 막혔는지 본다
+    const size = lightSizeRef.current
+    const goal = approach(light.current, target.current, dt)
+    const moved = moveOrb(light.current, goal, size, walls.current, bounds)
+    target.current = targetAfterMove(target.current, light.current, goal, moved)
+    extras.current = extras.current.map((extra, i) => {
+      if (i === except) return extra
+      const others = extras.current.filter((e) => e !== extra).map((e) => e.position)
+      const extraGoal = approach(extra.position, extra.target, dt)
+      const next = moveOrb(extra.position, extraGoal, size, walls.current, bounds, others)
+      return { ...extra, target: targetAfterMove(extra.target, extra.position, extraGoal, next) }
+    })
+  }
+
   const setWalls = (next: Segment[]) => {
     walls.current = next
     wallsVersion.current += 1
@@ -140,8 +195,15 @@ export default function LightShadowGl() {
     dirty.current = true
   }
 
+  /** 사용자가 벽을 바꿀 때(그리기·지우기·초기화): 막혀 서 있던 광원을 먼저 제자리로 두고 벽을 바꾼다 */
+  const changeWalls = (next: Segment[]) => {
+    settleBlockedLights()
+    setWalls(next)
+  }
+
   // 캔버스 두 장(Canvas 2D 용, WebGL 용)이 같은 자리에 겹쳐 있고 보이는 쪽만 그린다. 크기는 같다
   const { canvasRef: canvas2dRef, sizeRef } = useCanvas(({ width, height }) => {
+    boundsRef.current = { width, height }
     if (!started.current) {
       started.current = true
       setWalls(defaultWalls({ width, height }))
@@ -202,7 +264,7 @@ export default function LightShadowGl() {
       lightSize: lightSizeRef.current,
       walls: walls.current,
       wallsVersion: wallsVersion.current,
-      wallsFull: walls.current.length >= MAX_WALLS,
+      dragBlocked: drag.current !== null && !canDraw(walls.current.length, drag.current.shape),
       drag: drag.current,
     }
     if (which === 'webgl') {
@@ -248,9 +310,10 @@ export default function LightShadowGl() {
       // 위면 밀려난다). 흰 빛과는 서로 막지 않는다
       for (const extra of extras.current) {
         const others = extras.current.filter((e) => e !== extra).map((e) => e.position)
+        const goal = approach(extra.position, extra.target, dt)
         const next = moveOrb(
           extra.position,
-          approach(extra.position, extra.target, dt),
+          goal,
           lightSizeRef.current,
           walls.current,
           bounds,
@@ -304,14 +367,24 @@ export default function LightShadowGl() {
       const extra = extras.current[grabbed.index]
       if (extra !== undefined) {
         extra.target = { x: point.x + grabbed.offset.x, y: point.y + grabbed.offset.y }
+        // 잡은 광원이 움직이며 길을 막거나 비켜 주니, 그 광원에 막혀 서 있는 다른 광원은 제자리에 둔다
+        settleBlockedLights(grabbed.index)
         return
       }
       grab.current = null // 잡고 있던 광원이 제거됐다
     }
     updateCursor(e.currentTarget, point)
-    target.current = point
-    if (drag.current !== null) drag.current = { from: drag.current.from, to: point }
+    // 벽을 그리거나 지우느라 누르고 있는 동안은 기본(흰) 광원이 따라오지 않고 가만히 있는다
+    if (drag.current === null && !erasing.current) target.current = point
+    if (drag.current !== null) drag.current = { ...drag.current, to: point }
+    if (erasing.current) eraseWallAt(point)
     dirty.current = true
+  }
+
+  /** 삭제 도구: 점 자리의 벽 하나를 지운다 (없으면 아무것도 안 한다) */
+  const eraseWallAt = (point: Point) => {
+    const next = eraseAt(walls.current, point)
+    if (next.length !== walls.current.length) changeWalls(next)
   }
 
   const handleDown = (e: PointerEvent<HTMLCanvasElement>) => {
@@ -325,33 +398,45 @@ export default function LightShadowGl() {
     const point = pointOf(e)
     const index = pickLight(point, extras.current, lightSizeRef.current)
     if (index !== null) {
+      settleBlockedLights(index)
       // 광원 위에서 누르면 그 광원을 잡는다(벽은 시작하지 않는다). 누른 자리와 구체 중심의 차이를 기억해서 튀지 않게 한다
       const { position } = extras.current[index]
       grab.current = { index, offset: { x: position.x - point.x, y: position.y - point.y } }
       e.currentTarget.style.cursor = 'grabbing'
       return
     }
-    drag.current = { from: point, to: point }
-    target.current = point
     dirty.current = true
+    if (tool === 'erase') {
+      erasing.current = true
+      eraseWallAt(point)
+      return
+    }
+    drag.current = { from: point, to: point, shape: tool }
   }
 
   const handleUp = (e: PointerEvent<HTMLCanvasElement>) => {
     if (benchRef.current) return
     if (grab.current !== null) {
+      settleBlockedLights()
       grab.current = null
       updateCursor(e.currentTarget, pointOf(e))
       return
     }
+    // 지우던 중이었으면 목표를 그대로 둔다(막혀 서 있던 광원이 지워진 벽 자리로 가지 않고, 마우스가 다시 움직여야 따라간다)
+    erasing.current = false
     const current = drag.current
     if (current === null) return
+    target.current = pointOf(e) // 벽을 그리고 놓으면 흰 빛이 다시 마우스를 따라온다
     drag.current = null
-    setWalls(finishDrag(walls.current, current.from, pointOf(e)))
+    const next = finishDraw(walls.current, current.shape, current.from, pointOf(e))
+    if (next.length !== walls.current.length) changeWalls(next)
+    dirty.current = true
   }
 
   const handleCancel = (e: PointerEvent<HTMLCanvasElement>) => {
     if (benchRef.current) return
     grab.current = null
+    erasing.current = false
     e.currentTarget.style.cursor = ''
     drag.current = null
     dirty.current = true
@@ -369,14 +454,30 @@ export default function LightShadowGl() {
     dirty.current = true
   }
 
-  const addExtra = () => setExtras(addLight(extras.current, sizeRef.current))
-  const removeExtra = () => setExtras(removeLight(extras.current))
+  const addExtra = () => {
+    settleBlockedLights()
+    setExtras(addLight(extras.current, sizeRef.current))
+  }
+  const removeExtra = () => {
+    settleBlockedLights()
+    setExtras(removeLight(extras.current))
+  }
 
-  const clearWalls = () => setWalls([])
+  /**
+   * 펼친 [쓰레기통]/[기본 벽으로] 아이콘을 눌렀을 때: 기능을 하고 [초기화] 버튼으로 돌아간다.
+   * [초기화] 를 두 번 빠르게 눌러서(더블클릭) 펼쳐진 아이콘이 바로 눌리는 일은 무시한다
+   */
+  const afterReset = (e: MouseEvent<HTMLButtonElement>, action: () => void) => {
+    if (e.detail > 1) return
+    action()
+    setResetOpen(false)
+  }
+
+  const clearWalls = () => changeWalls([])
 
   const resetWalls = () => {
     const { width, height } = sizeRef.current
-    setWalls(defaultWalls({ width, height }))
+    changeWalls(defaultWalls({ width, height }))
   }
 
   /** 두 renderer 를 차례로 같은 조건(매 프레임 흰 빛이 움직임)에서 돌려 프레임당 시간을 잰다 */
@@ -584,6 +685,21 @@ export default function LightShadowGl() {
                 {compare}
               </p>
             )}
+            <div className={styles.palette} role="group" aria-label="벽 도구">
+              {TOOLS.map((name) => (
+                <button
+                  key={name}
+                  type="button"
+                  className={tool === name ? styles.toolActive : styles.tool}
+                  data-testid={`tool-${name}`}
+                  aria-pressed={tool === name}
+                  onClick={() => setTool(name)}
+                >
+                  <ToolIcon tool={name} />
+                  {TOOL_LABEL[name]}
+                </button>
+              ))}
+            </div>
             <div className={styles.countRow}>
               <p
                 className={wallCount >= MAX_WALLS ? styles.countFull : styles.count}
@@ -592,34 +708,56 @@ export default function LightShadowGl() {
                 벽 {wallCount} / {MAX_WALLS}
                 {wallCount >= MAX_WALLS && ' (가득 참)'}
               </p>
-              <div className={styles.steppers}>
-                <button
-                  type="button"
-                  className={styles.step}
-                  data-testid="walls-clear"
-                  aria-label="벽 모두 지우기"
-                  title="벽 모두 지우기"
-                  onClick={clearWalls}
-                >
-                  <svg {...ICON_PROPS}>
-                    <path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21" />
-                    <path d="M22 21H7" />
-                    <path d="m5 11 9 9" />
-                  </svg>
-                </button>
-                <button
-                  type="button"
-                  className={styles.step}
-                  data-testid="walls-reset"
-                  aria-label="기본 벽으로"
-                  title="기본 벽으로"
-                  onClick={resetWalls}
-                >
-                  <svg {...ICON_PROPS}>
-                    <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-                    <path d="M3 3v5h5" />
-                  </svg>
-                </button>
+              <div
+                className={styles.resetZone}
+                onMouseLeave={() => setResetOpen(false)}
+                onBlur={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget)) setResetOpen(false)
+                }}
+              >
+                {resetOpen ? (
+                  <>
+                    <button
+                      type="button"
+                      className={styles.step}
+                      data-testid="walls-clear"
+                      aria-label="벽 모두 지우기"
+                      title="벽 모두 지우기"
+                      onClick={(e) => afterReset(e, clearWalls)}
+                    >
+                      <svg {...ICON_PROPS}>
+                        <path d="M3 6h18" />
+                        <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+                        <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+                        <path d="M10 11v6" />
+                        <path d="M14 11v6" />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.step}
+                      data-testid="walls-reset"
+                      aria-label="기본 벽으로"
+                      title="기본 벽으로"
+                      onClick={(e) => afterReset(e, resetWalls)}
+                    >
+                      <svg {...ICON_PROPS}>
+                        <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                        <path d="M3 3v5h5" />
+                      </svg>
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className={styles.resetOpen}
+                    data-testid="walls-reset-open"
+                    aria-label="벽 초기화 (쓰레기통·기본 벽으로 열기)"
+                    onClick={() => setResetOpen(true)}
+                  >
+                    초기화
+                  </button>
+                )}
               </div>
             </div>
             <div className={styles.countRow}>
@@ -656,7 +794,7 @@ export default function LightShadowGl() {
                 data-testid="white-toggle"
                 onChange={(e) => toggleWhite(e.target.checked)}
               />
-              기본 광원 (마우스 따라가기)
+              기본 광원
             </label>
             <label className={styles.slider}>
               <span className={styles.sliderHead}>
@@ -675,7 +813,8 @@ export default function LightShadowGl() {
               />
             </label>
             <p className={styles.hint}>
-              드래그로 벽을 그리고, 벽을 클릭하면 지워요. 색 광원은 끌어서 옮겨요.
+              도구를 고르고 드래그해서 벽을 그려요. 삭제는 벽을 누르거나 누른 채 지나가요. 색 광원은
+              끌어서 옮겨요.
             </p>
           </div>
         )}

@@ -64,29 +64,36 @@ export function pushOut(
   const apart = lightsApart(lightSize)
   let p = confinePoint(position, radius, bounds)
   for (let iteration = 0; iteration < MAX_PUSH_ITERATIONS; iteration++) {
-    let moved = false
+    // 겹친 것 가운데 가장 깊이 겹친 하나만 밀고 다시 본다. 겹친 벽을 차례로 모두 밀면, 사각형 같은 볼록한
+    // 모서리에서 벽 끝점 쪽 밀어내기가 면을 따라 미끄러지던 걸음을 되돌려서 모서리 앞에서 멈춰 버린다
+    let deepest = 0
+    let push: Point | null = null
     for (const wall of walls) {
       const length = Math.hypot(wall.b.x - wall.a.x, wall.b.y - wall.a.y)
       if (length === 0) continue
       const closest = closestPoint(p, wall)
       const gap = Math.hypot(p.x - closest.x, p.y - closest.y)
       if (gap >= reach - OVERLAP_SLACK) continue
+      const overlap = reach - gap
+      if (overlap <= deepest) continue
       // 가장 가까운 점에서 멀어지는 쪽. 거의 0 이면 벽에 수직인 쪽
       const nx = gap > 1e-9 ? (p.x - closest.x) / gap : -(wall.b.y - wall.a.y) / length
       const ny = gap > 1e-9 ? (p.y - closest.y) / gap : (wall.b.x - wall.a.x) / length
-      p = { x: p.x + nx * (reach - gap), y: p.y + ny * (reach - gap) }
-      moved = true
+      deepest = overlap
+      push = { x: nx * overlap, y: ny * overlap }
     }
     for (const other of others) {
       const gap = Math.hypot(p.x - other.x, p.y - other.y)
       if (gap >= apart - OVERLAP_SLACK) continue
+      const overlap = apart - gap
+      if (overlap <= deepest) continue
       const nx = gap > 1e-9 ? (p.x - other.x) / gap : 1
       const ny = gap > 1e-9 ? (p.y - other.y) / gap : 0
-      p = { x: p.x + nx * (apart - gap), y: p.y + ny * (apart - gap) }
-      moved = true
+      deepest = overlap
+      push = { x: nx * overlap, y: ny * overlap }
     }
-    p = confinePoint(p, radius, bounds)
-    if (!moved) break
+    if (push === null) break
+    p = confinePoint({ x: p.x + push.x, y: p.y + push.y }, radius, bounds)
   }
   return p
 }
