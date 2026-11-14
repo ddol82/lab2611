@@ -1,5 +1,5 @@
-import { orbRadius } from '@/experiments/light-shadow-gl/collision'
-import type { Segment } from '@/experiments/light-shadow-gl/geometry'
+import { orbRadius } from '@/experiments/light-shadow/collision'
+import type { Segment } from '@/experiments/light-shadow/geometry'
 import {
   AMBIENT,
   DRAG_COLOR,
@@ -15,8 +15,8 @@ import {
   midColor,
   type Drag,
   type LightSource,
-} from '@/experiments/light-shadow-gl/render'
-import { SAMPLE_COUNT, lightSamples } from '@/experiments/light-shadow-gl/visibility'
+} from '@/experiments/light-shadow/render'
+import { SAMPLE_COUNT, lightSamples } from '@/experiments/light-shadow/visibility'
 import { SEGMENT_SLOTS, packSegments } from './gl-data'
 import { COMPOSITE_FRAG, LIGHT_FRAG, VERT } from './gl-shaders'
 

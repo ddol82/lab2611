@@ -10,14 +10,14 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "check": "npm run lint && npm run format:check && npm run verify:dungeon && npm run verify:big-number && npm run verify:light-shadow && npm run verify:light-shadow-gl && npm run build",
+    "check": "npm run lint && npm run format:check && npm run verify:dungeon && npm run verify:big-number && npm run verify:light-shadow-test && npm run verify:light-shadow && npm run build",
     "audit:gate": "npm audit --omit=dev --audit-level=high && npm audit --audit-level=critical",
     "check:release": "npm run check && npm run audit:gate",
     "prepare": "node scripts/setup-hooks.js",
     "verify:dungeon": "node src/experiments/dungeon-generator/verify.ts",
     "verify:big-number": "node src/experiments/big-number/verify.ts",
-    "verify:light-shadow": "node src/experiments/light-shadow/verify.ts",
-    "verify:light-shadow-gl": "node src/experiments/light-shadow-gl/verify.ts"
+    "verify:light-shadow-test": "node src/experiments/light-shadow-test/verify.ts",
+    "verify:light-shadow": "node src/experiments/light-shadow/verify.ts"
   },
   "engines": {
     "node": ">=24"

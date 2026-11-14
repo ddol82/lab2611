@@ -1,4 +1,4 @@
-import { useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { useAnimationLoop } from '@/hooks/useAnimationLoop'
 import { useCanvas } from '@/hooks/useCanvas'
 import { moveOrb } from '@/experiments/light-shadow/collision'
@@ -25,15 +25,52 @@ import {
   type ExtraLight,
 } from '@/experiments/light-shadow/lights'
 import { defaultWalls } from '@/experiments/light-shadow/walls'
-import styles from './LightShadow.module.css'
+import { benchLightPosition, compareImages, summarize, type FrameStats } from './bench'
+import { createGlRenderer, type GlRenderer } from './gl-renderer'
+import styles from './LightShadowGl.module.css'
+
+type RendererName = 'canvas2d' | 'webgl'
+
+const RENDERER_LABEL: Record<RendererName, string> = { canvas2d: 'Canvas 2D', webgl: 'WebGL' }
+/** 벤치마크: 한 renderer 당 최대 프레임 수와, 잰 시간의 합이 넘으면 멈추는 한도 (ms) */
+const BENCH_MAX_FRAMES = 60
+const BENCH_MAX_TOTAL_MS = 3000
+/** 화면 비교에서 이 값(0~255)을 넘게 다른 채널이 있으면 "크게 다른 픽셀" */
+const COMPARE_THRESHOLD = 16
+/** 실시간 수치를 화면에 올리는 간격 (초) */
+const PERF_INTERVAL = 0.5
+/** 그리기 시간 이동 평균에 쓰는 최근 프레임 수 */
+const PERF_WINDOW = 30
+
+interface Perf {
+  drawMs: number | null
+  fps: number
+  gpuMs: number | null
+}
+
+interface BenchResult {
+  scene: string
+  rows: { renderer: RendererName; stats: FrameStats | null }[]
+}
+
+/** 다음 프레임까지 기다린다. 화면이 안 보이는 등으로 프레임이 안 오면 50ms 뒤에 넘어간다 */
+function nextFrame(): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, 50)
+    requestAnimationFrame(() => {
+      clearTimeout(timer)
+      resolve()
+    })
+  })
+}
 
 /** 광원 크기 슬라이더의 최댓값 (px) */
 const MAX_LIGHT_SIZE = 60
 /** 구체가 이만큼(px) 안 움직였으면 가만히 있는 것으로 보고 다시 그리지 않는다 */
 const REDRAW_DISTANCE = 1e-6
 
-/** 마우스를 따라다니는 빛이 직접 그린 벽에 막혀 그림자를 만드는 실험 */
-export default function LightShadow() {
+/** 같은 빛과 그림자를 Canvas 2D 와 WebGL 로 그려 전환하며 성능을 비교하는 실험 */
+export default function LightShadowGl() {
   // 그리는 데 쓰는 값은 모두 ref 에 둔다(프레임마다 읽고, 바뀔 때만 다시 그린다)
   const walls = useRef<Segment[]>([])
   // 마우스 위치(목표)와 구체 위치는 따로 둔다. 구체는 목표 쪽으로 가다가 벽에 막힌다
@@ -57,6 +94,21 @@ export default function LightShadow() {
   const [lightCount, setLightCount] = useState(0)
   const [whiteOn, setWhiteOn] = useState(true)
   const [controlsOpen, setControlsOpen] = useState(true)
+  // 지금 그리는 renderer. 상태와 같은 값을 ref 에도 둔다(프레임 루프가 읽는다)
+  const [renderer, setRenderer] = useState<RendererName>('webgl')
+  const rendererRef = useRef<RendererName>('webgl')
+  const glRef = useRef<GlRenderer | null>(null)
+  const [glReady, setGlReady] = useState(false)
+  const [timerSupported, setTimerSupported] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
+  // 벤치마크가 도는 동안은 입력과 일반 그리기를 멈춘다
+  const benchRef = useRef(false)
+  const [busy, setBusy] = useState(false)
+  const [perf, setPerf] = useState<Perf>({ drawMs: null, fps: 0, gpuMs: null })
+  const drawTimes = useRef<number[]>([])
+  const perfClock = useRef({ elapsed: 0, frames: 0 })
+  const [bench, setBench] = useState<BenchResult | null>(null)
+  const [compare, setCompare] = useState<string | null>(null)
 
   const setExtras = (next: ExtraLight[]) => {
     extras.current = next
@@ -71,7 +123,8 @@ export default function LightShadow() {
     dirty.current = true
   }
 
-  const { canvasRef, sizeRef } = useCanvas(({ width, height }) => {
+  // 캔버스 두 장(Canvas 2D 용, WebGL 용)이 같은 자리에 겹쳐 있고 보이는 쪽만 그린다. 크기는 같다
+  const { canvasRef: canvas2dRef, sizeRef } = useCanvas(({ width, height }) => {
     if (!started.current) {
       started.current = true
       setWalls(defaultWalls({ width, height }))
@@ -80,8 +133,88 @@ export default function LightShadow() {
     }
     dirty.current = true
   })
+  const { canvasRef: canvasGlRef } = useCanvas(() => {
+    dirty.current = true
+  })
+
+  useEffect(() => {
+    const created = createGlRenderer(canvasGlRef.current!, () => {
+      // 컨텍스트가 끊기면 Canvas 2D 로 돌아간다
+      glRef.current = null
+      setGlReady(false)
+      rendererRef.current = 'canvas2d'
+      setRenderer('canvas2d')
+      setNotice('WebGL 컨텍스트가 끊겨 Canvas 2D 로 돌아왔어요')
+      dirty.current = true
+    })
+    glRef.current = created
+    setGlReady(created !== null)
+    setTimerSupported(created?.timerSupported ?? false)
+    if (created === null) {
+      rendererRef.current = 'canvas2d'
+      setRenderer('canvas2d')
+      setNotice('이 브라우저는 WebGL2 를 지원하지 않아요')
+    }
+    dirty.current = true
+    return () => {
+      created?.dispose()
+      glRef.current = null
+    }
+  }, [canvasGlRef])
+
+  /** 지금 장면에 쓸 광원들: 흰 빛(위치를 바꿔 넣을 수 있음)과 추가 광원 */
+  const buildLights = (whitePosition: Point) => [
+    { position: whitePosition, rgb: LIGHT_RGB, lit: whiteOnRef.current },
+    ...extras.current.map((extra, i) => ({
+      position: extra.position,
+      rgb: EXTRA_LIGHT_COLORS[i],
+      lit: true,
+    })),
+  ]
+
+  /** 한 renderer 로 지금 장면을 한 번 그린다. 그릴 수 없으면 false */
+  const renderWith = (which: RendererName, whitePosition: Point): boolean => {
+    const { width, height, dpr } = sizeRef.current
+    const common = {
+      width,
+      height,
+      dpr,
+      lights: buildLights(whitePosition),
+      lightSize: lightSizeRef.current,
+      walls: walls.current,
+      wallsVersion: wallsVersion.current,
+      wallsFull: walls.current.length >= MAX_WALLS,
+      drag: drag.current,
+    }
+    if (which === 'webgl') {
+      const gl = glRef.current
+      if (!gl) return false
+      gl.draw(common)
+      return true
+    }
+    const ctx = canvas2dRef.current?.getContext('2d')
+    if (!ctx) return false
+    drawScene({ ctx, layers: (layers.current ??= createLightLayers()), ...common })
+    return true
+  }
+
+  /** 그린 일이 끝날 때까지 기다리게 하는 1픽셀 읽기 (벤치마크용) */
+  const finishWith = (which: RendererName) => {
+    if (which === 'webgl') glRef.current?.finish()
+    else canvas2dRef.current?.getContext('2d')?.getImageData(0, 0, 1, 1)
+  }
+
+  const chooseRenderer = (next: RendererName) => {
+    if (benchRef.current) return
+    if (next === 'webgl' && !glRef.current) return
+    rendererRef.current = next
+    setRenderer(next)
+    setNotice(null)
+    dirty.current = true
+  }
 
   useAnimationLoop((dt) => {
+    if (benchRef.current) return
     const { width: boundsWidth, height: boundsHeight } = sizeRef.current
     if (boundsWidth > 0 && boundsHeight > 0) {
       const bounds = { width: boundsWidth, height: boundsHeight }
@@ -110,32 +243,26 @@ export default function LightShadow() {
         }
       }
     }
+    // 실시간 수치: FPS 는 프레임 간격으로, 그리기 시간은 최근 그린 프레임들의 평균으로 0.5초마다 갱신한다
+    const clock = perfClock.current
+    clock.elapsed += dt
+    clock.frames += 1
+    if (clock.elapsed >= PERF_INTERVAL) {
+      const times = drawTimes.current
+      setPerf({
+        drawMs: times.length > 0 ? times.reduce((a, b) => a + b, 0) / times.length : null,
+        fps: clock.frames / clock.elapsed,
+        gpuMs: glRef.current?.lastGpuMs ?? null,
+      })
+      clock.elapsed = 0
+      clock.frames = 0
+    }
     if (!dirty.current) return
-    const canvas = canvasRef.current
-    const ctx = canvas?.getContext('2d')
-    if (!canvas || !ctx) return
-    const { width, height, dpr } = sizeRef.current
     dirty.current = false
-    drawScene({
-      ctx,
-      layers: (layers.current ??= createLightLayers()),
-      width,
-      height,
-      dpr,
-      lights: [
-        { position: light.current, rgb: LIGHT_RGB, lit: whiteOnRef.current },
-        ...extras.current.map((extra, i) => ({
-          position: extra.position,
-          rgb: EXTRA_LIGHT_COLORS[i],
-          lit: true,
-        })),
-      ],
-      lightSize: lightSizeRef.current,
-      walls: walls.current,
-      wallsVersion: wallsVersion.current,
-      wallsFull: walls.current.length >= MAX_WALLS,
-      drag: drag.current,
-    })
+    const t0 = performance.now()
+    if (!renderWith(rendererRef.current, light.current)) return
+    drawTimes.current.push(performance.now() - t0)
+    if (drawTimes.current.length > PERF_WINDOW) drawTimes.current.shift()
   })
 
   const pointOf = (e: PointerEvent<HTMLCanvasElement>): Point => {
@@ -150,6 +277,7 @@ export default function LightShadow() {
   }
 
   const handleMove = (e: PointerEvent<HTMLCanvasElement>) => {
+    if (benchRef.current) return
     const point = pointOf(e)
     const grabbed = grab.current
     if (grabbed !== null) {
@@ -168,6 +296,7 @@ export default function LightShadow() {
   }
 
   const handleDown = (e: PointerEvent<HTMLCanvasElement>) => {
+    if (benchRef.current) return
     if (e.button !== 0) return
     try {
       e.currentTarget.setPointerCapture(e.pointerId)
@@ -189,6 +318,7 @@ export default function LightShadow() {
   }
 
   const handleUp = (e: PointerEvent<HTMLCanvasElement>) => {
+    if (benchRef.current) return
     if (grab.current !== null) {
       grab.current = null
       updateCursor(e.currentTarget, pointOf(e))
@@ -201,6 +331,7 @@ export default function LightShadow() {
   }
 
   const handleCancel = (e: PointerEvent<HTMLCanvasElement>) => {
+    if (benchRef.current) return
     grab.current = null
     e.currentTarget.style.cursor = ''
     drag.current = null
@@ -229,12 +360,89 @@ export default function LightShadow() {
     setWalls(defaultWalls({ width, height }))
   }
 
+  /** 두 renderer 를 차례로 같은 조건(매 프레임 흰 빛이 움직임)에서 돌려 프레임당 시간을 잰다 */
+  const runBenchmark = async () => {
+    if (benchRef.current) return
+    benchRef.current = true
+    setBusy(true)
+    setBench(null)
+    setCompare(null)
+    const original = rendererRef.current
+    const { width, height } = sizeRef.current
+    const rows: BenchResult['rows'] = []
+    for (const which of ['canvas2d', 'webgl'] as const) {
+      if (which === 'webgl' && !glRef.current) {
+        rows.push({ renderer: which, stats: null })
+        continue
+      }
+      rendererRef.current = which
+      setRenderer(which)
+      await nextFrame()
+      const times: number[] = []
+      let total = 0
+      for (let frame = 0; frame < BENCH_MAX_FRAMES && total < BENCH_MAX_TOTAL_MS; frame++) {
+        await nextFrame()
+        const position = benchLightPosition(frame, { width, height })
+        const t0 = performance.now()
+        renderWith(which, position)
+        finishWith(which)
+        const ms = performance.now() - t0
+        times.push(ms)
+        total += ms
+      }
+      rows.push({ renderer: which, stats: summarize(times) })
+    }
+    const lightsOn = (whiteOnRef.current ? 1 : 0) + extras.current.length
+    setBench({
+      scene: `벽 ${walls.current.length}개 · 켜진 광원 ${lightsOn}개 · 광원 크기 ${lightSizeRef.current}px`,
+      rows,
+    })
+    rendererRef.current = original
+    setRenderer(original)
+    dirty.current = true
+    benchRef.current = false
+    setBusy(false)
+  }
+
+  /** 지금 장면을 두 renderer 로 그려 픽셀 차이를 잰다 */
+  const runCompare = () => {
+    const gl = glRef.current
+    const canvas2d = canvas2dRef.current
+    const ctx = canvas2d?.getContext('2d')
+    if (!gl || !canvas2d || !ctx) return
+    renderWith('canvas2d', light.current)
+    const a = ctx.getImageData(0, 0, canvas2d.width, canvas2d.height).data
+    renderWith('webgl', light.current)
+    const b = gl.readPixels()
+    if (a.length !== b.length) {
+      setCompare('캔버스 크기가 달라 비교할 수 없어요')
+      return
+    }
+    const diff = compareImages(a, b, COMPARE_THRESHOLD)
+    setCompare(
+      `평균 차이 ${diff.meanAbsDiff.toFixed(2)} / 255 · 최대 ${diff.maxDiff} · ` +
+        `${COMPARE_THRESHOLD} 넘게 다른 픽셀 ${(diff.bigRatio * 100).toFixed(2)}%`,
+    )
+    dirty.current = true
+  }
+
+  const fmt = (ms: number) => ms.toFixed(1)
+
   return (
     <>
       <canvas
-        ref={canvasRef}
-        className={styles.canvas}
+        ref={canvas2dRef}
+        className={renderer === 'canvas2d' ? styles.canvas : styles.canvasHidden}
         data-testid="light-canvas"
+        onPointerMove={handleMove}
+        onPointerDown={handleDown}
+        onPointerUp={handleUp}
+        onPointerCancel={handleCancel}
+      />
+      <canvas
+        ref={canvasGlRef}
+        className={renderer === 'webgl' ? styles.canvas : styles.canvasHidden}
+        data-testid="light-canvas-gl"
         onPointerMove={handleMove}
         onPointerDown={handleDown}
         onPointerUp={handleUp}
@@ -249,7 +457,7 @@ export default function LightShadow() {
           aria-controls="light-controls-body"
           onClick={() => setControlsOpen((open) => !open)}
         >
-          <span>옵션</span>
+          <span>옵션 · {RENDERER_LABEL[renderer]}</span>
           {!controlsOpen && (
             <span className={styles.summary} data-testid="controls-summary">
               벽 {wallCount}/{MAX_WALLS} · 광원 {lightCount}/{MAX_EXTRA_LIGHTS}
@@ -259,6 +467,72 @@ export default function LightShadow() {
         </button>
         {controlsOpen && (
           <div id="light-controls-body" className={styles.body}>
+            <div className={styles.radios} role="radiogroup" aria-label="그리는 방식">
+              {(['canvas2d', 'webgl'] as const).map((name) => (
+                <label key={name} className={styles.check}>
+                  <input
+                    type="radio"
+                    name="renderer"
+                    checked={renderer === name}
+                    disabled={busy || (name === 'webgl' && !glReady)}
+                    data-testid={`renderer-${name}`}
+                    onChange={() => chooseRenderer(name)}
+                  />
+                  {RENDERER_LABEL[name]}
+                </label>
+              ))}
+            </div>
+            {notice !== null && (
+              <p className={styles.notice} data-testid="renderer-notice">
+                {notice}
+              </p>
+            )}
+            <p className={styles.hint} data-testid="perf-text">
+              {renderer === 'webgl' ? '그리기 시간(JS 제출, GPU 시간 아님)' : '그리기 시간(JS)'}{' '}
+              {perf.drawMs === null ? '-' : `${fmt(perf.drawMs)}ms`} · {perf.fps.toFixed(0)} FPS
+              {renderer === 'webgl' &&
+                (timerSupported
+                  ? ` · GPU ${perf.gpuMs === null ? '-' : `${fmt(perf.gpuMs)}ms`}`
+                  : ' · 이 브라우저에서는 GPU 타이머를 쓸 수 없음')}
+            </p>
+            <div className={styles.buttons}>
+              <button
+                type="button"
+                className={styles.button}
+                data-testid="bench-run"
+                disabled={busy}
+                onClick={runBenchmark}
+              >
+                {busy ? '측정 중…' : '벤치마크'}
+              </button>
+              <button
+                type="button"
+                className={styles.button}
+                data-testid="compare-run"
+                disabled={busy || !glReady}
+                onClick={runCompare}
+              >
+                화면 비교
+              </button>
+            </div>
+            {bench !== null && (
+              <div className={styles.hint} data-testid="bench-result">
+                <div>{bench.scene}</div>
+                {bench.rows.map(({ renderer: name, stats }) => (
+                  <div key={name}>
+                    {RENDERER_LABEL[name]}:{' '}
+                    {stats === null
+                      ? '쓸 수 없음'
+                      : `평균 ${fmt(stats.mean)}ms · 최대 ${fmt(stats.max)}ms · ${stats.frames}프레임`}
+                  </div>
+                ))}
+              </div>
+            )}
+            {compare !== null && (
+              <p className={styles.hint} data-testid="compare-result">
+                {compare}
+              </p>
+            )}
             <label className={styles.slider}>
               광원 크기
               <input
