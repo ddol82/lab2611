@@ -16,6 +16,16 @@ import { MIN_ORB_RADIUS, WALL_HALF_THICKNESS, moveOrb, orbRadius, pushOut } from
 import { SNAP_DISTANCE, approach } from './follow.ts'
 import { defaultWalls } from './walls.ts'
 import {
+  EXTRA_LIGHT_COLORS,
+  GRAB_MARGIN,
+  MAX_EXTRA_LIGHTS,
+  addLight,
+  extraLightSpot,
+  pickLight,
+  removeLight,
+  type ExtraLight,
+} from './lights.ts'
+import {
   SAMPLE_COUNT,
   boundsWalls,
   lightSamples,
@@ -634,6 +644,91 @@ check('walls: 기본 벽은 화면 크기에 맞춰 캔버스 안에 놓임', ()
       totalLength(defaultWalls({ width: 400, height: 300 })),
     '큰 캔버스의 벽이 더 김',
   )
+})
+
+// ---- 추가 광원 ----
+const SPOT_BOXES: Bounds[] = [
+  { width: 400, height: 300 },
+  { width: 1600, height: 900 },
+  { width: 1024, height: 700 },
+]
+const lightAt = (x: number, y: number): ExtraLight => ({ position: pt(x, y), target: pt(x, y) })
+
+check('lights: 정해진 자리와 색', () => {
+  equal(MAX_EXTRA_LIGHTS, 5, '최대 개수')
+  equal(EXTRA_LIGHT_COLORS.length, MAX_EXTRA_LIGHTS, '색 개수')
+  equal(new Set(EXTRA_LIGHT_COLORS).size, MAX_EXTRA_LIGHTS, '서로 다른 색')
+  for (const color of EXTRA_LIGHT_COLORS) {
+    assert(/^\d{1,3}, \d{1,3}, \d{1,3}$/.test(color), `색 모양 ${color}`)
+  }
+  for (const box of SPOT_BOXES) {
+    const spots = Array.from({ length: MAX_EXTRA_LIGHTS }, (_, i) => extraLightSpot(i, box))
+    equal(new Set(spots.map((s) => `${s.x},${s.y}`)).size, MAX_EXTRA_LIGHTS, '서로 다른 자리')
+    const walls = defaultWalls(box)
+    for (const spot of spots) {
+      assert(
+        spot.x > 0 && spot.x < box.width && spot.y > 0 && spot.y < box.height,
+        `${box.width}×${box.height}: 캔버스 밖 자리`,
+      )
+      // 왼쪽 위의 컨트롤 패널(약 300×420px) 밑이면 마우스로 못 잡는다 (넓은 화면에서만 본다)
+      if (box.width >= 1000) {
+        assert(!(spot.x < 300 && spot.y < 420), `${box.width}×${box.height}: 컨트롤 패널 밑 자리`)
+      }
+      for (const wall of walls) {
+        assert(
+          distanceToSegment(spot, wall) >= orbRadius(0) + WALL_HALF_THICKNESS,
+          `${box.width}×${box.height}: 기본 벽과 겹치는 자리`,
+        )
+      }
+    }
+  }
+})
+
+check('lights: 추가는 5개까지, 제거는 마지막 것부터', () => {
+  const box = SPOT_BOXES[0]
+  let lights: ExtraLight[] = []
+  for (let i = 0; i < MAX_EXTRA_LIGHTS; i++) {
+    lights = addLight(lights, box)
+    equal(lights.length, i + 1, '추가 후 개수')
+  }
+  lights.forEach((light, i) => {
+    const spot = extraLightSpot(i, box)
+    equal(light.position.x, spot.x, `${i}번 x`)
+    equal(light.position.y, spot.y, `${i}번 y`)
+    equal(light.target.x, spot.x, `${i}번 목표 x`)
+    equal(light.target.y, spot.y, `${i}번 목표 y`)
+  })
+  const full = addLight(lights, box)
+  equal(full.length, MAX_EXTRA_LIGHTS, '가득 차면 안 늘어남')
+  equal(JSON.stringify(full), JSON.stringify(lights), '가득 찼을 때 내용 그대로')
+
+  const before = JSON.stringify(lights)
+  let rest = lights
+  for (let i = MAX_EXTRA_LIGHTS - 1; i >= 0; i--) {
+    rest = removeLight(rest)
+    equal(rest.length, i, '제거 후 개수')
+    rest.forEach((light, j) => equal(light.position.x, extraLightSpot(j, box).x, '남은 것은 앞쪽'))
+  }
+  equal(removeLight(rest).length, 0, '0개에서 제거해도 0개')
+  equal(JSON.stringify(lights), before, '원래 배열은 안 바뀜')
+})
+
+check('lights: 구체 고르기', () => {
+  equal(pickLight(pt(10, 10), [], 0), null, '광원 없음')
+  const one = [lightAt(100, 100)]
+  const reach = orbRadius(0) + GRAB_MARGIN
+  equal(pickLight(pt(100, 100), one, 0), 0, '한가운데')
+  equal(pickLight(pt(100 + reach, 100), one, 0), 0, '경계는 포함')
+  equal(pickLight(pt(100 + reach + 0.01, 100), one, 0), null, '경계 밖')
+  equal(pickLight(pt(100 + reach, 100), one, 40), 0, '크기 40 에서는 범위가 더 넓음')
+  equal(pickLight(pt(100 + 44, 100), one, 40), 0, '크기 40 의 경계 = 40 + 여유')
+  equal(pickLight(pt(100 + 44.01, 100), one, 40), null, '크기 40 의 경계 밖')
+  equal(GRAB_MARGIN, 4, '여유')
+  // 겹치면 더 가까운 쪽, 같은 거리면 앞 번호
+  const two = [lightAt(100, 100), lightAt(106, 100)]
+  equal(pickLight(pt(101, 100), two, 0), 0, '앞쪽이 더 가까움')
+  equal(pickLight(pt(105, 100), two, 0), 1, '뒤쪽이 더 가까움')
+  equal(pickLight(pt(103, 100), two, 0), 0, '같은 거리면 앞 번호')
 })
 
 report()
