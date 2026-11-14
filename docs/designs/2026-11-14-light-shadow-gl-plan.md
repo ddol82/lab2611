@@ -10,7 +10,7 @@
 
 **설계:** [2026-11-14-light-shadow-gl-design.md](2026-11-14-light-shadow-gl-design.md)
 
-> **구현 후 바뀐 점:** 작업을 끝낸 뒤 사용자가 "실험 간의 자원 공유는 하지 않는다"고 해서, 아래의 `@/experiments/light-shadow/...` 가져오기와 기존 `render.ts` 상수 `export` 는 **적용하지 않았다.** 필요한 파일(`geometry`, `visibility`, `collision`, `follow`, `lights`, `walls`, `render`)을 `light-shadow-gl` 폴더로 복사해 쓰고, 기존 `light-shadow` 는 한 줄도 바뀌지 않았다. `verify.ts` 도 기존 검사를 복사한 앞부분 + 이 실험의 검사로 합쳤다(44개). 계획 본문은 당시 기록이라 그대로 둔다.
+> **구현 후 바뀐 점:** 작업을 끝낸 뒤 사용자가 "실험 간의 자원 공유는 하지 않는다"고 해서, 아래의 `@/experiments/light-shadow/...` 가져오기와 기존 `render.ts` 상수 `export` 는 **적용하지 않았다.** 필요한 파일(`geometry`, `visibility`, `collision`, `follow`, `lights`, `walls`, `render`)을 `light-shadow-gl` 폴더로 복사해 쓰고, 기존 `light-shadow` 는 한 줄도 바뀌지 않았다. `verify.ts` 도 기존 검사를 복사한 앞부분 + 이 실험의 검사로 합쳤다(44개). 이후 실험 제목도 `빛과 그림자 (WebGL)` 에서 `빛과 그림자` 로 바뀌었고(기존 실험은 `빛과 그림자 테스트`, 홈에서 숨김) 계획 본문은 당시 기록이라 그대로 둔다.
 
 ## 전체 조건
 

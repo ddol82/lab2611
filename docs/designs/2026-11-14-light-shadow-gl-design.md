@@ -78,7 +78,7 @@
 
 ## 구조 (제 결정)
 
-`src/experiments/light-shadow-gl/` (id 7, 제목 `빛과 그림자 (WebGL)`, 태그 `webgl` `canvas` `light`, 날짜 2026-11-14)
+`src/experiments/light-shadow-gl/` (id 7, 제목 `빛과 그림자`(처음에는 `빛과 그림자 (WebGL)` 였다가 사용자가 기존 실험과 이름을 맞바꿈: 기존 실험은 `빛과 그림자 테스트` 로 바꾸고 `enabled: false` 로 홈에서 숨김), 태그 `webgl` `canvas` `light`, 날짜 2026-11-14)
 
 - `gl-data.ts` (순수): 선분 → 유니폼 데이터(`Float32Array`)로 채우기, `shadowFraction`(셰이더의 CPU 판). Node 에서 검증하므로 `./x.ts` 로 import.
 - `gl-shaders.ts`: 광원 한 개의 빛을 그리는 셰이더, 합치기·바닥·벽·구체를 그리는 셰이더(화면 전체를 덮는 큰 삼각형, `webgl-triangle` 과 같은 방식).
