@@ -99,3 +99,14 @@ npm run verify:light-shadow
 - `.env`, `.env.*` 는 git 에서 제외됩니다. 변수 이름 공유용으로 `.env.example` 만 추적됩니다.
 - Vite 는 `VITE_` 접두사가 붙은 값만 브라우저 코드로 내보냅니다.
   API 키 같은 비밀 값에 `VITE_` 를 붙이면 빌드 결과물에 그대로 노출되므로 붙이지 않습니다.
+
+## 파티클 검증
+
+```bash
+npm run verify:canvas-particles
+```
+
+- 입자 한 개를 진행시키는 `step`(`physics.ts`)과 입자 수를 바꾸는 `resizeParticles`(`population.ts`)를 확인합니다. 마우스를 멈춰도 입자들이 마우스 둘레 `clearRadius`(처음 20px) 안으로는 뭉치지 않고 그 둘레에 머무는지, 반경은 `step` 의 인자라서 바꾸면(0 이면 예전처럼 한 점으로 모임, 10·60 등) 따라가는지, 끌어들이는 힘 `pull` 배율이 가속도에 그대로 곱해지고(2 배면 2 배, 0 이면 안 당김) 1/3 배~3 배에서 모두 둘레에 앉으며 셀수록 빨리 모이는지, 멀리서는 예전 식 그대로 끌려오는지, 마우스 위에 정확히 겹쳐도 NaN 이 안 나는지, 화면 밖으로 안 나가는지, 입자 수가 10~400 정수로 맞춰지고 줄이면 앞쪽 입자를 그대로 두고 늘리면 새 입자만 더하는지를 봅니다. 새 도구 없이 Node 가 TypeScript 를 바로 실행합니다.
+- 입자끼리 밀어내는 `separateParticles`(`spacing.ts`)도 확인합니다. 간격 0 이면 아무것도 안 하는지, 가까운 두 입자가 반대쪽으로 같은 만큼 밀려 간격만큼 벌어지는지(가운데·순서 유지), 간격 밖은 건드리지 않는지, 정확히 같은 자리의 여러 입자도 NaN 없이 여러 방향으로 갈라지는지, 화면 밖으로 안 나가는지, 마우스를 천천히 움직여도 입자가 한 점에 쌓이지 않고(간격 0 이면 쌓임) 마우스 둘레에 모여 있는지, 간격이 클수록 더 넓게 퍼지는지를 봅니다.
+- `npm run check` 에 포함돼 있습니다. 20px 은 예시 값이라, 옵션 패널의 슬라이더로 바꿀 수 있게 `step` 의 인자(`ParticleParams.clearRadius`, 기본값 `DEFAULT_PARAMS`)로만 쓰입니다.
+- 설계: [docs/designs/2026-11-15-canvas-particles-ring-design.md](designs/2026-11-15-canvas-particles-ring-design.md)
