@@ -15,10 +15,15 @@ export interface ParticleParams {
   clearRadius: number
   /** 끌어들이는 힘의 배율. 1 이 처음 세기이고 0 이면 안 끌린다 */
   pull: number
+  /**
+   * 입자끼리 이만큼(px)보다 가까워지면 서로 밀어낸다(`spacing.ts` 의 `separateParticles`). 입자끼리 부딪히지
+   * 않으면 마우스를 천천히 움직일 때 모두 같은 한 점에 쌓이기 때문이다. 0 이면 밀어내지 않는다. `step` 은 쓰지 않는다.
+   */
+  spacing: number
 }
 
 /** 처음 값 */
-export const DEFAULT_PARAMS: ParticleParams = { clearRadius: 20, pull: 1 }
+export const DEFAULT_PARAMS: ParticleParams = { clearRadius: 20, pull: 1, spacing: 4 }
 
 /** 끌어당기는 힘이 가까울수록 무한히 커지지 않게 거리에 더하는 값 (px) */
 const SOFTENING = 20

@@ -3,6 +3,7 @@ import { useAnimationLoop } from '@/hooks/useAnimationLoop'
 import { useCanvas } from '@/hooks/useCanvas'
 import { COUNT_STEP, MAX_COUNT, MIN_COUNT, resizeParticles } from './population'
 import { DEFAULT_PARAMS, step, type Particle, type ParticleParams } from './physics'
+import { separateParticles } from './spacing'
 import styles from './CanvasParticles.module.css'
 
 /** 화면 크기 안의 아무 자리에 가만히 있는 새 입자 */
@@ -60,8 +61,11 @@ export default function CanvasParticles() {
     ctx.fillRect(0, 0, width, height)
 
     const m = mouse.current
+    const current = paramsRef.current
+    for (const p of particles.current) step(p, m, width, height, dt, current)
+    // 가까운 입자끼리 서로 밀어내서, 마우스를 천천히 움직여도 한 점에 쌓이지 않게 한다
+    separateParticles(particles.current, current.spacing, width, height)
     for (const p of particles.current) {
-      step(p, m, width, height, dt, paramsRef.current)
       ctx.fillStyle = `hsl(${p.hue} 90% 65%)`
       ctx.beginPath()
       ctx.arc(p.x, p.y, 1.8, 0, Math.PI * 2)
@@ -95,7 +99,8 @@ export default function CanvasParticles() {
           <span>옵션</span>
           {!open && (
             <span className={styles.summary} data-testid="controls-summary">
-              {count}개 · 둘레 {params.clearRadius}px · 힘 ×{params.pull.toFixed(1)}
+              {count}개 · 둘레 {params.clearRadius}px · 힘 ×{params.pull.toFixed(1)} · 간격{' '}
+              {params.spacing}px
             </span>
           )}
           <span aria-hidden="true">{open ? '▾' : '▸'}</span>
@@ -151,6 +156,23 @@ export default function CanvasParticles() {
                 value={params.pull}
                 data-testid="slider-pull"
                 onChange={(e) => changeParams({ ...params, pull: Number(e.target.value) })}
+              />
+            </label>
+            <label className={styles.slider}>
+              <span className={styles.sliderHead}>
+                입자 간격
+                <span className={styles.value} data-testid="value-spacing">
+                  {params.spacing === 0 ? '0 (겹쳐도 됨)' : `${params.spacing}px`}
+                </span>
+              </span>
+              <input
+                type="range"
+                min={0}
+                max={12}
+                step={1}
+                value={params.spacing}
+                data-testid="slider-spacing"
+                onChange={(e) => changeParams({ ...params, spacing: Number(e.target.value) })}
               />
             </label>
             <button

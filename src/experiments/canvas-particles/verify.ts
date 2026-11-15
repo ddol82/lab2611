@@ -2,6 +2,7 @@
 // 테스트 도구 없이 Node 가 TypeScript 를 바로 실행한다. (node:* import 와 process 는 쓰지 않는다)
 import { COUNT_STEP, MAX_COUNT, MIN_COUNT, clampCount, resizeParticles } from './population.ts'
 import { DEFAULT_PARAMS, step, type Particle, type ParticleParams } from './physics.ts'
+import { separateParticles } from './spacing.ts'
 
 const results: { name: string; error?: string }[] = []
 
@@ -39,7 +40,11 @@ const DT = 1 / 60
 const MOUSE = { x: 400, y: 300 }
 const R = DEFAULT_PARAMS.clearRadius
 /** 반경과 힘 배율만 바꾼 설정 */
-const withParams = (clearRadius: number, pull = 1): ParticleParams => ({ clearRadius, pull })
+const withParams = (clearRadius: number, pull = 1): ParticleParams => ({
+  ...DEFAULT_PARAMS,
+  clearRadius,
+  pull,
+})
 
 function makeParticles(count: number, seed: number): Particle[] {
   const random = mulberry32(seed)
@@ -187,6 +192,159 @@ check('particles: 화면 밖으로 나가지 않음', () => {
   assert(
     particles.every((p) => p.x >= 0 && p.x <= WIDTH && p.y >= 0 && p.y <= HEIGHT),
     '모든 입자가 화면 안에 있어야 함',
+  )
+})
+
+// ---- 입자 간격 (서로 밀어내기) ----
+const dist = (a: Particle, b: Particle) => Math.hypot(a.x - b.x, a.y - b.y)
+const at = (x: number, y: number): Particle => ({ x, y, vx: 0, vy: 0, hue: 0 })
+
+/** 한 입자 둘레 `radius` 안에 다른 입자가 있는 입자의 수 */
+function crowded(particles: Particle[], radius: number): number {
+  let count = 0
+  for (let i = 0; i < particles.length; i++) {
+    for (let j = 0; j < particles.length; j++) {
+      if (i !== j && dist(particles[i], particles[j]) < radius) {
+        count += 1
+        break
+      }
+    }
+  }
+  return count
+}
+
+/** 같은 1px 칸에 가장 많이 겹친 입자 수 */
+function densestCell(particles: Particle[]): number {
+  const cells = new Map<string, number>()
+  for (const p of particles) {
+    const key = `${Math.round(p.x)},${Math.round(p.y)}`
+    cells.set(key, (cells.get(key) ?? 0) + 1)
+  }
+  return Math.max(...cells.values())
+}
+
+check('spacing: 간격이 0 이면 아무것도 안 함', () => {
+  const particles = [at(100, 100), at(100, 100), at(101, 100)]
+  separateParticles(particles, 0, WIDTH, HEIGHT)
+  assert(
+    particles.every((p, i) => p.x === [100, 100, 101][i] && p.y === 100),
+    '입자가 그대로여야 함',
+  )
+})
+
+check('spacing: 간격 안의 두 입자는 서로 반대쪽으로 같은 만큼 밀려 간격만큼 벌어짐', () => {
+  const a = at(100, 100)
+  const b = at(102, 100)
+  separateParticles([a, b], 6, WIDTH, HEIGHT, 20)
+  assert(Math.abs(dist(a, b) - 6) < 0.05, `간격 6 이어야 함 (${dist(a, b).toFixed(3)})`)
+  assert(Math.abs((a.x + b.x) / 2 - 101) < 1e-9, '가운데는 그대로여야 함')
+  assert(Math.abs(a.y - 100) < 1e-9 && Math.abs(b.y - 100) < 1e-9, '옆으로 안 밀려야 함')
+  assert(a.x < b.x, '순서가 바뀌면 안 됨')
+})
+
+check('spacing: 간격 밖의 입자는 건드리지 않음', () => {
+  const a = at(100, 100)
+  const b = at(110, 100)
+  separateParticles([a, b], 6, WIDTH, HEIGHT)
+  assert(a.x === 100 && b.x === 110 && a.y === 100 && b.y === 100, '그대로여야 함')
+})
+
+check('spacing: 정확히 같은 자리의 입자도 NaN 없이 갈라짐', () => {
+  const particles = Array.from({ length: 5 }, () => at(300, 300))
+  separateParticles(particles, 4, WIDTH, HEIGHT, 30)
+  assert(
+    particles.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y)),
+    '좌표가 유한해야 함',
+  )
+  assert(crowded(particles, 3) === 0, `아직 겹친 입자가 있음 (${crowded(particles, 3)}개)`)
+  const ys = particles.map((p) => p.y)
+  assert(
+    Math.max(...ys) - Math.min(...ys) > 2,
+    '한 줄로만 갈라지면 안 됨 (여러 방향으로 퍼져야 함)',
+  )
+})
+
+check('spacing: 화면 밖으로 밀려나지 않음', () => {
+  const particles = Array.from({ length: 30 }, () => at(0, 0))
+  separateParticles(particles, 8, WIDTH, HEIGHT, 10)
+  assert(
+    particles.every((p) => p.x >= 0 && p.x <= WIDTH && p.y >= 0 && p.y <= HEIGHT),
+    '모두 화면 안이어야 함',
+  )
+})
+
+check('spacing: 입력 배열의 순서와 개수는 그대로', () => {
+  const particles = [at(5, 5), at(5, 5), at(50, 50)]
+  const ref = [...particles]
+  separateParticles(particles, 4, WIDTH, HEIGHT)
+  assert(
+    particles.length === 3 && particles.every((p, i) => p === ref[i]),
+    '같은 입자 객체가 같은 자리에 있어야 함',
+  )
+})
+
+check(
+  'spacing: 마우스를 천천히 움직여도 입자들이 한 점에 쌓이지 않고 퍼짐 (간격이 0 이면 쌓임)',
+  () => {
+    const run = (spacing: number) => {
+      const random = mulberry32(1)
+      const particles: Particle[] = Array.from({ length: 400 }, () => ({
+        x: random() * 1000,
+        y: random() * 600,
+        vx: 0,
+        vy: 0,
+        hue: 0,
+      }))
+      const params = { ...DEFAULT_PARAMS, spacing }
+      let mouse = { x: 300, y: 300 }
+      const advance = (frames: number, speed: number, from: number) => {
+        for (let frame = 0; frame < frames; frame++) {
+          mouse = { x: 300 + (speed / 60) * (from + frame), y: 300 }
+          for (const p of particles) step(p, mouse, 1000, 600, DT, params)
+          separateParticles(particles, spacing, 1000, 600)
+        }
+      }
+      advance(900, 0, 0) // 가만히 둔 마우스 둘레로 모임
+      advance(60 * 20, 20, 0) // 20px/s 로 20초 천천히 움직임
+      const farthest = Math.max(...particles.map((p) => Math.hypot(p.x - mouse.x, p.y - mouse.y)))
+      return { densest: densestCell(particles), farthest, mouse, particles }
+    }
+    const off = run(0)
+    assert(off.densest >= 300, `(비교) 간격 0 이면 한 칸에 몰려야 함 (${off.densest}개)`)
+    const on = run(4)
+    assert(on.densest <= 6, `간격 4: 한 칸에 ${on.densest}개나 쌓임`)
+    // 퍼지되 마우스 둘레에 모여 있어야 한다 (사방으로 흩어지면 안 됨)
+    assert(on.farthest < 120, `마우스에서 너무 멀리 흩어짐 (${on.farthest.toFixed(0)}px)`)
+    assert(
+      crowded(on.particles, 1) < 10,
+      `1px 안에 이웃이 있는 입자가 많음 (${crowded(on.particles, 1)}개)`,
+    )
+  },
+)
+
+check('spacing: 간격이 클수록 입자들이 더 넓게 퍼짐', () => {
+  const spread = (spacing: number) => {
+    const random = mulberry32(2)
+    const particles: Particle[] = Array.from({ length: 300 }, () => ({
+      x: random() * WIDTH,
+      y: random() * HEIGHT,
+      vx: 0,
+      vy: 0,
+      hue: 0,
+    }))
+    const params = { ...DEFAULT_PARAMS, spacing }
+    for (let frame = 0; frame < 900; frame++) {
+      for (const p of particles) step(p, MOUSE, WIDTH, HEIGHT, DT, params)
+      separateParticles(particles, spacing, WIDTH, HEIGHT)
+    }
+    const distances = particles.map(distanceToMouse).sort((a, b) => a - b)
+    return distances[Math.floor(distances.length * 0.9)]
+  }
+  const small = spread(2)
+  const large = spread(8)
+  assert(
+    large > small + 5,
+    `간격 8 (${large.toFixed(1)}px)이 간격 2 (${small.toFixed(1)}px)보다 넓어야 함`,
   )
 })
 
