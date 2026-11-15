@@ -109,6 +109,19 @@ a {
   font-size: 1.05rem;
 }
 
+/* 비활성화된 실험: 목록에는 보이지만 눌러도 열리지 않는다 */
+.card-disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (hover: hover) {
+  .card-disabled:hover {
+    border-color: var(--border);
+    transform: none;
+  }
+}
+
 .card p {
   margin: 0;
   flex: 1;

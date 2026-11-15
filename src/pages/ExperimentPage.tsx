@@ -1,7 +1,7 @@
 import { Suspense } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import ErrorBoundary from '@/components/ErrorBoundary'
-import { findExperiment } from '@/registry'
+import { findExperiment, isEnabled } from '@/registry'
 
 export default function ExperimentPage() {
   const { slug } = useParams()
@@ -16,6 +16,14 @@ export default function ExperimentPage() {
   }
 
   const { Component, title, description } = experiment
+  // 비활성화된 실험은 주소로 들어와도 실행하지 않는다 (코드를 불러오지도 않는다)
+  if (!isEnabled(experiment)) {
+    return (
+      <p className="notice">
+        비활성화된 실험이에요: {title}. <Link to="/">홈으로</Link>
+      </p>
+    )
+  }
   return (
     <div className="experiment">
       <div className="experiment-bar">

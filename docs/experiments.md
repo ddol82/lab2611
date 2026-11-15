@@ -3,11 +3,12 @@
 `src/experiments/<slug>/` 폴더를 만들고 파일 두 개만 넣으면 홈 목록과 `/lab/<slug>` 라우트가 자동으로 생깁니다.
 (`src/registry.ts` 가 `import.meta.glob` 으로 폴더를 수집하므로 라우터나 홈을 고칠 필요가 없습니다.)
 
-- `meta.ts` — `export default { id, title, description, tags, date } satisfies ExperimentMeta` (선택: `enabled`)
+- `meta.ts` — `export default { id, title, description, tags, date } satisfies ExperimentMeta` (선택: `enabled`, `hidden`)
   - `id` 는 내부 번호입니다. 1부터 생성 순서대로 매기며, **새 실험 = 현재 최대 id + 1** 입니다.
   - `date` 는 `YYYY-MM-DD` 입니다.
   - 홈 목록 정렬: `date` 가 최신인 것이 먼저, 같은 날짜 안에서는 `id` 가 큰(나중에 만든) 것이 먼저입니다.
-  - `enabled` 는 선택입니다. `false` 로 두면 홈 목록에서만 숨깁니다(폴더와 `/lab/<slug>` 주소는 그대로라 직접 열 수 있습니다). 생략하면 `true` 입니다. 실험을 지우지 않고 목록에서 내릴 때 씁니다.
+  - `enabled` 는 선택입니다. `false` 로 두면 **비활성화**입니다: 홈 목록에는 흐리게 보이지만 눌러도 열리지 않고, `/lab/<slug>` 주소로 직접 들어가도 실험이 실행되지 않고 안내만 나옵니다. 생략하면 `true` 입니다.
+  - `hidden` 은 선택입니다. `true` 로 두면 홈 목록에서 **숨깁니다**. 비활성화와 따로라서, `enabled: false` 와 같이 쓰면 목록에서 아예 안 보이고(폴더만 남음), `hidden` 만 쓰면 목록에선 안 보여도 주소로는 열립니다. 실험을 지우지 않고 목록에서 내릴 때 씁니다.
   - 병합할 때 id 가 겹치면 개발 서버 콘솔에 경고가 뜹니다. 나중에 병합하는 쪽이 번호를 올려 주세요.
 - `index.tsx` — 실험 본체 (`export default` 컴포넌트). `React.lazy` 로 코드 분할됩니다.
 
