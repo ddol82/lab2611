@@ -1,6 +1,7 @@
 // 파티클 검증 스크립트. `npm run verify:canvas-particles` 로 실행한다.
 // 테스트 도구 없이 Node 가 TypeScript 를 바로 실행한다. (node:* import 와 process 는 쓰지 않는다)
-import { MOUSE_CLEAR_RADIUS, step, type Particle } from './physics.ts'
+import { COUNT_STEP, MAX_COUNT, MIN_COUNT, clampCount, resizeParticles } from './population.ts'
+import { DEFAULT_PARAMS, step, type Particle, type ParticleParams } from './physics.ts'
 
 const results: { name: string; error?: string }[] = []
 
@@ -36,6 +37,9 @@ const WIDTH = 800
 const HEIGHT = 600
 const DT = 1 / 60
 const MOUSE = { x: 400, y: 300 }
+const R = DEFAULT_PARAMS.clearRadius
+/** 반경과 힘 배율만 바꾼 설정 */
+const withParams = (clearRadius: number, pull = 1): ParticleParams => ({ clearRadius, pull })
 
 function makeParticles(count: number, seed: number): Particle[] {
   const random = mulberry32(seed)
@@ -48,24 +52,25 @@ function makeParticles(count: number, seed: number): Particle[] {
   }))
 }
 
+const distanceToMouse = (p: Particle) => Math.hypot(p.x - MOUSE.x, p.y - MOUSE.y)
+
 /** 마우스를 가만히 둔 채 `frames` 프레임 진행한 뒤, 입자들의 마우스까지 거리 */
-function settledDistances(clearRadius: number, frames = 900, seed = 1): number[] {
+function settledDistances(params: ParticleParams, frames = 900, seed = 1): number[] {
   const particles = makeParticles(300, seed)
   for (let i = 0; i < frames; i++) {
-    for (const p of particles) step(p, MOUSE, WIDTH, HEIGHT, DT, clearRadius)
+    for (const p of particles) step(p, MOUSE, WIDTH, HEIGHT, DT, params)
   }
-  return particles.map((p) => Math.hypot(p.x - MOUSE.x, p.y - MOUSE.y))
+  return particles.map(distanceToMouse)
 }
 
-check('particles: 마우스 주변 비움 반경이 0 이면 예전처럼 마우스 한 점으로 모임 (비교용)', () => {
-  const distances = settledDistances(0)
+check('particles: 마우스 둘레 반경이 0 이면 예전처럼 마우스 한 점으로 모임 (비교용)', () => {
+  const distances = settledDistances(withParams(0))
   const farthest = Math.max(...distances)
   assert(farthest < 2, `모두 마우스 2px 안에 모여야 함 (가장 먼 입자 ${farthest.toFixed(2)}px)`)
 })
 
-check('particles: 마우스를 멈춰도 비움 반경 안으로는 뭉치지 않고 반경 둘레에 머묾', () => {
-  const R = MOUSE_CLEAR_RADIUS
-  const distances = settledDistances(R)
+check('particles: 마우스를 멈춰도 반경 안으로는 뭉치지 않고 반경 둘레에 머묾', () => {
+  const distances = settledDistances(DEFAULT_PARAMS)
   const nearest = Math.min(...distances)
   const farthest = Math.max(...distances)
   assert(
@@ -75,19 +80,61 @@ check('particles: 마우스를 멈춰도 비움 반경 안으로는 뭉치지 �
   assert(farthest < R * 1.3, `반경 둘레로 모여야 함 (가장 먼 입자 ${farthest.toFixed(2)}px)`)
 })
 
-check('particles: 비움 반경은 인자라서 바꿀 수 있고, 클수록 더 멀리서 멈춤', () => {
+check('particles: 반경은 인자라서 바꿀 수 있고, 클수록 더 멀리서 멈춤', () => {
   const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length
-  const small = mean(settledDistances(10))
-  const large = mean(settledDistances(60))
+  const small = mean(settledDistances(withParams(10)))
+  const large = mean(settledDistances(withParams(60)))
   assert(small > 8 && small < 14, `반경 10: 평균 ${small.toFixed(2)}px`)
   assert(large > 50 && large < 78, `반경 60: 평균 ${large.toFixed(2)}px`)
   assert(large > small * 3, '반경이 크면 더 멀리서 멈춤')
 })
 
+check(
+  'particles: 끌어들이는 힘이 어떤 값이어도 반경 둘레에 앉음 (약하게 1/3 배, 세게 3 배)',
+  () => {
+    for (const pull of [1 / 3, 3]) {
+      const distances = settledDistances(withParams(R, pull), 1800)
+      const nearest = Math.min(...distances)
+      const farthest = Math.max(...distances)
+      assert(nearest > R * 0.8, `힘 ${pull} 배: 반경 안으로 파고듦 (${nearest.toFixed(2)}px)`)
+      assert(farthest < R * 1.3, `힘 ${pull} 배: 둘레로 모이지 않음 (${farthest.toFixed(2)}px)`)
+    }
+  },
+)
+
+check('particles: 끌어들이는 힘은 배율만큼 세게 당김 (2 배면 가속도 2 배, 0 이면 안 당김)', () => {
+  const pulled = (pull: number) => {
+    const p: Particle = { x: 100, y: 300, vx: 0, vy: 0, hue: 0 }
+    // 아주 짧은 시간만 진행해서 잘게 나뉘지 않은 한 걸음의 가속만 본다
+    step(p, MOUSE, WIDTH, HEIGHT, 1e-3, withParams(R, pull))
+    return p.vx
+  }
+  const one = pulled(1)
+  assert(one > 0, '마우스 쪽으로 끌려야 함')
+  assert(Math.abs(pulled(2) - 2 * one) < 1e-9, `2 배여야 함 (${pulled(2)} vs ${2 * one})`)
+  assert(Math.abs(pulled(0.5) - 0.5 * one) < 1e-9, `0.5 배여야 함 (${pulled(0.5)} vs ${0.5 * one})`)
+  assert(pulled(0) === 0, '힘 0 이면 안 움직여야 함')
+})
+
+check('particles: 힘이 셀수록 더 빨리 모여듦', () => {
+  const framesToGather = (pull: number) => {
+    const particles = makeParticles(100, 4)
+    for (let frame = 1; frame <= 3000; frame++) {
+      for (const p of particles) step(p, MOUSE, WIDTH, HEIGHT, DT, withParams(R, pull))
+      const near = particles.filter((p) => distanceToMouse(p) < R * 1.5).length
+      if (near >= 95) return frame
+    }
+    return Infinity
+  }
+  const weak = framesToGather(0.5)
+  const strong = framesToGather(2)
+  assert(strong < weak, `힘 2 배 (${strong}프레임)가 0.5 배 (${weak}프레임)보다 빨라야 함`)
+})
+
 check('particles: 입자들이 한 점에 겹치지 않고 둘레에 퍼짐', () => {
   const particles = makeParticles(300, 2)
   for (let i = 0; i < 900; i++) {
-    for (const p of particles) step(p, MOUSE, WIDTH, HEIGHT, DT, MOUSE_CLEAR_RADIUS)
+    for (const p of particles) step(p, MOUSE, WIDTH, HEIGHT, DT, DEFAULT_PARAMS)
   }
   // 마우스 둘레를 8방향으로 나눠서, 입자가 여러 방향에 흩어져 있는지 본다
   const sectors = new Set(
@@ -101,26 +148,23 @@ check('particles: 입자들이 한 점에 겹치지 않고 둘레에 퍼짐', ()
 
 check('particles: 마우스 위에 정확히 겹쳐도 NaN 없이 바깥으로 밀려남', () => {
   const p: Particle = { x: MOUSE.x, y: MOUSE.y, vx: 0, vy: 0, hue: 0 }
-  for (let i = 0; i < 300; i++) step(p, MOUSE, WIDTH, HEIGHT, DT, MOUSE_CLEAR_RADIUS)
+  for (let i = 0; i < 300; i++) step(p, MOUSE, WIDTH, HEIGHT, DT, DEFAULT_PARAMS)
   assert(Number.isFinite(p.x) && Number.isFinite(p.y), `좌표가 유한하지 않음 (${p.x}, ${p.y})`)
-  assert(
-    Math.hypot(p.x - MOUSE.x, p.y - MOUSE.y) > MOUSE_CLEAR_RADIUS * 0.8,
-    '바깥으로 밀려나야 함',
-  )
+  assert(distanceToMouse(p) > R * 0.8, '바깥으로 밀려나야 함')
 })
 
 check('particles: 마우스가 없으면(null) 힘 없이 마찰로만 멈춤', () => {
   const p: Particle = { x: 100, y: 100, vx: 5, vy: -3, hue: 0 }
-  for (let i = 0; i < 600; i++) step(p, null, WIDTH, HEIGHT, DT, MOUSE_CLEAR_RADIUS)
+  for (let i = 0; i < 600; i++) step(p, null, WIDTH, HEIGHT, DT, DEFAULT_PARAMS)
   assert(Math.hypot(p.vx, p.vy) < 1e-6, '속도가 0 으로 줄어야 함')
 })
 
-check('particles: 멀리서는 예전 식 그대로 끌려오고, 비움 반경이 있어도 비슷한 힘', () => {
+check('particles: 멀리서는 예전 식 그대로 끌려오고, 반경이 있어도 비슷한 힘', () => {
   const make = (): Particle => ({ x: 100, y: 300, vx: 0, vy: 0, hue: 0 })
   const a = make()
   const b = make()
-  step(a, MOUSE, WIDTH, HEIGHT, DT, 0)
-  step(b, MOUSE, WIDTH, HEIGHT, DT, MOUSE_CLEAR_RADIUS)
+  step(a, MOUSE, WIDTH, HEIGHT, DT, withParams(0))
+  step(b, MOUSE, WIDTH, HEIGHT, DT, DEFAULT_PARAMS)
   // 예전 식: 거리 300 → d = 320, 힘 40000 / d², 방향 300 / 320, 마찰 0.96
   const expected = (300 / 320) * (40000 / (320 * 320)) * 0.96
   assert(
@@ -138,12 +182,73 @@ check('particles: 화면 밖으로 나가지 않음', () => {
   const particles = makeParticles(100, 3)
   for (let i = 0; i < 600; i++) {
     for (const p of particles)
-      step(p, { x: -50, y: HEIGHT + 50 }, WIDTH, HEIGHT, DT, MOUSE_CLEAR_RADIUS)
+      step(p, { x: -50, y: HEIGHT + 50 }, WIDTH, HEIGHT, DT, DEFAULT_PARAMS)
   }
   assert(
     particles.every((p) => p.x >= 0 && p.x <= WIDTH && p.y >= 0 && p.y <= HEIGHT),
     '모든 입자가 화면 안에 있어야 함',
   )
+})
+
+// ---- 입자 수 ----
+check('population: 입자 수는 최소 10 개, 최대 400 개로 맞춰지고 정수로 반올림됨', () => {
+  assert(
+    MIN_COUNT === 10 && MAX_COUNT === 400,
+    `범위가 10~400 이어야 함 (${MIN_COUNT}~${MAX_COUNT})`,
+  )
+  assert(clampCount(5) === 10, '5 → 10')
+  assert(clampCount(10) === 10, '10 → 10')
+  assert(clampCount(123.6) === 124, '123.6 → 124')
+  assert(clampCount(400) === 400, '400 → 400')
+  assert(clampCount(900) === 400, '900 → 400')
+  assert(clampCount(-3) === 10, '-3 → 10')
+  assert(clampCount(Number.NaN) === 400, 'NaN → 400 (기본: 전부)')
+})
+
+check('population: 슬라이더 간격은 10 개이고 최솟값과 최댓값 모두 그 간격에 맞음', () => {
+  assert(COUNT_STEP === 10, `간격이 10 이어야 함 (${COUNT_STEP})`)
+  assert(MIN_COUNT % COUNT_STEP === 0, `최솟값 ${MIN_COUNT} 이 간격에 안 맞음`)
+  assert((MAX_COUNT - MIN_COUNT) % COUNT_STEP === 0, `최댓값 ${MAX_COUNT} 에 슬라이더가 못 닿음`)
+})
+
+check('population: 수를 줄이면 앞쪽 입자를 그대로 두고, 늘리면 새 입자만 더함', () => {
+  const originals = makeParticles(400, 5)
+  const fewer = resizeParticles(originals, 50, () => {
+    throw new Error('줄일 때는 새 입자를 만들지 않아야 함')
+  })
+  assert(fewer.length === 50, `50 개여야 함 (${fewer.length})`)
+  assert(
+    fewer.every((p, i) => p === originals[i]),
+    '앞쪽 입자가 그대로여야 함',
+  )
+  assert(originals.length === 400, '입력 배열은 바뀌지 않음')
+
+  let made = 0
+  const more = resizeParticles(fewer, 120, () => {
+    made += 1
+    return { x: 1, y: 2, vx: 0, vy: 0, hue: 3 }
+  })
+  assert(
+    more.length === 120 && made === 70,
+    `70 개만 새로 만들어야 함 (길이 ${more.length}, 만든 수 ${made})`,
+  )
+  assert(
+    fewer.every((p, i) => p === more[i]),
+    '기존 입자가 그대로여야 함',
+  )
+  assert(fewer.length === 50, '입력 배열은 바뀌지 않음')
+
+  const same = resizeParticles(more, 120, () => {
+    throw new Error('같은 수일 때는 새 입자를 만들지 않아야 함')
+  })
+  assert(same.length === 120 && same.every((p, i) => p === more[i]), '같은 수면 그대로')
+})
+
+check('population: 범위 밖 수는 맞춰서 처리 (너무 적게도 많게도 못 만듦)', () => {
+  const originals = makeParticles(400, 6)
+  assert(resizeParticles(originals, 1, () => originals[0]).length === 10, '1 → 10 개')
+  const grown = resizeParticles(originals.slice(0, 20), 9999, () => originals[0])
+  assert(grown.length === 400, `9999 → 400 개 (${grown.length})`)
 })
 
 const failed = results.filter((r) => r.error)

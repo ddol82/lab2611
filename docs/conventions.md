@@ -106,6 +106,6 @@ npm run verify:light-shadow
 npm run verify:canvas-particles
 ```
 
-- 입자 한 개를 진행시키는 `step`(`physics.ts`)을 확인합니다. 마우스를 멈춰도 입자들이 마우스 둘레 `MOUSE_CLEAR_RADIUS`(지금 20px) 안으로는 뭉치지 않고 그 둘레에 머무는지, 비움 반경은 `step` 의 인자라서 바꾸면(0 이면 예전처럼 한 점으로 모임, 10·60 등) 따라가는지, 멀리서는 예전 식 그대로 끌려오는지, 마우스 위에 정확히 겹쳐도 NaN 이 안 나는지, 화면 밖으로 안 나가는지를 봅니다. 새 도구 없이 Node 가 TypeScript 를 바로 실행합니다.
-- `npm run check` 에 포함돼 있습니다. 20px 은 예시 값이고 나중에 동적으로 바꿀 계획이라 상수 하나(`MOUSE_CLEAR_RADIUS`)와 `step` 의 인자로만 쓰입니다.
+- 입자 한 개를 진행시키는 `step`(`physics.ts`)과 입자 수를 바꾸는 `resizeParticles`(`population.ts`)를 확인합니다. 마우스를 멈춰도 입자들이 마우스 둘레 `clearRadius`(처음 20px) 안으로는 뭉치지 않고 그 둘레에 머무는지, 반경은 `step` 의 인자라서 바꾸면(0 이면 예전처럼 한 점으로 모임, 10·60 등) 따라가는지, 끌어들이는 힘 `pull` 배율이 가속도에 그대로 곱해지고(2 배면 2 배, 0 이면 안 당김) 1/3 배~3 배에서 모두 둘레에 앉으며 셀수록 빨리 모이는지, 멀리서는 예전 식 그대로 끌려오는지, 마우스 위에 정확히 겹쳐도 NaN 이 안 나는지, 화면 밖으로 안 나가는지, 입자 수가 10~400 정수로 맞춰지고 줄이면 앞쪽 입자를 그대로 두고 늘리면 새 입자만 더하는지를 봅니다. 새 도구 없이 Node 가 TypeScript 를 바로 실행합니다.
+- `npm run check` 에 포함돼 있습니다. 20px 은 예시 값이라, 옵션 패널의 슬라이더로 바꿀 수 있게 `step` 의 인자(`ParticleParams.clearRadius`, 기본값 `DEFAULT_PARAMS`)로만 쓰입니다.
 - 설계: [docs/designs/2026-11-15-canvas-particles-ring-design.md](designs/2026-11-15-canvas-particles-ring-design.md)
