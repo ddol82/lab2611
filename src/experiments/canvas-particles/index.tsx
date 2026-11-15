@@ -134,13 +134,18 @@ export default function CanvasParticles() {
           onClick={() => setOpen((value) => !value)}
         >
           <span>옵션</span>
+          <span aria-hidden="true">{open ? '▾' : '▸'}</span>
           {!open && (
+            // 접었을 때: 옵션 아래에 두 줄로 — 첫 줄은 개수·둘레, 둘째 줄은 힘·간격
             <span className={styles.summary} data-testid="controls-summary">
-              {count}개 · 둘레 {params.clearRadius}px · 힘 ×{params.pull.toFixed(1)} · 간격{' '}
-              {params.spacing}px
+              <span className={styles.summaryLine} data-testid="summary-line-1">
+                {count}개 · 둘레 {params.clearRadius}px
+              </span>
+              <span className={styles.summaryLine} data-testid="summary-line-2">
+                힘 ×{params.pull.toFixed(1)} · 간격 {params.spacing}px
+              </span>
             </span>
           )}
-          <span aria-hidden="true">{open ? '▾' : '▸'}</span>
         </button>
         {open && (
           <div id="particle-controls-body" className={styles.body}>
