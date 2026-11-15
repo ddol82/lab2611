@@ -4,7 +4,14 @@ import { useCanvas } from '@/hooks/useCanvas'
 import { COUNT_STEP, MAX_COUNT, MIN_COUNT, resizeParticles } from './population'
 import { DEFAULT_PARAMS, step, type Particle, type ParticleParams } from './physics'
 import { separateParticles } from './spacing'
+import { HUE_BUCKETS, TRAIL_LENGTH, bucketHue, hueBucket, pushPoint, trailAlpha } from './trail'
 import styles from './CanvasParticles.module.css'
+
+/** 색 칸마다 그릴 색 */
+const BUCKET_COLORS = Array.from(
+  { length: HUE_BUCKETS },
+  (_, bucket) => `hsl(${bucketHue(bucket)} 90% 65%)`,
+)
 
 /** 화면 크기 안의 아무 자리에 가만히 있는 새 입자 */
 function newParticle(width: number, height: number): Particle {
@@ -57,20 +64,50 @@ export default function CanvasParticles() {
     const { width, height, dpr } = sizeRef.current
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-    ctx.fillStyle = 'rgba(11, 13, 20, 0.18)' // 잔상
-    ctx.fillRect(0, 0, width, height)
+    // 반투명한 바탕색으로 덮어 서서히 지우면 8비트 반올림 때문에 입자가 지나간 길이 희미하게 영영 남는다.
+    // 매 프레임 완전히 지우고, 입자마다 지난 자리를 기록해 꼬리를 직접 그린다(꼬리 길이가 지나면 정확히 사라짐)
+    ctx.clearRect(0, 0, width, height)
 
     const m = mouse.current
     const current = paramsRef.current
     for (const p of particles.current) step(p, m, width, height, dt, current)
     // 가까운 입자끼리 서로 밀어내서, 마우스를 천천히 움직여도 한 점에 쌓이지 않게 한다
     separateParticles(particles.current, current.spacing, width, height)
+    // 입자를 색 칸별로 나눈다: 같은 칸의 입자들은 한 번에 그린다
+    const groups: Particle[][] = Array.from({ length: HUE_BUCKETS }, () => [])
     for (const p of particles.current) {
-      ctx.fillStyle = `hsl(${p.hue} 90% 65%)`
-      ctx.beginPath()
-      ctx.arc(p.x, p.y, 1.8, 0, Math.PI * 2)
-      ctx.fill()
+      pushPoint((p.trail ??= []), p.x, p.y)
+      groups[hueBucket(p.hue)].push(p)
     }
+    // 꼬리: 지난 자리마다 작은 네모를 찍되, 오래된 자리일수록(age) 흐리게. 그 자리에 계속 있던(안 움직인) 자리는 건너뛴다.
+    // 네모 하나하나를 fillRect 로 찍는다(여러 개를 한 경로로 묶어 채우면 화면 전체를 훑어서 훨씬 느리다)
+    for (let age = TRAIL_LENGTH; age >= 1; age--) {
+      ctx.globalAlpha = trailAlpha(age) * 0.7
+      groups.forEach((group, bucket) => {
+        ctx.fillStyle = BUCKET_COLORS[bucket]
+        for (const p of group) {
+          const trail = p.trail!
+          const last = trail.length / 2 - 1
+          if (age > last) continue
+          const x = trail[(last - age) * 2]
+          const y = trail[(last - age) * 2 + 1]
+          const nx = trail[(last - age + 1) * 2]
+          const ny = trail[(last - age + 1) * 2 + 1]
+          if (Math.abs(x - nx) < 0.2 && Math.abs(y - ny) < 0.2) continue
+          ctx.fillRect(x - 1.5, y - 1.5, 3, 3)
+        }
+      })
+    }
+    ctx.globalAlpha = 1
+    groups.forEach((group, bucket) => {
+      ctx.fillStyle = BUCKET_COLORS[bucket]
+      ctx.beginPath()
+      for (const p of group) {
+        ctx.moveTo(p.x + 1.8, p.y)
+        ctx.arc(p.x, p.y, 1.8, 0, Math.PI * 2)
+      }
+      ctx.fill()
+    })
   })
 
   return (

@@ -4,6 +4,8 @@ export interface Particle {
   vx: number
   vy: number
   hue: number
+  /** 지난 자리들 `[x0, y0, x1, y1, …]` (가장 새 점이 끝). 꼬리를 그릴 때만 쓰고 물리 계산(`step`)은 안 본다 */
+  trail?: number[]
 }
 
 /** 화면에서 슬라이더로 바꾸는 값들. `step` 이 인자로 받아서 언제든 바꿀 수 있다 */

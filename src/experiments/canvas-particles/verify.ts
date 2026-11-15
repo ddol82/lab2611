@@ -3,6 +3,7 @@
 import { COUNT_STEP, MAX_COUNT, MIN_COUNT, clampCount, resizeParticles } from './population.ts'
 import { DEFAULT_PARAMS, step, type Particle, type ParticleParams } from './physics.ts'
 import { separateParticles } from './spacing.ts'
+import { HUE_BUCKETS, TRAIL_LENGTH, bucketHue, hueBucket, pushPoint, trailAlpha } from './trail.ts'
 
 const results: { name: string; error?: string }[] = []
 
@@ -347,6 +348,79 @@ check('spacing: 간격이 클수록 입자들이 더 넓게 퍼짐', () => {
     `간격 8 (${large.toFixed(1)}px)이 간격 2 (${small.toFixed(1)}px)보다 넓어야 함`,
   )
 })
+
+// ---- 잔상(꼬리) ----
+check('trail: 점을 쌓다가 정해진 길이를 넘으면 가장 오래된 점부터 버림', () => {
+  const points: number[] = []
+  const max = TRAIL_LENGTH + 1
+  for (let i = 0; i < max + 10; i++) pushPoint(points, i, i * 2)
+  assert(points.length === max * 2, `점 ${max}개(숫자 ${max * 2}개)만 남아야 함 (${points.length})`)
+  assert(
+    points[0] === 10 && points[1] === 20,
+    `가장 오래된 점은 10 번째여야 함 (${points[0]}, ${points[1]})`,
+  )
+  assert(
+    points[points.length - 2] === max + 9 && points[points.length - 1] === (max + 9) * 2,
+    '가장 새 점이 맨 끝에 있어야 함',
+  )
+})
+
+check('trail: 처음에는 점이 모자라도 그대로 쌓임', () => {
+  const points: number[] = []
+  pushPoint(points, 1, 2)
+  pushPoint(points, 3, 4)
+  assert(points.join(',') === '1,2,3,4', `쌓이는 순서가 다름 (${points.join(',')})`)
+})
+
+check('trail: 오래된 점일수록 흐리고, 가장 새 점은 그대로 보임, 끝에서는 거의 안 보임', () => {
+  assert(trailAlpha(0) === 1, `가장 새 점은 1 이어야 함 (${trailAlpha(0)})`)
+  for (let age = 1; age <= TRAIL_LENGTH; age++) {
+    assert(trailAlpha(age) < trailAlpha(age - 1), `${age} 번째가 ${age - 1} 번째보다 흐려야 함`)
+  }
+  assert(trailAlpha(TRAIL_LENGTH) < 0.1, `끝은 거의 안 보여야 함 (${trailAlpha(TRAIL_LENGTH)})`)
+  assert(trailAlpha(TRAIL_LENGTH) > 0, '끝도 0 보다는 커야 함')
+  assert(trailAlpha(5) > 0.25, `꼬리 앞쪽은 또렷해야 함 (5 번째 ${trailAlpha(5)})`)
+})
+
+check('trail: 꼬리 길이만큼 지나면 이전 자리의 흔적이 남지 않음 (오래된 점이 모두 버려짐)', () => {
+  const points: number[] = []
+  // 처음 자리 (0, 0) 에서 움직이다가 (100, 100) 에 멈춰 선 입자
+  for (let i = 0; i < 5; i++) pushPoint(points, i, i)
+  for (let i = 0; i < TRAIL_LENGTH + 1; i++) pushPoint(points, 100, 100)
+  assert(
+    points.every((value) => value === 100),
+    `멈춘 뒤에는 예전 자리의 점이 하나도 없어야 함 (${points.join(',')})`,
+  )
+})
+
+check(
+  'trail: 색(hue)을 몇 칸으로 묶어서 한 번에 그림 — 칸 번호는 범위 안이고 색이 같으면 같은 칸',
+  () => {
+    assert(HUE_BUCKETS === 8, `칸이 8 개여야 함 (${HUE_BUCKETS})`)
+    assert(
+      hueBucket(200) === 0 && hueBucket(319.9) === HUE_BUCKETS - 1,
+      '처음(200)과 끝(320 미만) 칸',
+    )
+    assert(hueBucket(120) === 0 && hueBucket(400) === HUE_BUCKETS - 1, '범위 밖은 양 끝 칸으로')
+    let previous = 0
+    for (let hue = 200; hue < 320; hue += 1) {
+      const bucket = hueBucket(hue)
+      assert(
+        bucket >= previous && bucket < HUE_BUCKETS,
+        `${hue}: 칸 번호가 줄거나 범위를 벗어남 (${bucket})`,
+      )
+      previous = bucket
+    }
+    const seen = new Set(Array.from({ length: 120 }, (_, i) => hueBucket(200 + i)))
+    assert(seen.size === HUE_BUCKETS, `모든 칸이 쓰여야 함 (${seen.size}칸)`)
+    for (let bucket = 0; bucket < HUE_BUCKETS; bucket++) {
+      assert(
+        hueBucket(bucketHue(bucket)) === bucket,
+        `${bucket} 번 칸의 대표색이 자기 칸에 있어야 함`,
+      )
+    }
+  },
+)
 
 // ---- 입자 수 ----
 check('population: 입자 수는 최소 10 개, 최대 400 개로 맞춰지고 정수로 반올림됨', () => {
