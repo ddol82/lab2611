@@ -35,7 +35,10 @@ for (const e of experiments) {
   slugById.set(e.id, e.slug)
 }
 
-/** 홈 목록에 보여 줄 실험: `enabled: false` 로 숨긴 것은 뺀다 */
-export const listedExperiments = experiments.filter((e) => e.enabled !== false)
+/** 홈 목록에 보여 줄 실험: `hidden: true` 인 것은 뺀다. 비활성화(`enabled: false`)된 것은 보이되 열리지 않는다 */
+export const listedExperiments = experiments.filter((e) => e.hidden !== true)
+
+/** 열 수 있는 실험인지: `enabled: false` 로 비활성화하지 않았으면 true */
+export const isEnabled = (e: ExperimentMeta) => e.enabled !== false
 
 export const findExperiment = (slug: string | undefined) => experiments.find((e) => e.slug === slug)
