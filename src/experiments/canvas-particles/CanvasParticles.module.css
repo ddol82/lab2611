@@ -19,9 +19,11 @@
 /* 옵션 영역을 접고 펴는 머리줄 */
 .toggle {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 4px 10px;
+  text-align: left;
   padding: 0;
   background: none;
   color: var(--text);
@@ -35,11 +37,19 @@
   color: var(--accent);
 }
 
+/* 접었을 때의 요약: 옵션 머리줄 아래에 두 줄 */
 .summary {
-  margin-left: auto;
+  display: flex;
+  flex: 0 0 100%;
+  flex-direction: column;
+  gap: 2px;
   color: var(--muted);
   font-size: 0.8rem;
   font-variant-numeric: tabular-nums;
+}
+
+.summaryLine {
+  display: block;
 }
 
 .body {
