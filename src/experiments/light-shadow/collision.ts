@@ -189,11 +189,23 @@ export function escapeTrap(
   return pushed
 }
 
+/** 이만큼의 걸음마다 오간 길이와 실제로 나아간 거리를 비교한다 */
+const OSCILLATION_WINDOW = 8
+/** 한 창에서 나아간 거리가 오간 길이의 이 비율보다 작으면 제자리를 오가는 것으로 보고 멈춘다. 벽을 따라 미끄러질 때는 길과 거리가 거의 같다 */
+const OSCILLATION_RATIO = 0.25
+
 /**
- * 구체를 목표 쪽으로 최대한 옮긴다. 먼저 겹침을 풀고(갇혔으면 `escapeTrap` 으로 빈자리로 나온다), 3px 이하의 걸음으로 나눠 걸으며 걸음마다 겹침을 푼다
+ * 구체를 목표 쪽으로 최대한 옮긴다. 3px 이하의 걸음으로 나눠 걸으며 걸음마다 겹침을 푼다
  * (그래서 벽에 막혀 벽을 따라 미끄러지고, 빠른 이동에서도 얇은 벽을 건너뛰지 않는다).
  * 한 걸음에 거의 못 움직이면(벽에 밀려 제자리) 막힌 것이니 멈춘다. 마우스를 따라다니는 구체라서 프레임마다 부른다.
  * `others`(다른 구체들의 중심)에도 벽처럼 막혀 둘레를 따라 미끄러진다.
+ *
+ * 걸어서는 설 수 없는 자리(겹침이 풀어도 `TRAPPED_OVERLAP` 초과)로 들어가지 않고 그 앞에서 멈춘다. 걸어 들어가게 두면 거의 평행한
+ * 좁은 길에서 구체가 지름보다 좁은 곳까지 파고들어 끼는데, 그러면 벽을 새로 그린 것처럼 갇힌 것으로 보이기 때문이다.
+ * 이미 설 수 있는 자리(겹침이 `TRAPPED_OVERLAP` 이하)에서는 출발 자리를 다시 밀지 않는다: 꽉 끼는 곳에서 프레임마다 밀리며 떨리지 않게 한다.
+ * 겹침이 심해 설 수 없는 자리에서 부르면 겹침만 풀어 두고(`pushOut`) 걷지 않는다. 설 자리가 없는데 걸으면 매 걸음 겹침을 못 풀어
+ * 최대 걸음 수를 다 쓰고 프레임이 크게 느려진다. 벽이 바뀌는 등으로 설 자리를 잃은 구체를 빈자리로 내보내는 것은 `escapeTrap` 이다.
+ * 걸음만 이어지고 나아가지 못하면(좁은 틈에서 두 자리를 오감) 그 걸음들을 시작한 자리에서 멈춘다: 프레임마다 같은 자리에 서서 떨리지 않는다.
  */
 export function moveOrb(
   from: Point,
@@ -203,9 +215,16 @@ export function moveOrb(
   bounds: Bounds,
   others: readonly Point[] = [],
 ): Point {
-  let p = escapeTrap(from, lightSize, walls, bounds, others)
-  // 나올 빈자리도 없으면 걷지 않는다: 설 자리가 없는데 걸으면 매 걸음 겹침을 못 풀어 최대 걸음 수를 다 쓰고 프레임이 크게 느려진다
+  const inBounds = confinePoint(from, orbRadius(lightSize), bounds)
+  const standing =
+    inBounds.x === from.x &&
+    inBounds.y === from.y &&
+    deepestOverlap(from, lightSize, walls, others) <= TRAPPED_OVERLAP
+  let p = standing ? { x: from.x, y: from.y } : pushOut(from, lightSize, walls, bounds, others)
   if (deepestOverlap(p, lightSize, walls, others) > TRAPPED_OVERLAP) return p
+  let windowStart = p
+  let path = 0
+  let walked = 0
   for (let i = 0; i < MAX_STEPS; i++) {
     const dx = target.x - p.x
     const dy = target.y - p.y
@@ -219,9 +238,18 @@ export function moveOrb(
       bounds,
       others,
     )
+    if (deepestOverlap(next, lightSize, walls, others) > TRAPPED_OVERLAP) break
     const moved = Math.hypot(next.x - p.x, next.y - p.y)
     p = next
     if (moved < MIN_MOVE) break
+    path += moved
+    if (++walked === OSCILLATION_WINDOW) {
+      const net = Math.hypot(p.x - windowStart.x, p.y - windowStart.y)
+      if (net < OSCILLATION_RATIO * path) return windowStart
+      windowStart = p
+      path = 0
+      walked = 0
+    }
   }
   return p
 }
