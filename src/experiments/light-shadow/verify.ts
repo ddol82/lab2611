@@ -7,6 +7,7 @@ import {
   HIT_TOLERANCE,
   MAX_WALLS,
   MIN_WALL_LENGTH,
+  SNAP_RADIUS,
   canDraw,
   distanceToSegment,
   dragSegments,
@@ -14,6 +15,7 @@ import {
   finishDraw,
   rayHit,
   segmentIntersection,
+  snapToWalls,
   wallAt,
   wallsNeeded,
   type Point,
@@ -41,6 +43,7 @@ import {
   GRAB_MARGIN,
   MAX_EXTRA_LIGHTS,
   addLight,
+  escapeLights,
   extraLightSpot,
   pickLight,
   removeLight,
@@ -224,6 +227,72 @@ check('geometry: 벽은 최대 50개 — 모자라면 못 만들고, 사각형�
   equal(canDraw(50, 'line'), false)
   equal(eraseAt(full, pt(50, 61)).length, 49, '가득 차도 삭제 도구로 지워짐')
   equal(full.length, 50, '입력 배열은 바뀌지 않음')
+})
+
+check('geometry: 붙이기 — 반경(4px) 안의 벽 끝점에 정확히 붙고, 밖이면 그대로', () => {
+  equal(SNAP_RADIUS, 4)
+  const walls = [
+    seg(100, 100, 300, 100),
+    seg(300, 100, 300, 300),
+    seg(600, 100, 700, 100),
+    seg(606, 100, 700, 200),
+  ]
+  const at = (p: Point, x: number, y: number, label: string) =>
+    assert(p.x === x && p.y === y, `${label}: (${p.x}, ${p.y}) 가 아니라 (${x}, ${y}) 이어야 함`)
+  at(snapToWalls(pt(301, 100.5), walls), 300, 100, '끝점 바로 옆')
+  at(snapToWalls(pt(300, 100), walls), 300, 100, '이미 끝점 위')
+  at(
+    snapToWalls(pt(300, 104), walls),
+    300,
+    100,
+    '반경 경계(거리 4)는 붙음 — 벽 몸통 위여도 끝점이 먼저',
+  )
+  at(snapToWalls(pt(310, 100), walls, 12), 300, 100, '반경을 넘겨주면 그 반경')
+  at(snapToWalls(pt(603, 100), walls), 600, 100, '가까운 끝점: 같은 거리면 앞 번호')
+  at(snapToWalls(pt(604, 100), walls), 606, 100, '가까운 끝점: 더 가까운 쪽')
+  at(snapToWalls(pt(301, 100.5), walls, 0.5), 301, 100.5, '반경을 줄여 주면 그 반경')
+  const farInput = pt(500, 500)
+  const far = snapToWalls(farInput, walls)
+  assert(far !== farInput, '붙지 않아도 새 점을 돌려줌')
+  at(far, 500, 500, '멀면 그대로')
+  const none = snapToWalls(pt(7, 9), [])
+  at(none, 7, 9, '벽이 없으면 그대로')
+  const input = pt(301, 100.5)
+  const copy = snapToWalls(input, walls)
+  assert(copy !== input && input.x === 301 && input.y === 100.5, '넘겨준 점은 안 바뀜')
+})
+
+check('geometry: 붙이기 — 끝점이 없으면 벽 몸통의 가장 가까운 점에 붙음', () => {
+  const walls = [seg(100, 100, 300, 100)]
+  const onBody = snapToWalls(pt(200, 102.5), walls)
+  assert(
+    onBody.x === 200 && onBody.y === 100,
+    `몸통 위 (200, 100) 이어야 함: ${JSON.stringify(onBody)}`,
+  )
+  const edge = snapToWalls(pt(150, 96), walls)
+  assert(edge.x === 150 && edge.y === 100, `반경 경계(거리 4)는 붙음: ${JSON.stringify(edge)}`)
+  const slanted = [seg(100, 100, 300, 200)]
+  const foot = snapToWalls(pt(190, 143), slanted)
+  assert(distanceToSegment(foot, slanted[0]) < 1e-9, '비스듬한 벽에서도 벽 위의 점')
+  assert(Math.hypot(foot.x - 190, foot.y - 143) <= SNAP_RADIUS, '반경 안에서만 움직임')
+  const out = snapToWalls(pt(200, 105), walls)
+  assert(out.x === 200 && out.y === 105, '반경 밖은 그대로')
+})
+
+check('geometry: 붙이기 — 1px 떨어져 새던 틈이 붙이면 막힘', () => {
+  const box: Bounds = { width: 400, height: 400 }
+  const horizontal = seg(100, 100, 300, 100)
+  const light = pt(320, 80)
+  const behind = pt(251.75, 150.875) // 빛에서 1px 틈(가로 벽 끝 (300, 100) 과 세로 벽 시작 (301, 100.5) 사이의 가운데)을 지나 닿는 자리
+  const drawn = pt(301, 100.5) // 가로 벽의 끝(300, 100)에 붙이려다 1px 어긋난 시작점
+  const leaking = [horizontal, { a: drawn, b: pt(301, 300) }]
+  assert(
+    pointInPolygon(behind, visibilityPolygon(light, leaking, box)),
+    '붙이기 전에는 틈으로 빛이 샘',
+  )
+  const snapped = snapToWalls(drawn, [horizontal])
+  const sealed = [horizontal, { a: snapped, b: pt(301, 300) }]
+  assert(!pointInPolygon(behind, visibilityPolygon(light, sealed, box)), '붙이면 빛이 안 샘')
 })
 
 check('geometry: 그리는 중에 보여 줄 선분 — 선은 1개, 사각형은 4개', () => {
@@ -692,7 +761,7 @@ check('collision: 벽과 구체가 함께 있어도 임의의 이동이 둘 다 
     )
     const reach = lightsApart(lightSize)
     const clear = (p: Point) => others.every((o) => Math.hypot(p.x - o.x, p.y - o.y) >= reach - 0.5)
-    const start = pushOut(pt(random() * 300, random() * 200), lightSize, walls, box, others)
+    const start = escapeTrap(pt(random() * 300, random() * 200), lightSize, walls, box, others)
     // 구체 여러 개와 벽에 둘러싸여 들어갈 자리가 없는 배치는 건너뜀 (움직임이 아니라 배치가 불가능한 경우)
     if (!clear(start)) continue
     checked++
@@ -746,6 +815,7 @@ check(
 const TRAP_BOX: Bounds = { width: 1000, height: 600 }
 const trapWalls = (): Segment[] =>
   finishDraw(finishDraw([], 'rect', pt(300, 200), pt(400, 236)), 'line', pt(290, 218), pt(410, 218))
+const trapLight = (x: number, y: number): ExtraLight => ({ position: pt(x, y), target: pt(x, y) })
 const clearOfWalls = (p: Point, walls: readonly Segment[], lightSize: number, slack = 1e-6) =>
   walls.every((w) => distanceToSegment(p, w) >= reachOf(lightSize) - slack)
 
@@ -810,7 +880,7 @@ check('collision: 아주 조금(1px 미만) 못 풀고 남는 겹침은 갇힌 �
 })
 
 check(
-  'collision: 갇힌 광원은 먼 목표를 줘도 금방 끝나고(렉 없음) 벽과 겹치지 않는 자리에 섬',
+  'collision: 갇힌 광원은 먼 목표를 줘도 금방 끝나고, 걸어서 빈자리로 나가지는 않음(탈출은 벽·크기·추가 때만)',
   () => {
     const walls = trapWalls()
     for (const lightSize of [0, 20, 30]) {
@@ -823,7 +893,14 @@ check(
       const perCall = (performance.now() - t0) / 10
       // 설 자리가 없는데 계속 걸으면 호출 한 번에 40ms 넘게 걸렸다 (벽 5개)
       assert(perCall < 10, `크기 ${lightSize}: 한 번에 ${perCall.toFixed(1)}ms`)
-      assert(clearOfWalls(result, walls, lightSize, 0.1), `크기 ${lightSize}: 벽과 겹침`)
+      // 크기 0 이면 pushOut 으로도 사각형 안을 못 벗어나는 갇힌 자리다: 먼 목표로 걸어서 나가면 안 된다.
+      // 큰 광원은 pushOut 이 사각형 밖까지 밀 수 있어서(그 자리는 설 수 있다) 시간만 본다
+      if (lightSize === 0) {
+        assert(
+          result.x > 300 && result.x < 400 && result.y > 200 && result.y < 236,
+          `크기 ${lightSize}: 갇힌 광원이 걸어서 ${JSON.stringify(result)} 로 나감`,
+        )
+      }
     }
   },
 )
@@ -847,7 +924,7 @@ check('collision: 어디에도 설 자리가 없는 화면이어도 유한 시�
 })
 
 check(
-  'collision: 어디서 시작해도(벽 속이든 좁은 틈이든) 설 자리가 있으면 벽에서 충돌 반지름 이상 떨어져 섬 (300가지)',
+  'collision: 벽 속이든 좁은 틈이든 어디서 시작해 탈출시킨 뒤 움직여도 설 자리가 있으면 벽에서 충돌 반지름 이상 떨어져 섬 (300가지)',
   () => {
     const rng = mulberry32(4242)
     let compared = 0
@@ -865,7 +942,7 @@ check(
         }
       }
       if (!free) continue
-      const result = moveOrb(at(), at(), lightSize, walls, box)
+      const result = moveOrb(escapeTrap(at(), lightSize, walls, box), at(), lightSize, walls, box)
       compared++
       assert(
         result.x >= radius - 1e-6 &&
@@ -880,6 +957,139 @@ check(
     assert(compared >= 200, `비교한 경우가 너무 적음: ${compared}`)
   },
 )
+
+check('lights: escapeLights — 갇힌 광원만 빈자리로 옮기고 옮긴 추가 광원은 목표도 새 자리', () => {
+  const walls = trapWalls()
+  const free = trapLight(700, 500)
+  const stuck = trapLight(350, 218)
+  const before = JSON.stringify([free, stuck])
+  const result = escapeLights(pt(800, 100), [free, stuck], 0, walls, TRAP_BOX)
+  equal(JSON.stringify([free, stuck]), before, '넘겨준 광원은 안 바뀜')
+  equal(result.white.x + result.white.y, 900, '설 자리에 있는 흰 빛은 그대로')
+  equal(JSON.stringify(result.extras[0]), JSON.stringify(free), '설 자리에 있는 추가 광원은 그대로')
+  const moved = result.extras[1]
+  assert(
+    clearOfWalls(moved.position, walls, 0),
+    `갇힌 추가 광원이 아직 벽과 겹침 ${JSON.stringify(moved)}`,
+  )
+  equal(
+    JSON.stringify(moved.target),
+    JSON.stringify(moved.position),
+    '옮긴 추가 광원의 목표는 새 자리',
+  )
+  const white = escapeLights(pt(350, 218), [], 0, walls, TRAP_BOX)
+  assert(clearOfWalls(white.white, walls, 0), '갇힌 흰 빛도 나옴')
+})
+
+check(
+  'lights: escapeLights — 크기가 커져 겹친 추가 광원들은 서로 간격을 두고, 흰 빛은 막지 않음',
+  () => {
+    for (const lightSize of [0, 30]) {
+      const apart = lightsApart(lightSize)
+      const crowd = [trapLight(500, 400), trapLight(505, 400), trapLight(500, 405)]
+      const result = escapeLights(pt(500, 400), crowd, lightSize, [], TRAP_BOX)
+      equal(result.white.x + result.white.y, 900, '추가 광원과 겹친 흰 빛은 그대로')
+      for (let i = 0; i < 3; i++) {
+        for (let j = i + 1; j < 3; j++) {
+          const a = result.extras[i].position
+          const b = result.extras[j].position
+          assert(
+            Math.hypot(a.x - b.x, a.y - b.y) >= apart - 1e-6,
+            `크기 ${lightSize}: ${i}·${j} 번이 겹침`,
+          )
+        }
+      }
+    }
+  },
+)
+
+check(
+  'lights: escapeLights — 한곳에 몰린 추가 광원 2~3개는 어떻게 몰려 있어도 서로 간격을 둠 (300가지)',
+  () => {
+    const rng = mulberry32(777)
+    for (let c = 0; c < 300; c++) {
+      const lightSize = rng() < 0.5 ? 0 : 30
+      const count = 2 + Math.floor(rng() * 2)
+      const crowd = Array.from({ length: count }, () =>
+        trapLight(400 + rng() * 50, 300 + rng() * 50),
+      )
+      const result = escapeLights(pt(0, 0), crowd, lightSize, [], TRAP_BOX)
+      for (let i = 0; i < count; i++) {
+        for (let j = i + 1; j < count; j++) {
+          const a = result.extras[i].position
+          const b = result.extras[j].position
+          assert(
+            Math.hypot(a.x - b.x, a.y - b.y) >= lightsApart(lightSize) - 0.5,
+            `케이스 ${c}: ${i}·${j} 번이 겹침`,
+          )
+        }
+      }
+    }
+  },
+)
+
+check(
+  'collision: 거의 평행한 좁은 길로 밀고 들어가도 끼는 자리에서 멈추고 벽 밖으로 튕겨 나가지 않음',
+  () => {
+    for (const lightSize of [0, 20]) {
+      const reach = reachOf(lightSize)
+      const wide = 2 * reach + 6
+      const narrow = 2 * reach - 2
+      const half = (x: number) => (wide - ((wide - narrow) * (x - 300)) / 600) / 2
+      const walls = [
+        seg(300, 300 - wide / 2, 900, 300 - narrow / 2),
+        seg(300, 300 + wide / 2, 900, 300 + narrow / 2),
+      ]
+      const target = pt(950, 300)
+      let p = pt(320, 300)
+      const tail: Point[] = []
+      for (let frame = 0; frame < 600; frame++) {
+        const next = moveOrb(p, approach(p, target, 1 / 60), lightSize, walls, TRAP_BOX)
+        assert(
+          next.x <= 900 && Math.abs(next.y - 300) < half(next.x),
+          `크기 ${lightSize}, ${frame} 프레임: 길 밖(${JSON.stringify(next)})으로 나감`,
+        )
+        const overlap = Math.max(...walls.map((w) => reach - distanceToSegment(next, w)))
+        assert(
+          overlap <= TRAPPED_OVERLAP + 1e-9,
+          `크기 ${lightSize}, ${frame} 프레임: 겹침 ${overlap}`,
+        )
+        p = next
+        if (frame >= 500) tail.push(p)
+      }
+      assert(p.x > 700 && p.x < 900, `크기 ${lightSize}: 좁은 쪽 끝에서 멈춰야 하는데 x=${p.x}`)
+      assert(
+        tail.every((q) => q.x === p.x && q.y === p.y),
+        `크기 ${lightSize}: 멈춘 뒤에도 프레임마다 떨림`,
+      )
+    }
+  },
+)
+
+check('collision: 구체 지름보다 1px쯤 좁아 꽉 끼는 사각형에서 먼 목표를 줘도 렉 없이 끝남', () => {
+  // 벽이 많을수록 느렸다: 안쪽 간격 19px 사각형 + 먼 벽 40개에서 호출 한 번에 330ms 넘게 걸렸다
+  const far: Segment[] = []
+  for (let i = 0; i < 40; i++) {
+    const x = 600 + (i % 8) * 40
+    const y = 50 + Math.floor(i / 8) * 90
+    far.push(seg(x, y, x + 20, y + 40))
+  }
+  for (const inner of [17, 18.5, 19, 19.5, 19.9]) {
+    const walls = [...finishDraw([], 'rect', pt(300, 200), pt(300 + inner, 200 + inner)), ...far]
+    const start = escapeTrap(pt(300 + inner / 2, 200 + inner / 2), 0, walls, TRAP_BOX)
+    for (const target of [pt(900, 100), pt(100, 500), pt(350, 250)]) {
+      const t0 = performance.now()
+      let result = start
+      for (let i = 0; i < 5; i++) result = moveOrb(start, target, 0, walls, TRAP_BOX)
+      const perCall = (performance.now() - t0) / 5
+      assert(
+        perCall < 10,
+        `간격 ${inner}, 목표 ${JSON.stringify(target)}: 한 번에 ${perCall.toFixed(1)}ms`,
+      )
+      assert(Number.isFinite(result.x) && Number.isFinite(result.y), '유한한 값')
+    }
+  }
+})
 
 check(
   'collision: nudgeAway — 기준점에서 멀어지는 쪽으로 정확히 그만큼, 방향이 없으면 제자리',

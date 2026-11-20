@@ -1,5 +1,5 @@
-import { orbRadius } from './collision.ts'
-import type { Point } from './geometry.ts'
+import { escapeTrap, orbRadius } from './collision.ts'
+import type { Point, Segment } from './geometry.ts'
 import type { Bounds } from './visibility.ts'
 
 /** 마우스를 따라다니는 흰 빛 말고 더 놓을 수 있는 광원. 목표 쪽으로 가다가 벽에 막힌다 */
@@ -72,4 +72,31 @@ export function pickLight(
     }
   })
   return best
+}
+
+/**
+ * 벽이 바뀌거나 광원 크기가 바뀌거나 광원이 더해진 직후에, 벽·다른 광원과 겹쳐 설 자리를 잃은 광원을 옮긴다
+ * (`escapeTrap`: 풀 수 있는 겹침은 밀고, 설 자리가 없으면 가장 가까운 빈자리로 나온다). 흰 빛이 먼저고, 추가 광원은 번호순으로
+ * 앞에서 옮긴 자리를 반영한다. 흰 빛과 추가 광원은 서로 막지 않는다. 옮긴 추가 광원은 목표도 새 자리로 바꿔서 도로 돌아가려 하지 않는다.
+ * 설 자리에 있던 광원은 그대로(같은 값)고, 넘겨준 값은 바꾸지 않는다.
+ */
+export function escapeLights(
+  white: Point,
+  extras: readonly ExtraLight[],
+  lightSize: number,
+  walls: readonly Segment[],
+  bounds: Bounds,
+): { white: Point; extras: ExtraLight[] } {
+  const moved = escapeTrap(white, lightSize, walls, bounds)
+  const next: ExtraLight[] = []
+  for (let i = 0; i < extras.length; i++) {
+    const extra = extras[i]
+    const others = extras
+      .map((e, j) => (j < i ? next[j].position : e.position))
+      .filter((_, j) => j !== i)
+    const position = escapeTrap(extra.position, lightSize, walls, bounds, others)
+    const stayed = position.x === extra.position.x && position.y === extra.position.y
+    next.push(stayed ? extra : { position, target: { ...position } })
+  }
+  return { white: moved, extras: next }
 }

@@ -8,6 +8,7 @@ import {
   canDraw,
   eraseAt,
   finishDraw,
+  snapToWalls,
   type DrawShape,
   type Point,
   type Segment,
@@ -23,6 +24,7 @@ import {
   EXTRA_LIGHT_COLORS,
   MAX_EXTRA_LIGHTS,
   addLight,
+  escapeLights,
   pickLight,
   removeLight,
   type ExtraLight,
@@ -139,6 +141,9 @@ export default function LightShadowGl() {
   const [whiteOn, setWhiteOn] = useState(true)
   const [controlsOpen, setControlsOpen] = useState(true)
   const [tool, setTool] = useState<Tool>('line')
+  // 벽을 그리기 시작하거나 끝내는 점을 가까운 기존 벽(끝점, 없으면 몸통)에 붙이는지. 기본은 켬: 1px 만 떨어져도 그 틈으로 빛이 샌다
+  const [snapOn, setSnapOn] = useState(true)
+  const snapOnRef = useRef(true)
   // 벽 전체 지우기·기본 벽으로는 실수로 누르기 쉬워서, 평소엔 [초기화] 버튼 하나만 보이고 눌러야 펼쳐진다
   const [resetOpen, setResetOpen] = useState(false)
   // 지금 그리는 renderer. 상태와 같은 값을 ref 에도 둔다(프레임 루프가 읽는다)
@@ -195,10 +200,34 @@ export default function LightShadowGl() {
     dirty.current = true
   }
 
-  /** 사용자가 벽을 바꿀 때(그리기·지우기·초기화): 막혀 서 있던 광원을 먼저 제자리로 두고 벽을 바꾼다 */
-  const changeWalls = (next: Segment[]) => {
+  /**
+   * 벽이 바뀌거나 광원 크기가 바뀌거나 광원이 더해진 직후에, 설 자리를 잃은 광원을 빈자리로 내보낸다.
+   * 광원이 스스로 걸어서는 설 수 없는 자리로 들어가지 않으니(`moveOrb`), 갇히는 건 이럴 때뿐이다
+   */
+  const escapeLightsNow = () => {
+    const bounds = boundsRef.current
+    if (bounds.width <= 0 || bounds.height <= 0) return
+    const escaped = escapeLights(
+      light.current,
+      extras.current,
+      lightSizeRef.current,
+      walls.current,
+      bounds,
+    )
+    light.current = escaped.white
+    extras.current = escaped.extras
+    dirty.current = true
+  }
+
+  /**
+   * 사용자가 벽을 바꿀 때(그리기·지우기·초기화): 막혀 서 있던 광원을 먼저 제자리로 두고 벽을 바꾼 뒤, 갇힌 광원을 내보낸다.
+   * `adjustLights` 는 벽을 바꾼 직후 갇힌 광원을 내보내기 전에 광원을 손볼 일이 있을 때 쓴다
+   */
+  const changeWalls = (next: Segment[], adjustLights?: () => void) => {
     settleBlockedLights()
     setWalls(next)
+    adjustLights?.()
+    escapeLightsNow()
   }
 
   // 캔버스 두 장(Canvas 2D 용, WebGL 용)이 같은 자리에 겹쳐 있고 보이는 쪽만 그린다. 크기는 같다
@@ -358,6 +387,15 @@ export default function LightShadowGl() {
       pickLight(point, extras.current, lightSizeRef.current) === null ? '' : 'grab'
   }
 
+  /** 벽을 그리는 점: 붙이기가 켜져 있으면 가까운 기존 벽에 붙인 자리 */
+  const drawPoint = (point: Point): Point =>
+    snapOnRef.current ? snapToWalls(point, walls.current) : point
+
+  const toggleSnap = (on: boolean) => {
+    snapOnRef.current = on
+    setSnapOn(on)
+  }
+
   const handleMove = (e: PointerEvent<HTMLCanvasElement>) => {
     if (benchRef.current) return
     const point = pointOf(e)
@@ -376,7 +414,7 @@ export default function LightShadowGl() {
     updateCursor(e.currentTarget, point)
     // 벽을 그리거나 지우느라 누르고 있는 동안은 기본(흰) 광원이 따라오지 않고 가만히 있는다
     if (drag.current === null && !erasing.current) target.current = point
-    if (drag.current !== null) drag.current = { ...drag.current, to: point }
+    if (drag.current !== null) drag.current = { ...drag.current, to: drawPoint(point) }
     if (erasing.current) eraseWallAt(point)
     dirty.current = true
   }
@@ -411,7 +449,8 @@ export default function LightShadowGl() {
       eraseWallAt(point)
       return
     }
-    drag.current = { from: point, to: point, shape: tool }
+    const start = drawPoint(point)
+    drag.current = { from: start, to: start, shape: tool }
   }
 
   const handleUp = (e: PointerEvent<HTMLCanvasElement>) => {
@@ -426,14 +465,17 @@ export default function LightShadowGl() {
     erasing.current = false
     const current = drag.current
     if (current === null) return
-    const end = pointOf(e)
-    target.current = end // 벽을 그리고 놓으면 흰 빛이 다시 마우스를 따라온다
+    const mouse = pointOf(e)
+    const end = drawPoint(mouse)
+    target.current = mouse // 벽을 그리고 놓으면 흰 빛이 다시 마우스를 따라온다
     drag.current = null
     const next = finishDraw(walls.current, current.shape, current.from, end)
     if (next.length !== walls.current.length) {
-      changeWalls(next)
       // 드래그하는 동안 흰 빛은 시작점에 서 있다: 끝점의 반대쪽으로 밀어서, 사각형이면 바깥에 두고 안에 갇히지 않게 한다
-      light.current = nudgeAway(light.current, end)
+      // (밀고 나서 갇힌 광원을 내보낸다: 거꾸로면 광원이 먼저 사각형 안쪽으로 밀려 버린다)
+      changeWalls(next, () => {
+        light.current = nudgeAway(light.current, end)
+      })
     }
     dirty.current = true
   }
@@ -450,6 +492,7 @@ export default function LightShadowGl() {
   const changeLightSize = (size: number) => {
     lightSizeRef.current = size
     setLightSize(size)
+    escapeLightsNow()
     dirty.current = true
   }
 
@@ -462,6 +505,7 @@ export default function LightShadowGl() {
   const addExtra = () => {
     settleBlockedLights()
     setExtras(addLight(extras.current, sizeRef.current))
+    escapeLightsNow()
   }
   const removeExtra = () => {
     settleBlockedLights()
@@ -713,56 +757,80 @@ export default function LightShadowGl() {
                 벽 {wallCount} / {MAX_WALLS}
                 {wallCount >= MAX_WALLS && ' (가득 참)'}
               </p>
-              <div
-                className={styles.resetZone}
-                onMouseLeave={() => setResetOpen(false)}
-                onBlur={(e) => {
-                  if (!e.currentTarget.contains(e.relatedTarget)) setResetOpen(false)
-                }}
-              >
-                {resetOpen ? (
-                  <>
+              <div className={styles.wallActions}>
+                <button
+                  type="button"
+                  className={snapOn ? styles.snapOn : styles.snapOff}
+                  data-testid="wall-snap"
+                  aria-pressed={snapOn}
+                  aria-label="붙이기"
+                  title={`붙이기 ${snapOn ? '켬' : '끔'}: 벽을 그리기 시작하거나 끝내는 점을 가까운 벽에 붙입니다 (4px 이내)`}
+                  onClick={() => toggleSnap(!snapOn)}
+                >
+                  {snapOn ? (
+                    <svg {...ICON_PROPS}>
+                      <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                      <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+                    </svg>
+                  ) : (
+                    <svg {...ICON_PROPS}>
+                      <path d="m18.84 12.25 1.72-1.71h-.02a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71" />
+                      <path d="m5.17 11.75-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71" />
+                      <path d="M8 2v3M2 8h3M16 19v3M19 16h3" />
+                    </svg>
+                  )}
+                </button>
+                <div
+                  className={styles.resetZone}
+                  onMouseLeave={() => setResetOpen(false)}
+                  onBlur={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget)) setResetOpen(false)
+                  }}
+                >
+                  {resetOpen ? (
+                    <>
+                      <button
+                        type="button"
+                        className={styles.step}
+                        data-testid="walls-clear"
+                        aria-label="벽 모두 지우기"
+                        title="벽 모두 지우기"
+                        onClick={(e) => afterReset(e, clearWalls)}
+                      >
+                        <svg {...ICON_PROPS}>
+                          <path d="M3 6h18" />
+                          <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+                          <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+                          <path d="M10 11v6" />
+                          <path d="M14 11v6" />
+                        </svg>
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.step}
+                        data-testid="walls-reset"
+                        aria-label="기본 벽으로"
+                        title="기본 벽으로"
+                        onClick={(e) => afterReset(e, resetWalls)}
+                      >
+                        <svg {...ICON_PROPS}>
+                          <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                          <path d="M3 3v5h5" />
+                        </svg>
+                      </button>
+                    </>
+                  ) : (
                     <button
                       type="button"
-                      className={styles.step}
-                      data-testid="walls-clear"
-                      aria-label="벽 모두 지우기"
-                      title="벽 모두 지우기"
-                      onClick={(e) => afterReset(e, clearWalls)}
+                      className={styles.resetOpen}
+                      data-testid="walls-reset-open"
+                      aria-label="벽 초기화 (쓰레기통·기본 벽으로 열기)"
+                      onClick={() => setResetOpen(true)}
                     >
-                      <svg {...ICON_PROPS}>
-                        <path d="M3 6h18" />
-                        <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
-                        <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
-                        <path d="M10 11v6" />
-                        <path d="M14 11v6" />
-                      </svg>
+                      초기화
                     </button>
-                    <button
-                      type="button"
-                      className={styles.step}
-                      data-testid="walls-reset"
-                      aria-label="기본 벽으로"
-                      title="기본 벽으로"
-                      onClick={(e) => afterReset(e, resetWalls)}
-                    >
-                      <svg {...ICON_PROPS}>
-                        <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-                        <path d="M3 3v5h5" />
-                      </svg>
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    type="button"
-                    className={styles.resetOpen}
-                    data-testid="walls-reset-open"
-                    aria-label="벽 초기화 (쓰레기통·기본 벽으로 열기)"
-                    onClick={() => setResetOpen(true)}
-                  >
-                    초기화
-                  </button>
-                )}
+                  )}
+                </div>
               </div>
             </div>
             <div className={styles.countRow}>

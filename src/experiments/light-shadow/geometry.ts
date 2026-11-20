@@ -139,3 +139,39 @@ export function eraseAt(walls: readonly Segment[], p: Point): Segment[] {
   const hit = wallAt(walls, p)
   return walls.filter((_, index) => index !== hit)
 }
+
+/**
+ * 벽을 그리기 시작하거나 끝내는 점이 기존 벽에 이만큼(px) 이내면 그 벽에 붙인다. 벽 굵기(6px)의 절반에 1px 을 더한 값으로,
+ * 이보다 떨어진 벽은 눈으로도 따로 있는 벽으로 보인다. 벽의 가운데 선분만 그림자를 만들기 때문에 1px 만 떨어져도 그 틈으로 빛이 샌다.
+ */
+export const SNAP_RADIUS = 4
+
+/**
+ * 그리는 점 `point` 를 기존 벽에 붙인 자리. 반경 안에 벽의 끝점이 있으면 가장 가까운 끝점(거리가 같으면 앞 번호의 벽)에 정확히 붙고(좌표가
+ * 같아야 빛이 안 샌다), 끝점이 없으면 반경 안의 가장 가까운 벽 위의 점에 붙는다. 어느 벽에서도 반경 밖이면 그대로다.
+ * 끝점이 몸통보다 먼저라서, 끝점 근처에서는 벽을 따라 끝점으로 끌려간다. 새 점을 돌려주고 넘겨준 점과 벽은 바꾸지 않는다.
+ */
+export function snapToWalls(point: Point, walls: readonly Segment[], radius = SNAP_RADIUS): Point {
+  let nearest: Point | null = null
+  let nearestDistance = Infinity
+  for (const wall of walls) {
+    for (const end of [wall.a, wall.b]) {
+      const distance = Math.hypot(point.x - end.x, point.y - end.y)
+      if (distance <= radius && distance < nearestDistance) {
+        nearest = end
+        nearestDistance = distance
+      }
+    }
+  }
+  if (nearest === null) {
+    for (const wall of walls) {
+      const foot = closestPoint(point, wall)
+      const distance = Math.hypot(point.x - foot.x, point.y - foot.y)
+      if (distance <= radius && distance < nearestDistance) {
+        nearest = foot
+        nearestDistance = distance
+      }
+    }
+  }
+  return nearest === null ? { x: point.x, y: point.y } : { x: nearest.x, y: nearest.y }
+}
