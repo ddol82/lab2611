@@ -30,6 +30,26 @@ export function lightsApart(lightSize: number): number {
   return 2 * orbRadius(lightSize) + ORB_GAP
 }
 
+/**
+ * 벽 그리기를 끝낼 때 시작점에 있던 기본 광원을 끝점의 반대쪽으로 미는 거리 (px). 가장 작은 광원이 벽에서 떨어져야
+ * 하는 거리(구체 반지름 7 + 벽 두께의 절반 3)와 같다. 사각형의 시작 모서리에서는 대각선 바깥으로 이만큼 가면 벽과
+ * 겹치지 않고, 더 큰 광원은 모자란 만큼 `pushOut` 이 같은 쪽으로 마저 민다.
+ */
+export const RELEASE_NUDGE = MIN_ORB_RADIUS + WALL_HALF_THICKNESS
+
+/**
+ * `position` 을 `from` 에서 멀어지는 쪽으로 `distance` 만큼 민 자리. 벽을 그리고 놓을 때 시작점에 서 있는 광원을 끝점의
+ * 반대쪽으로 밀어 사각형·선 바깥에 두려는 것이다(벽 위에 정확히 걸치면 `pushOut` 이 어느 쪽으로 밀지 정할 수 없어서
+ * 사각형 안쪽으로 밀려 갇힐 수 있다). 두 점이 같거나 숫자가 아니면 방향이 없으니 그대로 둔다.
+ */
+export function nudgeAway(position: Point, from: Point, distance = RELEASE_NUDGE): Point {
+  const dx = position.x - from.x
+  const dy = position.y - from.y
+  const length = Math.hypot(dx, dy)
+  if (!(length > 1e-9)) return { x: position.x, y: position.y }
+  return { x: position.x + (dx / length) * distance, y: position.y + (dy / length) * distance }
+}
+
 /** 구체 중심이 벽의 가운데 선분에서 떨어져야 하는 거리 */
 function reachOf(lightSize: number): number {
   return orbRadius(lightSize) + WALL_HALF_THICKNESS

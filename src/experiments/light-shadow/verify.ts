@@ -22,9 +22,11 @@ import {
 import {
   MIN_ORB_RADIUS,
   ORB_GAP,
+  RELEASE_NUDGE,
   WALL_HALF_THICKNESS,
   lightsApart,
   moveOrb,
+  nudgeAway,
   orbRadius,
   pushOut,
 } from './collision.ts'
@@ -736,6 +738,80 @@ check(
     }
   },
 )
+
+check(
+  'collision: nudgeAway — 기준점에서 멀어지는 쪽으로 정확히 그만큼, 방향이 없으면 제자리',
+  () => {
+    equal(RELEASE_NUDGE, 10)
+    const moved = nudgeAway(pt(100, 100), pt(200, 100), 10)
+    near(moved.x, 90, 1e-9, '반대쪽으로')
+    near(moved.y, 100, 1e-9)
+    const diagonal = nudgeAway(pt(100, 100), pt(160, 180), 10)
+    near(Math.hypot(diagonal.x - 100, diagonal.y - 100), 10, 1e-9, '대각선이어도 거리는 10')
+    assert(diagonal.x < 100 && diagonal.y < 100, '기준점 반대쪽 대각선')
+    const byDefault = nudgeAway(pt(100, 100), pt(200, 100))
+    near(byDefault.x, 100 - RELEASE_NUDGE, 1e-9, '거리를 안 주면 RELEASE_NUDGE')
+    const same = nudgeAway(pt(100, 100), pt(100, 100), 10)
+    equal(same.x + same.y, 200, '기준점과 같은 자리면 방향이 없어 제자리')
+    const broken = nudgeAway(pt(NaN, 5), pt(1, 1), 10)
+    assert(Number.isNaN(broken.x) && broken.y === 5, '숫자가 아니면 그대로(밀지 않음)')
+  },
+)
+
+check(
+  'collision: 사각형을 그리고 놓으면 시작 모서리의 광원이 바깥으로 밀려 안으로 못 들어감',
+  () => {
+    const box: Bounds = { width: 800, height: 600 }
+    const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y)
+    // 네 모서리 어디서 시작해 반대 모서리에서 놓아도(드래그 방향 4가지)
+    const corners: { start: Point; end: Point }[] = [
+      { start: pt(300, 200), end: pt(500, 320) },
+      { start: pt(500, 200), end: pt(300, 320) },
+      { start: pt(300, 320), end: pt(500, 200) },
+      { start: pt(500, 320), end: pt(300, 200) },
+    ]
+    const inside = (p: Point) => p.x > 300 && p.x < 500 && p.y > 200 && p.y < 320
+    for (const lightSize of [0, 30]) {
+      for (const { start, end } of corners) {
+        const rect = finishDraw([], 'rect', start, end)
+        equal(rect.length, 4, '사각형은 벽 4개')
+        // 놓는 순간: 시작점의 광원을 끝점의 반대로 밀고, 그 뒤로는 마우스(끝점)를 따라간다
+        let position = nudgeAway(start, end)
+        assert(
+          !inside(position),
+          `크기 ${lightSize}, 시작 ${JSON.stringify(start)}: 밀린 자리가 이미 안쪽`,
+        )
+        for (let frame = 0; frame < 600; frame++) {
+          position = moveOrb(position, approach(position, end, 1 / 60), lightSize, rect, box)
+          assert(
+            !inside(position),
+            `크기 ${lightSize}, 시작 ${JSON.stringify(start)}: ${frame} 프레임에 사각형 안(${JSON.stringify(position)})으로 들어감`,
+          )
+        }
+        const clear = pushOut(position, lightSize, rect, box)
+        assert(dist(clear, position) < 1e-6, '끝에서도 벽과 겹치지 않음')
+      }
+    }
+  },
+)
+
+check('collision: 선을 그리고 놓으면 시작점의 광원이 선 뒤쪽으로 밀려 벽과 안 겹침', () => {
+  const box: Bounds = { width: 800, height: 600 }
+  const start = pt(300, 200)
+  const end = pt(500, 200)
+  const line = finishDraw([], 'line', start, end)
+  equal(line.length, 1)
+  const nudged = nudgeAway(start, end)
+  near(nudged.x, 290, 1e-9, '선의 연장선 뒤쪽')
+  near(nudged.y, 200, 1e-9)
+  let position = nudged
+  for (let frame = 0; frame < 300; frame++) {
+    position = moveOrb(position, approach(position, end, 1 / 60), 0, line, box)
+  }
+  assert(position.x < 300, `선의 시작점 뒤쪽에 남음: ${JSON.stringify(position)}`)
+  const clear = pushOut(position, 0, line, box)
+  assert(Math.hypot(clear.x - position.x, clear.y - position.y) < 1e-6, '벽과 겹치지 않음')
+})
 
 // ---- 구체가 목표에 다가가는 움직임 ----
 check('follow: 목표에 다가가는 움직임 — 멀수록 빠르고 가까울수록 느림', () => {
