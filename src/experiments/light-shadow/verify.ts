@@ -7,6 +7,7 @@ import {
   HIT_TOLERANCE,
   MAX_WALLS,
   MIN_WALL_LENGTH,
+  SNAP_RADIUS,
   canDraw,
   distanceToSegment,
   dragSegments,
@@ -14,6 +15,7 @@ import {
   finishDraw,
   rayHit,
   segmentIntersection,
+  snapToWalls,
   wallAt,
   wallsNeeded,
   type Point,
@@ -225,6 +227,72 @@ check('geometry: 벽은 최대 50개 — 모자라면 못 만들고, 사각형�
   equal(canDraw(50, 'line'), false)
   equal(eraseAt(full, pt(50, 61)).length, 49, '가득 차도 삭제 도구로 지워짐')
   equal(full.length, 50, '입력 배열은 바뀌지 않음')
+})
+
+check('geometry: 붙이기 — 반경(4px) 안의 벽 끝점에 정확히 붙고, 밖이면 그대로', () => {
+  equal(SNAP_RADIUS, 4)
+  const walls = [
+    seg(100, 100, 300, 100),
+    seg(300, 100, 300, 300),
+    seg(600, 100, 700, 100),
+    seg(606, 100, 700, 200),
+  ]
+  const at = (p: Point, x: number, y: number, label: string) =>
+    assert(p.x === x && p.y === y, `${label}: (${p.x}, ${p.y}) 가 아니라 (${x}, ${y}) 이어야 함`)
+  at(snapToWalls(pt(301, 100.5), walls), 300, 100, '끝점 바로 옆')
+  at(snapToWalls(pt(300, 100), walls), 300, 100, '이미 끝점 위')
+  at(
+    snapToWalls(pt(300, 104), walls),
+    300,
+    100,
+    '반경 경계(거리 4)는 붙음 — 벽 몸통 위여도 끝점이 먼저',
+  )
+  at(snapToWalls(pt(310, 100), walls, 12), 300, 100, '반경을 넘겨주면 그 반경')
+  at(snapToWalls(pt(603, 100), walls), 600, 100, '가까운 끝점: 같은 거리면 앞 번호')
+  at(snapToWalls(pt(604, 100), walls), 606, 100, '가까운 끝점: 더 가까운 쪽')
+  at(snapToWalls(pt(301, 100.5), walls, 0.5), 301, 100.5, '반경을 줄여 주면 그 반경')
+  const farInput = pt(500, 500)
+  const far = snapToWalls(farInput, walls)
+  assert(far !== farInput, '붙지 않아도 새 점을 돌려줌')
+  at(far, 500, 500, '멀면 그대로')
+  const none = snapToWalls(pt(7, 9), [])
+  at(none, 7, 9, '벽이 없으면 그대로')
+  const input = pt(301, 100.5)
+  const copy = snapToWalls(input, walls)
+  assert(copy !== input && input.x === 301 && input.y === 100.5, '넘겨준 점은 안 바뀜')
+})
+
+check('geometry: 붙이기 — 끝점이 없으면 벽 몸통의 가장 가까운 점에 붙음', () => {
+  const walls = [seg(100, 100, 300, 100)]
+  const onBody = snapToWalls(pt(200, 102.5), walls)
+  assert(
+    onBody.x === 200 && onBody.y === 100,
+    `몸통 위 (200, 100) 이어야 함: ${JSON.stringify(onBody)}`,
+  )
+  const edge = snapToWalls(pt(150, 96), walls)
+  assert(edge.x === 150 && edge.y === 100, `반경 경계(거리 4)는 붙음: ${JSON.stringify(edge)}`)
+  const slanted = [seg(100, 100, 300, 200)]
+  const foot = snapToWalls(pt(190, 143), slanted)
+  assert(distanceToSegment(foot, slanted[0]) < 1e-9, '비스듬한 벽에서도 벽 위의 점')
+  assert(Math.hypot(foot.x - 190, foot.y - 143) <= SNAP_RADIUS, '반경 안에서만 움직임')
+  const out = snapToWalls(pt(200, 105), walls)
+  assert(out.x === 200 && out.y === 105, '반경 밖은 그대로')
+})
+
+check('geometry: 붙이기 — 1px 떨어져 새던 틈이 붙이면 막힘', () => {
+  const box: Bounds = { width: 400, height: 400 }
+  const horizontal = seg(100, 100, 300, 100)
+  const light = pt(320, 80)
+  const behind = pt(251.75, 150.875) // 빛에서 1px 틈(가로 벽 끝 (300, 100) 과 세로 벽 시작 (301, 100.5) 사이의 가운데)을 지나 닿는 자리
+  const drawn = pt(301, 100.5) // 가로 벽의 끝(300, 100)에 붙이려다 1px 어긋난 시작점
+  const leaking = [horizontal, { a: drawn, b: pt(301, 300) }]
+  assert(
+    pointInPolygon(behind, visibilityPolygon(light, leaking, box)),
+    '붙이기 전에는 틈으로 빛이 샘',
+  )
+  const snapped = snapToWalls(drawn, [horizontal])
+  const sealed = [horizontal, { a: snapped, b: pt(301, 300) }]
+  assert(!pointInPolygon(behind, visibilityPolygon(light, sealed, box)), '붙이면 빛이 안 샘')
 })
 
 check('geometry: 그리는 중에 보여 줄 선분 — 선은 1개, 사각형은 4개', () => {
