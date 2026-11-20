@@ -220,6 +220,40 @@
   background: rgba(124, 156, 255, 0.14);
 }
 
+/* 벽 개수 줄의 오른쪽: 붙이기 켜기·끄기(사슬 아이콘)와 [초기화]. 초기화 영역의 음수 마진만큼 간격을 더 둔다 */
+.wallActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.snapOn,
+.snapOff {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.snapOff:hover {
+  border-color: var(--accent);
+}
+
+.snapOn {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: rgba(124, 156, 255, 0.14);
+}
+
 /* 벽 초기화: 평소엔 [초기화] 하나, 누르면 쓰레기통·기본 벽으로 아이콘으로 바뀐다.
    패딩만큼 마우스가 벗어나도 바로 닫히지 않게 하고, 음수 마진으로 자리는 그대로 둔다 */
 .resetZone {
