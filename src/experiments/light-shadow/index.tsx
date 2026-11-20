@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react'
 import { useAnimationLoop } from '@/hooks/useAnimationLoop'
 import { useCanvas } from '@/hooks/useCanvas'
-import { moveOrb } from '@/experiments/light-shadow/collision'
+import { moveOrb, nudgeAway } from '@/experiments/light-shadow/collision'
 import { approach, targetAfterMove } from '@/experiments/light-shadow/follow'
 import {
   MAX_WALLS,
@@ -426,10 +426,15 @@ export default function LightShadowGl() {
     erasing.current = false
     const current = drag.current
     if (current === null) return
-    target.current = pointOf(e) // 벽을 그리고 놓으면 흰 빛이 다시 마우스를 따라온다
+    const end = pointOf(e)
+    target.current = end // 벽을 그리고 놓으면 흰 빛이 다시 마우스를 따라온다
     drag.current = null
-    const next = finishDraw(walls.current, current.shape, current.from, pointOf(e))
-    if (next.length !== walls.current.length) changeWalls(next)
+    const next = finishDraw(walls.current, current.shape, current.from, end)
+    if (next.length !== walls.current.length) {
+      changeWalls(next)
+      // 드래그하는 동안 흰 빛은 시작점에 서 있다: 끝점의 반대쪽으로 밀어서, 사각형이면 바깥에 두고 안에 갇히지 않게 한다
+      light.current = nudgeAway(light.current, end)
+    }
     dirty.current = true
   }
 
