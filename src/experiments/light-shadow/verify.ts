@@ -23,7 +23,9 @@ import {
   MIN_ORB_RADIUS,
   ORB_GAP,
   RELEASE_NUDGE,
+  TRAPPED_OVERLAP,
   WALL_HALF_THICKNESS,
+  escapeTrap,
   lightsApart,
   moveOrb,
   nudgeAway,
@@ -736,6 +738,146 @@ check(
         )
       }
     }
+  },
+)
+
+// ---- 설 자리가 없이 갇힌 구체 ----
+/** 사각형(높이 36) 안을 선이 가로지른다: 선과 윗·아랫벽 사이가 광원이 들어가기엔 좁아서 안쪽 어디에도 설 자리가 없다 */
+const TRAP_BOX: Bounds = { width: 1000, height: 600 }
+const trapWalls = (): Segment[] =>
+  finishDraw(finishDraw([], 'rect', pt(300, 200), pt(400, 236)), 'line', pt(290, 218), pt(410, 218))
+const clearOfWalls = (p: Point, walls: readonly Segment[], lightSize: number, slack = 1e-6) =>
+  walls.every((w) => distanceToSegment(p, w) >= reachOf(lightSize) - slack)
+
+check(
+  'collision: escapeTrap — 풀 수 있는 겹침은 pushOut 그대로, 설 자리가 없으면 가장 가까운 빈자리로 나감',
+  () => {
+    const wall = [seg(100, 0, 100, 100)]
+    const touching = pt(105, 50)
+    const plain = escapeTrap(touching, 0, wall, BOX)
+    const pushed = pushOut(touching, 0, wall, BOX)
+    near(plain.x, pushed.x, 1e-9, '갇히지 않았으면 pushOut 과 같음 x')
+    near(plain.y, pushed.y, 1e-9, '갇히지 않았으면 pushOut 과 같음 y')
+    const walls = trapWalls()
+    equal(walls.length, 5, '사각형 4개 + 선 1개')
+    for (const lightSize of [0, 20, 30]) {
+      const inside = pt(350, 218)
+      const out = escapeTrap(inside, lightSize, walls, TRAP_BOX)
+      assert(clearOfWalls(out, walls, lightSize), `크기 ${lightSize}: 나온 자리가 아직 벽과 겹침`)
+      const moved = Math.hypot(out.x - inside.x, out.y - inside.y)
+      // 가장 가까운 빈자리는 윗벽(y=200) 바로 위: 윗벽 가운데에서 충돌 반지름만큼. 고리 간격(4px)과 방향 간격만큼의 여유를 준다
+      const nearest = 218 - 200 + reachOf(lightSize)
+      assert(
+        moved <= nearest + 8,
+        `크기 ${lightSize}: 가장 가까운 빈자리(${nearest}px)가 아니라 ${moved}px 나 멀리 감`,
+      )
+    }
+  },
+)
+
+check('collision: 아주 조금(1px 미만) 못 풀고 남는 겹침은 갇힌 게 아니라서 옮기지 않음', () => {
+  // 벽 셋이 뾰족하게 만나 겹침이 천천히 풀려서 0.05px · 0.5px 쯤 남는 두 배치 (무작위로 찾은 것)
+  const box: Bounds = { width: 300, height: 200 }
+  const cases: { walls: Segment[]; start: Point }[] = [
+    {
+      walls: [
+        seg(35.781694343313575, 197.06479725427926, 193.294910620898, 187.94776140712202),
+        seg(292.1546765137464, 22.496290365234017, 127.40067858248949, 56.89194011501968),
+        seg(155.75032155029476, 183.1992641557008, 3.5735436715185642, 149.06681752763689),
+      ],
+      start: pt(137.48817653395236, 185.24371259845793),
+    },
+    {
+      walls: [
+        seg(146.3900105562061, 2.094307215884328, 110.89817164465785, 99.98481064103544),
+        seg(96.21879612095654, 41.62241802550852, 3.8662562146782875, 167.29741948656738),
+        seg(276.5767097007483, 12.35668663866818, 91.56123558059335, 24.3167859967798),
+      ],
+      start: pt(218.1373266968876, 3.0270191375166178),
+    },
+  ]
+  for (const [i, { walls, start }] of cases.entries()) {
+    const pushed = pushOut(start, 0, walls, box)
+    const residual = Math.max(...walls.map((w) => reachOf(0) - distanceToSegment(pushed, w)))
+    assert(residual > 1e-4 && residual < TRAPPED_OVERLAP, `배치 ${i}: 남는 겹침 ${residual}`)
+    const result = escapeTrap(start, 0, walls, box)
+    equal(
+      result.x === pushed.x && result.y === pushed.y,
+      true,
+      `배치 ${i}: 겹침이 ${residual}px 뿐인데 옮김`,
+    )
+  }
+})
+
+check(
+  'collision: 갇힌 광원은 먼 목표를 줘도 금방 끝나고(렉 없음) 벽과 겹치지 않는 자리에 섬',
+  () => {
+    const walls = trapWalls()
+    for (const lightSize of [0, 20, 30]) {
+      const start = pt(350, 218)
+      let result = start
+      const t0 = performance.now()
+      for (let i = 0; i < 10; i++) {
+        result = moveOrb(start, pt(800, 100), lightSize, walls, TRAP_BOX, [pt(700, 500)])
+      }
+      const perCall = (performance.now() - t0) / 10
+      // 설 자리가 없는데 계속 걸으면 호출 한 번에 40ms 넘게 걸렸다 (벽 5개)
+      assert(perCall < 10, `크기 ${lightSize}: 한 번에 ${perCall.toFixed(1)}ms`)
+      assert(clearOfWalls(result, walls, lightSize, 0.1), `크기 ${lightSize}: 벽과 겹침`)
+    }
+  },
+)
+
+check('collision: 어디에도 설 자리가 없는 화면이어도 유한 시간에 끝나고 유한한 값', () => {
+  // 벽이 촘촘한 격자(칸이 충돌 지름보다 좁음)라 화면 어디에도 설 자리가 없다. 계속 걸으면 호출 한 번에 300ms 넘게 걸렸다
+  const box: Bounds = { width: 120, height: 120 }
+  for (const { spacing, start } of [
+    { spacing: 8, start: pt(55, 55) },
+    { spacing: 6, start: pt(30, 30) },
+  ]) {
+    const walls: Segment[] = []
+    for (let k = spacing; k < 120; k += spacing) walls.push(seg(k, 0, k, 120), seg(0, k, 120, k))
+    const t0 = performance.now()
+    let result = start
+    for (let i = 0; i < 10; i++) result = moveOrb(start, pt(100, 100), 0, walls, box)
+    const perCall = (performance.now() - t0) / 10
+    assert(perCall < 20, `칸 ${spacing}px: 한 번에 ${perCall.toFixed(1)}ms`)
+    assert(Number.isFinite(result.x) && Number.isFinite(result.y), '유한한 값')
+  }
+})
+
+check(
+  'collision: 어디서 시작해도(벽 속이든 좁은 틈이든) 설 자리가 있으면 벽에서 충돌 반지름 이상 떨어져 섬 (300가지)',
+  () => {
+    const rng = mulberry32(4242)
+    let compared = 0
+    for (let c = 0; c < 300; c++) {
+      const box: Bounds = { width: 200 + rng() * 100, height: 150 + rng() * 50 }
+      const lightSize = rng() < 0.5 ? 0 : 20
+      const radius = orbRadius(lightSize)
+      const at = () => pt(rng() * box.width, rng() * box.height)
+      const walls = Array.from({ length: 1 + Math.floor(rng() * 8) }, () => ({ a: at(), b: at() }))
+      // 설 자리가 하나도 없는 배치는 건너뜀 (움직임이 아니라 배치가 불가능한 경우)
+      let free = false
+      for (let x = radius; x <= box.width - radius && !free; x += 3) {
+        for (let y = radius; y <= box.height - radius && !free; y += 3) {
+          if (clearOfWalls(pt(x, y), walls, lightSize)) free = true
+        }
+      }
+      if (!free) continue
+      const result = moveOrb(at(), at(), lightSize, walls, box)
+      compared++
+      assert(
+        result.x >= radius - 1e-6 &&
+          result.x <= box.width - radius + 1e-6 &&
+          result.y >= radius - 1e-6 &&
+          result.y <= box.height - radius + 1e-6,
+        `케이스 ${c}: 화면 밖 (${result.x}, ${result.y})`,
+      )
+      // 벽 둘이 뾰족하게 만나는 곳에서는 겹침이 천천히 풀려서 조금(0.1px) 남을 수 있다
+      assert(clearOfWalls(result, walls, lightSize, 0.1), `케이스 ${c}: 벽과 겹친 채 섬`)
+    }
+    assert(compared >= 200, `비교한 경우가 너무 적음: ${compared}`)
   },
 )
 
