@@ -23,6 +23,7 @@ import {
   EXTRA_LIGHT_COLORS,
   MAX_EXTRA_LIGHTS,
   addLight,
+  escapeLights,
   pickLight,
   removeLight,
   type ExtraLight,
@@ -195,10 +196,34 @@ export default function LightShadowGl() {
     dirty.current = true
   }
 
-  /** 사용자가 벽을 바꿀 때(그리기·지우기·초기화): 막혀 서 있던 광원을 먼저 제자리로 두고 벽을 바꾼다 */
-  const changeWalls = (next: Segment[]) => {
+  /**
+   * 벽이 바뀌거나 광원 크기가 바뀌거나 광원이 더해진 직후에, 설 자리를 잃은 광원을 빈자리로 내보낸다.
+   * 광원이 스스로 걸어서는 설 수 없는 자리로 들어가지 않으니(`moveOrb`), 갇히는 건 이럴 때뿐이다
+   */
+  const escapeLightsNow = () => {
+    const bounds = boundsRef.current
+    if (bounds.width <= 0 || bounds.height <= 0) return
+    const escaped = escapeLights(
+      light.current,
+      extras.current,
+      lightSizeRef.current,
+      walls.current,
+      bounds,
+    )
+    light.current = escaped.white
+    extras.current = escaped.extras
+    dirty.current = true
+  }
+
+  /**
+   * 사용자가 벽을 바꿀 때(그리기·지우기·초기화): 막혀 서 있던 광원을 먼저 제자리로 두고 벽을 바꾼 뒤, 갇힌 광원을 내보낸다.
+   * `adjustLights` 는 벽을 바꾼 직후 갇힌 광원을 내보내기 전에 광원을 손볼 일이 있을 때 쓴다
+   */
+  const changeWalls = (next: Segment[], adjustLights?: () => void) => {
     settleBlockedLights()
     setWalls(next)
+    adjustLights?.()
+    escapeLightsNow()
   }
 
   // 캔버스 두 장(Canvas 2D 용, WebGL 용)이 같은 자리에 겹쳐 있고 보이는 쪽만 그린다. 크기는 같다
@@ -431,9 +456,11 @@ export default function LightShadowGl() {
     drag.current = null
     const next = finishDraw(walls.current, current.shape, current.from, end)
     if (next.length !== walls.current.length) {
-      changeWalls(next)
       // 드래그하는 동안 흰 빛은 시작점에 서 있다: 끝점의 반대쪽으로 밀어서, 사각형이면 바깥에 두고 안에 갇히지 않게 한다
-      light.current = nudgeAway(light.current, end)
+      // (밀고 나서 갇힌 광원을 내보낸다: 거꾸로면 광원이 먼저 사각형 안쪽으로 밀려 버린다)
+      changeWalls(next, () => {
+        light.current = nudgeAway(light.current, end)
+      })
     }
     dirty.current = true
   }
@@ -450,6 +477,7 @@ export default function LightShadowGl() {
   const changeLightSize = (size: number) => {
     lightSizeRef.current = size
     setLightSize(size)
+    escapeLightsNow()
     dirty.current = true
   }
 
@@ -462,6 +490,7 @@ export default function LightShadowGl() {
   const addExtra = () => {
     settleBlockedLights()
     setExtras(addLight(extras.current, sizeRef.current))
+    escapeLightsNow()
   }
   const removeExtra = () => {
     settleBlockedLights()
