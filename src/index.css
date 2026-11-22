@@ -109,10 +109,23 @@ a {
   font-size: 1.05rem;
 }
 
-/* 비활성화된 실험: 목록에는 보이지만 눌러도 열리지 않는다 */
+/* 제목 오른쪽에 "비활성화" 태그가 붙을 수 있다 */
+.card h2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+/* 비활성화된 실험: 목록에는 흐리게 보이고 열리지 않는다. 누르면 안내 창이 뜬다 */
 .card-disabled {
   opacity: 0.5;
-  cursor: not-allowed;
+  cursor: pointer;
+}
+
+.card-disabled:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 @media (hover: hover) {
@@ -120,6 +133,16 @@ a {
     border-color: var(--border);
     transform: none;
   }
+}
+
+.tag-disabled {
+  padding: 1px 8px;
+  border: 1px solid var(--muted);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 600;
+  line-height: 1.5;
 }
 
 .card p {
@@ -210,4 +233,62 @@ a {
   .notice {
     padding: 20px 16px;
   }
+}
+
+/* 비활성화된 실험의 안내 창 (<dialog>) */
+.dialog {
+  width: min(380px, calc(100% - 32px));
+  padding: 0;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.dialog::backdrop {
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px;
+}
+
+.dialog-body h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.dialog-info {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px 14px;
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.dialog-info dt {
+  color: var(--muted);
+}
+
+.dialog-info dd {
+  margin: 0;
+}
+
+.dialog-close {
+  align-self: flex-end;
+  padding: 6px 16px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.dialog-close:hover {
+  border-color: var(--accent);
 }
