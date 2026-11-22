@@ -6,7 +6,7 @@ export default function App() {
   return (
     <div className="app">
       <header className="app-header">
-        <Link to="/" className="brand">
+        <Link to="/" className="brand" draggable={false}>
           lab2611
         </Link>
       </header>

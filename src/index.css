@@ -47,6 +47,9 @@ a {
   font-weight: 700;
   letter-spacing: 0.04em;
   color: var(--text);
+  /* 로고를 끌어도 글자가 선택되거나 링크가 끌려가지 않게 */
+  user-select: none;
+  -webkit-user-drag: none;
 }
 
 .app-main {
