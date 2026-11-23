@@ -61,7 +61,7 @@ import {
   purchasesAfterHold,
 } from './holdRepeat.ts'
 import { MANTISSA_MAX_LENGTH, parseAmount, readUnit } from './parseInput.ts'
-import { costOf, levelCap, planPurchase, stepCost } from './upgrade.ts'
+import { costOf, levelCap, planPurchase, stepCost, tierColorOf } from './upgrade.ts'
 import { fxAfter, type Fx } from './upgradeFx.ts'
 import { MAX_EXPONENT, UNIT_LETTERS, unitIndex, unitName } from './units.ts'
 
@@ -907,6 +907,20 @@ check('upgrade: 최대 레벨은 maxLevel 과 비용 한계 중 작은 값', () 
   equal(levelCap(STATS[4]), 100000)
   equal(levelCap(STATS[5]), Number.MAX_SAFE_INTEGER) // 최대가 없으면 비용 한계(정수 한계)까지
   equal(levelCap(TEST_STATS[0]), Number.MAX_SAFE_INTEGER)
+})
+
+check('upgrade: 티어 색 — 색이 정해진 스탯만, 최대 레벨에서만 보임', () => {
+  const attack = STATS.find((stat) => stat.id === 'attack')!
+  assert(/^#[0-9a-f]{6}$/i.test(attack.tierColor ?? ''), `공격력의 티어 색: ${attack.tierColor}`)
+  const cap = levelCap(attack)
+  equal(tierColorOf(attack, 0), null, '처음')
+  equal(tierColorOf(attack, cap - 1), null, '최대 직전')
+  equal(tierColorOf(attack, cap), attack.tierColor, '최대 레벨')
+  const plain: StatSpec = { ...attack, tierColor: undefined }
+  equal(tierColorOf(plain, cap), null, '색이 없는 스탯은 최대여도 없음')
+  // 최대 레벨이 없는 스탯: 비용 한계에 닿을 때가 최대
+  const open: StatSpec = { ...attack, maxLevel: undefined }
+  equal(tierColorOf(open, 10000), null, '최대 레벨이 없으면 10000 은 최대가 아님')
 })
 
 check('upgrade: 최대 레벨 직전에는 남은 단계만 사고 그 뒤에는 막힘', () => {

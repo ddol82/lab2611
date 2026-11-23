@@ -11,6 +11,11 @@ export interface StatSpec {
   ratio: number
   /** 올릴 수 있는 최대 레벨. 없으면 비용이 한계에 닿는 레벨까지 */
   maxLevel?: number
+  /**
+   * 티어 색(`#rrggbb`). 있으면 칸 왼쪽에 6px 티어 칸이 생기고, 최대 레벨까지 올리면 그 칸이 이 색으로 칠해진다(티어가 올랐다는 표시).
+   * 없으면 티어 칸이 없다
+   */
+  tierColor?: string
 }
 
 /** 한 번에 올릴 수 있는 단계 수의 선택지. 화면 위쪽에서 하나를 골라 두면 강화 버튼이 그만큼 올린다 */
@@ -31,6 +36,7 @@ export const STATS: readonly StatSpec[] = [
     baseCost: fromParts(10),
     ratio: 1.15,
     maxLevel: 10000,
+    tierColor: '#f5c451',
   },
   {
     id: 'amplify',

@@ -268,6 +268,22 @@
   border-radius: 10px;
 }
 
+/*
+ * 티어 칸: 티어 색이 정해진 스탯의 칸 왼쪽 6px. 평소엔 비어 있는 듯 어둡고, 최대 레벨까지 올리면 티어 색으로 칠해진다
+ * (색은 인라인 style 로 들어온다). 칸의 왼쪽 안쪽 여백(14px) 안에 들어가서 글자 위치는 다른 스탯 칸과 같다.
+ */
+.tier {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 6px;
+  border-radius: 9px 0 0 9px;
+  background: rgba(255, 255, 255, 0.06);
+  border-right: 1px solid var(--border);
+  transition: background 0.3s;
+}
+
 /* 강화하면 칸이 잠깐(0.225초) 밝아졌다 원래대로 돌아온다 */
 .statFlash {
   position: absolute;

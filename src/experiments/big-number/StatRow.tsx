@@ -10,7 +10,13 @@ import { isLimit, type Big } from '@/experiments/big-number/bigNumber'
 import type { StatSpec } from '@/experiments/big-number/config'
 import BigText from '@/experiments/big-number/BigText'
 import { isHoldBroken, nextRepeatDelay } from '@/experiments/big-number/holdRepeat'
-import { costOf, levelCap, planPurchase, stepCost } from '@/experiments/big-number/upgrade'
+import {
+  costOf,
+  levelCap,
+  planPurchase,
+  stepCost,
+  tierColorOf,
+} from '@/experiments/big-number/upgrade'
 import { fxAfter, type Fx } from '@/experiments/big-number/upgradeFx'
 import styles from './BigNumber.module.css'
 
@@ -46,6 +52,7 @@ export default function StatRow({ stat, level, balance, amount, onBuy }: Props) 
     setFx(fxAfter(fx, prevLevel, level, cap))
   }
   const maxed = level >= cap
+  const tier = tierColorOf(stat, level)
   // 최대 레벨 바로 앞에서는 남은 단계까지만 오른다
   const effective = maxed ? 0 : Math.min(amount, cap - level)
   const cost = maxed ? null : costOf(stat, level, effective)
@@ -98,6 +105,16 @@ export default function StatRow({ stat, level, balance, amount, onBuy }: Props) 
 
   return (
     <li className={styles.statRow}>
+      {stat.tierColor !== undefined && (
+        // 왼쪽 6px 티어 칸: 최대 레벨까지 올리면 티어 색으로 칠해진다
+        <span
+          className={styles.tier}
+          data-testid={`tier-${stat.id}`}
+          data-reached={tier !== null}
+          style={tier === null ? undefined : { background: tier }}
+          aria-hidden="true"
+        />
+      )}
       {fx.flash > 0 && (
         <span
           key={fx.flash}
