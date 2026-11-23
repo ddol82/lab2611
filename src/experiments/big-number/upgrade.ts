@@ -19,7 +19,7 @@ import type { Pricing, StatSpec } from './config.ts'
  * 올림((log10 한계 − log10 기본비용) ÷ log10 비율). 일반 정수가 정확히 다룰 수 있는 한계도 넘지 않는다.
  * 스탯에 `maxLevel` 이 있으면 그것과 위 값 중 작은 쪽.
  * 두 로그를 따로 구해 빼면 1e16 근처에서 가수 부분이 사라지므로, 지수 차이(정수)와 가수의 로그 차이를 나눠서 구한다.
- * 티어가 있는 스탯은 티어들의 최대 레벨을 모두 더한 값이다(저장 레벨 기준: 공격력 강화는 1000 + 2000 + 4000 + 6000 + 10000 + 15000 = 38000. 화면의 레벨은 티어마다 0 부터).
+ * 티어가 있는 스탯은 티어들의 최대 레벨을 모두 더한 값이다(저장 레벨 기준: 공격력 강화는 티어 열한 개의 최대 레벨 합 326000. 화면의 레벨은 티어마다 0 부터).
  */
 export function levelCap(stat: StatSpec): number {
   if (stat.tiers !== undefined) return stat.tiers.reduce((sum, tier) => sum + tier.maxLevel, 0)

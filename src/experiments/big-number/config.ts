@@ -38,9 +38,9 @@ export interface PlainStat extends StatBase, Pricing {
 }
 
 /**
- * 티어가 있는 스탯: 앞 티어를 최대 레벨까지 올리면 다음 티어가 열리고, 화면에 보이는 레벨은 티어마다 0 부터 다시 센다(초급 0~1000, 숙련 0~2000).
+ * 티어가 있는 스탯: 앞 티어를 최대 레벨까지 올리면 다음 티어가 열리고, 화면에 보이는 레벨은 티어마다 0 부터 다시 센다(초급 0~1000, 중급 0~2000, …).
  * 비용과 효과는 티어마다 `tiers` 에서 정하고, 화면에는 티어 별 줄과 왼쪽 띠(`tiers.ts`)가 생긴다.
- * 저장하는 레벨(`levels`)은 구현상 티어를 이어 붙인 한 숫자(초급 0~1000 다음이 숙련 1000~3000)이고, 티어별 레벨은 `segmentOf` 로 구한다.
+ * 저장하는 레벨(`levels`)은 구현상 티어를 이어 붙인 한 숫자(초급 0~1000 다음이 중급 1000~3000)이고, 티어별 레벨은 `segmentOf` 로 구한다.
  */
 export interface TieredStat extends StatBase {
   tiers: readonly [TierSpec, ...TierSpec[]]
@@ -74,44 +74,84 @@ export const STATS: readonly StatSpec[] = [
         power: 1,
       },
       {
-        prefix: '숙련',
+        prefix: '중급',
         effect: '공격력 +2',
         baseCost: fromParts(100, 2), // 100.00B: 초급 마지막 단계 20.95B → 209.5B → 100B
-        ratio: 1.015,
+        ratio: 1.012,
         maxLevel: 2000,
         power: 2,
       },
       {
-        prefix: '정예',
+        prefix: '상급',
         effect: '공격력 +3',
-        baseCost: fromParts(1, 7), // 1.00G: 숙련 마지막 단계 842.59F → 8425.9F → 1000F
-        ratio: 1.02,
-        maxLevel: 4000,
+        baseCost: fromParts(10, 6), // 10.00F: 중급 마지막 단계 2.26F
+        ratio: 1.014,
+        maxLevel: 3000,
         power: 3,
       },
       {
-        prefix: '달인',
-        effect: '공격력 +4',
-        baseCost: fromParts(100, 18), // 100.00R: 정예 마지막 단계 24.66R
-        ratio: 1.025,
-        maxLevel: 6000,
-        power: 4,
-      },
-      {
-        prefix: '영웅',
+        prefix: '숙련',
         effect: '공격력 +5',
-        baseCost: fromParts(10, 40), // 10.00AN: 달인 마지막 단계 2.15AN
-        ratio: 1.03,
-        maxLevel: 10000,
+        baseCost: fromParts(100, 12), // 100.00L: 상급 마지막 단계 12.81L
+        ratio: 1.016,
+        maxLevel: 4000,
         power: 5,
       },
       {
+        prefix: '정예',
+        effect: '공격력 +8',
+        baseCost: fromParts(1, 22), // 1.00V: 숙련 마지막 단계 369.77U → 3697.7U → 1000U
+        ratio: 1.018,
+        maxLevel: 6000,
+        power: 8,
+      },
+      {
+        prefix: '달인',
+        effect: '공격력 +13',
+        baseCost: fromParts(100, 37), // 100.00AK: 정예 마지막 단계 30.12AK
+        ratio: 1.019,
+        maxLevel: 10000,
+        power: 13,
+      },
+      {
+        prefix: '영웅',
+        effect: '공격력 +21',
+        baseCost: fromParts(1, 65), // 1.00BM: 달인 마지막 단계 541.58BL
+        ratio: 1.02,
+        maxLevel: 20000,
+        power: 21,
+      },
+      {
         prefix: '전설',
-        effect: '공격력 +6',
-        baseCost: fromParts(10, 83), // 10.00CE: 영웅 마지막 단계 2.28CE
-        ratio: 1.04,
-        maxLevel: 15000,
-        power: 6,
+        effect: '공격력 +34',
+        baseCost: fromParts(10, 122), // 10.00DR: 영웅 마지막 단계 9.88DR
+        ratio: 1.021,
+        maxLevel: 30000,
+        power: 34,
+      },
+      {
+        prefix: '신화',
+        effect: '공격력 +55',
+        baseCost: fromParts(100, 212), // 100.00HD: 전설 마지막 단계 57.97HD
+        ratio: 1.022,
+        maxLevel: 50000,
+        power: 55,
+      },
+      {
+        prefix: '태고',
+        effect: '공격력 +89',
+        baseCost: fromParts(10, 370), // 10.00NF: 신화 마지막 단계 3.43NF
+        ratio: 1.023,
+        maxLevel: 100000,
+        power: 89,
+      },
+      {
+        prefix: '초월',
+        effect: '공격력 +144',
+        baseCost: fromParts(100, 699), // 100.00ZW: 태고 마지막 단계 35.76ZW
+        ratio: 1.026,
+        maxLevel: 100000,
+        power: 144,
       },
     ],
   },
