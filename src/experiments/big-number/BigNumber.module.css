@@ -44,14 +44,16 @@
   color: #ffb86b;
 }
 
-/* 재화 패널: 스크롤해도 위에 붙어 있다. 아래로 지나가는 내용이 비치지 않게 배경이 꽉 차 있고, 펼쳐서 키가 커져도 화면을 다 덮지 않게 한다 */
+/*
+ * 재화 패널: 스크롤해도 위에 붙어 있다. 자리는 접힌 머리줄만큼만 차지하고, 펼친 본문(.walletBody)은 그 아래에 떠서
+ * 다른 칸을 아래로 밀지 않고 위에 겹친다. 머리줄은 아래로 지나가는 내용이 비치지 않게 배경이 꽉 차 있다.
+ */
 .wallet {
   position: sticky;
   /* 위쪽 여백(.root 의 padding)만큼 올려서, 붙었을 때 화면 맨 위에 딱 닿아 위로 지나가는 내용이 여백에 비치지 않게 한다 */
   top: calc(-1 * var(--pad-y));
   z-index: 2;
-  max-height: 70vh;
-  overflow-y: auto;
+  max-width: 320px;
 }
 
 /* 머리줄 전체가 접기·펴기 버튼: `재화: {큰 수}` 왼쪽, 화살표는 오른쪽 끝 */
@@ -60,13 +62,21 @@
   align-items: baseline;
   gap: 8px;
   width: 100%;
-  padding: 0;
-  background: none;
+  padding: 16px;
+  background: var(--panel);
   color: var(--text);
-  border: none;
+  border: 1px solid var(--border);
+  border-radius: 10px;
   font: inherit;
   text-align: left;
   cursor: pointer;
+}
+
+/* 펼치면 본문과 한 상자처럼 이어 붙인다 */
+.walletToggleOpen {
+  border-bottom-color: var(--panel);
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
 }
 
 .walletToggle:hover .walletArrow {
@@ -75,8 +85,7 @@
 
 .walletToggle:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 4px;
-  border-radius: 4px;
+  outline-offset: 2px;
 }
 
 .walletLabel {
@@ -90,8 +99,20 @@
   color: var(--muted);
 }
 
+/* 펼친 본문: 머리줄 아래에 떠서 다른 칸 위에 겹친다. 내용이 늘어도 화면을 넘지 않게 안에서 스크롤한다 */
 .walletBody {
-  margin-top: 6px;
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  max-height: 70vh;
+  overflow-y: auto;
+  padding: 0 16px 16px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-top: none;
+  border-radius: 0 0 10px 10px;
+  box-shadow: 0 10px 20px rgba(0, 0, 0, 0.45);
 }
 
 .balance {
@@ -104,7 +125,11 @@
   overflow-wrap: anywhere;
 }
 
+/* 재화의 내부 값: 가수와 배수를 두 줄로 */
 .internal {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   margin: 0 0 12px;
   font-size: 0.8rem;
   color: var(--muted);
@@ -113,13 +138,20 @@
 
 .walletForm {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* 숫자 칸과 단위 칸은 한 줄에 반반씩 */
+.inputs {
+  display: flex;
   gap: 8px;
 }
 
 .field {
   display: flex;
+  flex: 1;
+  min-width: 0;
   flex-direction: column;
   gap: 4px;
 }
@@ -130,7 +162,8 @@
 }
 
 .input {
-  width: 9em;
+  width: 100%;
+  min-width: 0;
   padding: 8px 10px;
   background: var(--bg);
   color: var(--text);
@@ -149,10 +182,35 @@
   outline-offset: 1px;
 }
 
-.unitHint {
-  align-self: center;
-  font-size: 0.8rem;
+/* 예상 값: 입력한 숫자와 단위를 합친 큰 수 */
+.expected {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  font:
+    700 1rem ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Consolas,
+    monospace;
+}
+
+.expectedLabel {
+  font:
+    600 0.8rem system-ui,
+    sans-serif;
   color: var(--muted);
+}
+
+/* [설정] [더하기] 는 한 줄에 반반씩 */
+.walletButtons {
+  display: flex;
+  gap: 8px;
+}
+
+.walletButtons .button {
+  flex: 1;
 }
 
 .button {
