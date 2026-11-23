@@ -62,12 +62,13 @@ export const STATS: readonly StatSpec[] = [
   {
     id: 'attack',
     name: '공격력 강화',
+    // 티어가 오를 때의 처음 비용: 앞 티어 마지막 단계(맨 끝 레벨 직전) 비용의 가수에 자리를 하나 더하고(0 을 붙임) 값을 내려 1·10·100 으로 맞춘다
     tiers: [
       {
         prefix: '초급',
         effect: '공격력 +1',
         baseCost: fromParts(10),
-        ratio: 1.05,
+        ratio: 1.01,
         costAdd: 10,
         maxLevel: 1000,
         power: 1,
@@ -75,11 +76,42 @@ export const STATS: readonly StatSpec[] = [
       {
         prefix: '숙련',
         effect: '공격력 +2',
-        // 티어가 오를 때의 처음 비용: 초급 마지막 단계(999 → 1000)의 비용 309.26G 에서 단위를 한 칸 올리고 가수를 1 로 맞춘 1.00H
-        baseCost: fromParts(1, 8),
-        ratio: 1.07,
+        baseCost: fromParts(100, 2), // 100.00B: 초급 마지막 단계 20.95B → 209.5B → 100B
+        ratio: 1.015,
         maxLevel: 2000,
         power: 2,
+      },
+      {
+        prefix: '정예',
+        effect: '공격력 +3',
+        baseCost: fromParts(1, 7), // 1.00G: 숙련 마지막 단계 842.59F → 8425.9F → 1000F
+        ratio: 1.02,
+        maxLevel: 4000,
+        power: 3,
+      },
+      {
+        prefix: '달인',
+        effect: '공격력 +4',
+        baseCost: fromParts(100, 18), // 100.00R: 정예 마지막 단계 24.66R
+        ratio: 1.025,
+        maxLevel: 6000,
+        power: 4,
+      },
+      {
+        prefix: '영웅',
+        effect: '공격력 +5',
+        baseCost: fromParts(10, 40), // 10.00AN: 달인 마지막 단계 2.15AN
+        ratio: 1.03,
+        maxLevel: 10000,
+        power: 5,
+      },
+      {
+        prefix: '전설',
+        effect: '공격력 +6',
+        baseCost: fromParts(10, 83), // 10.00CE: 영웅 마지막 단계 2.28CE
+        ratio: 1.04,
+        maxLevel: 15000,
+        power: 6,
       },
     ],
   },

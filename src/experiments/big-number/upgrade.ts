@@ -19,7 +19,7 @@ import type { Pricing, StatSpec } from './config.ts'
  * 올림((log10 한계 − log10 기본비용) ÷ log10 비율). 일반 정수가 정확히 다룰 수 있는 한계도 넘지 않는다.
  * 스탯에 `maxLevel` 이 있으면 그것과 위 값 중 작은 쪽.
  * 두 로그를 따로 구해 빼면 1e16 근처에서 가수 부분이 사라지므로, 지수 차이(정수)와 가수의 로그 차이를 나눠서 구한다.
- * 티어가 있는 스탯은 티어들의 최대 레벨을 모두 더한 값이다(저장 레벨 기준: 초급 1000 + 숙련 2000 = 3000. 화면의 레벨은 티어마다 0 부터).
+ * 티어가 있는 스탯은 티어들의 최대 레벨을 모두 더한 값이다(저장 레벨 기준: 공격력 강화는 1000 + 2000 + 4000 + 6000 + 10000 + 15000 = 38000. 화면의 레벨은 티어마다 0 부터).
  */
 export function levelCap(stat: StatSpec): number {
   if (stat.tiers !== undefined) return stat.tiers.reduce((sum, tier) => sum + tier.maxLevel, 0)
@@ -88,14 +88,23 @@ export function powerOf(stat: StatSpec, level: number): number {
   return total
 }
 
-/** 구간 안에서 local 번째(0 부터) 단계의 비용 */
+/** 더하는 값이 있는 곡선에서, 이 단계 수 이하의 총비용은 합 공식 대신 한 단계씩 더해서 구한다(오차가 작다) */
+const SMALL_COUNT = 64
+
+/**
+ * 구간 안에서 local 번째(0 부터) 단계의 비용.
+ * 더하는 값이 있으면 `다음 = 이전 × 비율 + 더하는 값` 의 닫힌 식 `기본 × 비율^local + 더하는 값 × (비율^local − 1) ÷ (비율 − 1)` 로 구한다.
+ * (기본 + k) × 비율^local − k 꼴로 쓰면 local 이 작을 때 큰 두 수를 빼서 오차가 커지고, 처음 비용 10 이 10.000000000000009 가 된다.
+ * (비율^local − 1) ÷ (비율 − 1) 은 두 쪽의 같은 오차가 서로 지워져서 local = 0 이면 정확히 0, 1 이면 정확히 1 이다.
+ */
 function localCost(pricing: Pricing, local: number): Big {
   const growth = power(fromNumber(pricing.ratio), local)
+  const grown = multiply(pricing.baseCost, growth)
   const added = pricing.costAdd ?? 0
-  if (added === 0) return multiply(pricing.baseCost, growth)
-  // 다음 = 이전 × 비율 + 더하는 값 → (기본 + k) × 비율^local − k, k = 더하는 값 ÷ (비율 − 1)
-  const k = fromNumber(added / (pricing.ratio - 1))
-  return subtract(multiply(add(pricing.baseCost, k), growth), k)
+  if (added === 0) return grown
+  const ratio = fromNumber(pricing.ratio)
+  const series = divide(subtract(growth, ONE), subtract(ratio, ONE))
+  return add(grown, multiply(fromNumber(added), series))
 }
 
 /** 레벨 level 에서 한 단계 올리는 비용: 그 레벨이 속한 구간의 곡선에서, 구간의 처음부터 센 레벨로 구한다 */
@@ -107,7 +116,8 @@ export function stepCost(stat: StatSpec, level: number): Big {
 /**
  * 레벨 level 에서 count 단계(1 이상의 정수) 올리는 총비용. 반복해서 더하지 않고 등비수열의 합 공식 한 번으로 구한다:
  * 기본 × 비율^level × (비율^count − 1) ÷ (비율 − 1). count = 1 이면 합 공식을 쓰지 않는다. (비율이 1에 가까울 때 빼기 오차를 피함)
- * 더하는 값(`costAdd`)이 있으면 (기본 + k) × 비율^level × (비율^count − 1) ÷ (비율 − 1) − k × count.
+ * 더하는 값(`costAdd`)이 있으면 (기본 + k) × 비율^level × (비율^count − 1) ÷ (비율 − 1) − k × count (k = 더하는 값 ÷ (비율 − 1)).
+ * 단, 더하는 값이 있고 단계가 `SMALL_COUNT` 이하면 이 식이 큰 두 수를 빼서 오차가 커지므로 한 단계씩 더한다.
  * 티어가 있는 스탯은 한 구간 안에서만 계산한다: 구간 끝을 넘으면 RangeError(구매 쪽에서 구간 끝까지로 줄인다).
  */
 export function costOf(stat: StatSpec, level: number, count: number): Big {
@@ -122,10 +132,16 @@ export function costOf(stat: StatSpec, level: number, count: number): Big {
   }
   const first = stepCost(stat, level)
   if (count === 1) return first
+  const added = segment.costAdd ?? 0
+  if (added !== 0 && count <= SMALL_COUNT) {
+    // 더하는 값이 있는 곡선의 적은 단계: 합 공식은 큰 두 수를 빼서 오차가 커지므로 한 단계씩 더한다
+    let total = first
+    for (let step = 1; step < count; step++) total = add(total, stepCost(stat, level + step))
+    return total
+  }
   const ratio = fromNumber(segment.ratio)
   const local = level - segment.start
   const series = divide(subtract(power(ratio, count), ONE), subtract(ratio, ONE))
-  const added = segment.costAdd ?? 0
   if (added === 0) return multiply(first, series)
   const k = fromNumber(added / (segment.ratio - 1))
   const grown = multiply(multiply(add(segment.baseCost, k), power(ratio, local)), series)
