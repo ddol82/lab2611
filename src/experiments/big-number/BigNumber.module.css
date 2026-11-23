@@ -1,8 +1,9 @@
 .root {
+  --pad-y: 16px;
   position: absolute;
   inset: 0;
   overflow: auto;
-  padding: 16px 20px;
+  padding: var(--pad-y) 20px;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -43,10 +44,59 @@
   color: #ffb86b;
 }
 
+/* 재화 패널: 스크롤해도 위에 붙어 있다. 아래로 지나가는 내용이 비치지 않게 배경이 꽉 차 있고, 펼쳐서 키가 커져도 화면을 다 덮지 않게 한다 */
+.wallet {
+  position: sticky;
+  /* 위쪽 여백(.root 의 padding)만큼 올려서, 붙었을 때 화면 맨 위에 딱 닿아 위로 지나가는 내용이 여백에 비치지 않게 한다 */
+  top: calc(-1 * var(--pad-y));
+  z-index: 2;
+  max-height: 70vh;
+  overflow-y: auto;
+}
+
+/* 머리줄 전체가 접기·펴기 버튼: `재화: {큰 수}` 왼쪽, 화살표는 오른쪽 끝 */
+.walletToggle {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  background: none;
+  color: var(--text);
+  border: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.walletToggle:hover .walletArrow {
+  color: var(--accent);
+}
+
+.walletToggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+
+.walletLabel {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.walletArrow {
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.walletBody {
+  margin-top: 6px;
+}
+
 .balance {
-  margin: 0;
   font:
-    700 2rem ui-monospace,
+    700 1.4rem ui-monospace,
     SFMono-Regular,
     Menlo,
     Consolas,
@@ -55,7 +105,7 @@
 }
 
 .internal {
-  margin: 4px 0 12px;
+  margin: 0 0 12px;
   font-size: 0.8rem;
   color: var(--muted);
   overflow-wrap: anywhere;
@@ -122,12 +172,6 @@
 .button:disabled {
   opacity: 0.45;
   cursor: not-allowed;
-}
-
-.error {
-  margin: 10px 0 0;
-  font-size: 0.85rem;
-  color: #ff8a8a;
 }
 
 .stats {

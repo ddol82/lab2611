@@ -60,7 +60,7 @@ import {
   nextRepeatDelay,
   purchasesAfterHold,
 } from './holdRepeat.ts'
-import { parseAmount, readUnit } from './parseInput.ts'
+import { MANTISSA_MAX_LENGTH, parseAmount, readUnit } from './parseInput.ts'
 import { costOf, levelCap, planPurchase, stepCost } from './upgrade.ts'
 import { MAX_EXPONENT, UNIT_LETTERS, unitIndex, unitName } from './units.ts'
 
@@ -729,10 +729,7 @@ check('power: 범위 밖 입력은 RangeError', () => {
 // ---- Task 7: 재화 입력 해석 ----
 function parsedValue(mantissaText: string, unitText: string): { value: Big; unitExponent: number } {
   const result = parseAmount(mantissaText, unitText)
-  assert(
-    result.ok,
-    `'${mantissaText}' + '${unitText}' 는 성공해야 함: ${result.ok ? '' : result.error}`,
-  )
+  assert(result.ok, `'${mantissaText}' + '${unitText}' 는 성공해야 함`)
   assertNormalized(result.value, `'${mantissaText}' + '${unitText}'`)
   return result
 }
@@ -756,7 +753,7 @@ check('parseAmount: 읽은 단위의 지수를 함께 돌려줌', () => {
   equal(parsedValue('1', 'ZZZZZZZZZZZ').unitExponent, MAX_EXPONENT)
 })
 
-check('parseAmount: 잘못된 입력은 던지지 않고 오류 문구만 돌려줌', () => {
+check('parseAmount: 잘못된 입력은 던지지 않고 오류 문구 없이 실패만 돌려줌', () => {
   const badMantissas = [
     '',
     ' ',
@@ -773,12 +770,25 @@ check('parseAmount: 잘못된 입력은 던지지 않고 오류 문구만 돌려
   const badUnits = ['AAAAAAAAAAAA', 'A1', '가', 'A B', '-', 'ß']
   for (const text of badMantissas) {
     const result = parseAmount(text, 'A')
-    assert(!result.ok && result.error !== '', `숫자 칸 '${text}' 는 오류여야 함`)
+    assert(!result.ok, `숫자 칸 '${text}' 는 실패여야 함`)
+    assert(!('error' in result), `숫자 칸 '${text}': 안내 문구를 돌려주지 않아야 함`)
   }
   for (const text of badUnits) {
     const result = parseAmount('1', text)
-    assert(!result.ok && result.error !== '', `단위 칸 '${text}' 는 오류여야 함`)
+    assert(!result.ok, `단위 칸 '${text}' 는 실패여야 함`)
+    assert(!('error' in result), `단위 칸 '${text}': 안내 문구를 돌려주지 않아야 함`)
   }
+})
+
+check('입력 글자 수 제한: 숫자 칸 11글자, 단위 칸 11글자', () => {
+  equal(MANTISSA_MAX_LENGTH, 11, '숫자 칸')
+  equal(UNIT_LETTERS, 11, '단위 칸')
+  // 한도 글자 수의 입력은 그대로 읽는다 (칸이 막아 주지만, 읽기도 같은 한도를 받아들인다)
+  same(
+    parsedValue('9'.repeat(MANTISSA_MAX_LENGTH), 'Z'.repeat(UNIT_LETTERS)).value,
+    MAX_MANTISSA,
+    MAX_EXPONENT,
+  )
 })
 
 check('readUnit: 단위 칸 글자를 지수로 읽음 (화면의 미리보기와 parseAmount 가 같이 씀)', () => {
@@ -790,15 +800,6 @@ check('readUnit: 단위 칸 글자를 지수로 읽음 (화면의 미리보기�
   equal(readUnit('A1'), null)
   equal(readUnit('ß'), null)
   equal(readUnit('AAAAAAAAAAAA'), null)
-})
-
-check('parseAmount: 숫자 칸과 단위 칸의 오류 문구가 구별됨', () => {
-  const mantissaError = parseAmount('abc', 'A')
-  const unitError = parseAmount('1', 'A1')
-  assert(!mantissaError.ok && !unitError.ok, '둘 다 오류')
-  assert(mantissaError.error !== unitError.error, '문구가 같음')
-  assert(mantissaError.error.includes('숫자'), `숫자 칸 문구: ${mantissaError.error}`)
-  assert(unitError.error.includes('단위'), `단위 칸 문구: ${unitError.error}`)
 })
 
 // ---- Task 8: 스탯 강화 로직 ----

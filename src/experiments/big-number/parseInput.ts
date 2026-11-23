@@ -1,8 +1,10 @@
 import { fromParts, type Big } from './bigNumber.ts'
-import { UNIT_LETTERS, unitIndex } from './units.ts'
+import { unitIndex } from './units.ts'
 
-export type ParsedAmount =
-  { ok: true; value: Big; unitExponent: number } | { ok: false; error: string }
+export type ParsedAmount = { ok: true; value: Big; unitExponent: number } | { ok: false }
+
+/** 숫자 칸에 쓸 수 있는 최대 글자 수 (단위 칸은 `UNIT_LETTERS` 글자) */
+export const MANTISSA_MAX_LENGTH = 11
 
 const PLAIN_DECIMAL = /^\d+(\.\d+)?$/
 
@@ -18,23 +20,14 @@ export function readUnit(unitText: string): number | null {
  * 재화 입력 두 칸을 큰 수로 읽는다. 값은 `숫자 × 1000^단위의 지수`이고 정규화한다.
  * - 숫자 칸: 앞뒤 공백을 지운 0 이상의 일반 소수(`4.2`, `4200`). `1e5`, `1,000`, 음수는 받지 않는다.
  * - 단위 칸: 알파벳 0~UNIT_LETTERS 글자. 비우면 단위 없음(지수 0), 소문자는 대문자로 바꾼다.
- * 한계를 넘는 값은 한계값으로 보정되고, 잘못된 입력은 던지지 않고 오류 문구를 돌려준다.
+ * 한계를 넘는 값은 한계값으로 보정되고, 잘못된 입력은 던지지 않고 `{ ok: false }` 만 돌려준다(화면은 안내 문구 대신 버튼을 비활성화한다).
  */
 export function parseAmount(mantissaText: string, unitText: string): ParsedAmount {
   const digits = mantissaText.trim()
-  if (!PLAIN_DECIMAL.test(digits)) {
-    return { ok: false, error: '숫자 칸에는 0 이상의 숫자만 쓸 수 있어요. 예: 4.2' }
-  }
+  if (!PLAIN_DECIMAL.test(digits)) return { ok: false }
   const mantissa = Number(digits)
-  if (!Number.isFinite(mantissa)) {
-    return { ok: false, error: '숫자 칸의 숫자가 너무 커요.' }
-  }
+  if (!Number.isFinite(mantissa)) return { ok: false }
   const unitExponent = readUnit(unitText)
-  if (unitExponent === null) {
-    return {
-      ok: false,
-      error: `단위 칸에는 알파벳 ${UNIT_LETTERS}글자까지만 쓸 수 있어요. 예: B, AA`,
-    }
-  }
+  if (unitExponent === null) return { ok: false }
   return { ok: true, value: fromParts(mantissa, unitExponent), unitExponent }
 }
