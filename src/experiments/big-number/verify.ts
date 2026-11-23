@@ -62,6 +62,8 @@ import {
 } from './holdRepeat.ts'
 import { MANTISSA_MAX_LENGTH, parseAmount, readUnit } from './parseInput.ts'
 import { costOf, levelCap, planPurchase, stepCost } from './upgrade.ts'
+import { MAX_TIER, TIERS, tierInfo, tierOf } from './tiers.ts'
+import { fxAfter, type Fx } from './upgradeFx.ts'
 import { MAX_EXPONENT, UNIT_LETTERS, unitIndex, unitName } from './units.ts'
 
 const results: { name: string; error?: string }[] = []
@@ -908,6 +910,93 @@ check('upgrade: 최대 레벨은 maxLevel 과 비용 한계 중 작은 값', () 
   equal(levelCap(TEST_STATS[0]), Number.MAX_SAFE_INTEGER)
 })
 
+// ---- 티어 ----
+const gradient = (end: string, center: string) =>
+  `linear-gradient(180deg, ${end} 0%, ${center} 50%, ${end} 100%)`
+
+check('tiers: 티어 표 — 11단계, 로마 숫자', () => {
+  equal(MAX_TIER, 11)
+  equal(TIERS.length, 11)
+  equal(TIERS.map((t) => t.numeral).join(' '), 'I II III IV V VI VII VIII IX X XI')
+})
+
+check('tiers: 띠 — 티어 I 은 띠 없음, II~VII 은 한 색, VIII~XI 은 가운데가 다른 그라데이션', () => {
+  equal(TIERS[0].band, null, '티어 I')
+  const solid = ['#5f6472', '#f4f5f9', '#8be04e', '#3d7bff', '#b794ff', '#ff4d4d']
+  solid.forEach((color, i) => equal(TIERS[i + 1].band, color, `티어 ${TIERS[i + 1].numeral}`))
+  equal(TIERS[7].band, gradient('#f5c451', '#ffffff'), '티어 VIII 금색+흰색')
+  equal(TIERS[8].band, gradient('#4fc3ff', '#ffffff'), '티어 IX 하늘색+흰색')
+  equal(TIERS[9].band, gradient('#9b4dff', '#1c0a33'), '티어 X 보라색+어두운 보라빛 검정')
+  equal(TIERS[10].band, gradient('#e0115f', '#2e0614'), '티어 XI 루비색+어두운 적갈색 검정')
+  const bands = TIERS.slice(1).map((t) => t.band)
+  equal(new Set(bands).size, MAX_TIER - 1, '티어마다 다른 색')
+})
+
+check('tiers: 별 — 티어 I 은 비고, II~VI 은 ☆ 를 채우고, VII~XI 은 앞에서부터 ★ 로 바꿈', () => {
+  const expected = [
+    '',
+    '☆',
+    '☆☆',
+    '☆☆☆',
+    '☆☆☆☆',
+    '☆☆☆☆☆',
+    '★☆☆☆☆',
+    '★★☆☆☆',
+    '★★★☆☆',
+    '★★★★☆',
+    '★★★★★',
+  ]
+  expected.forEach((stars, i) => equal(TIERS[i].stars, stars, `티어 ${TIERS[i].numeral}`))
+  // 표를 고칠 때 생길 수 있는 실수를 잡는 규칙
+  TIERS.forEach(({ numeral, stars }, i) => {
+    const chars = [...stars]
+    assert(
+      chars.length <= 5 && chars.every((s) => s === '☆' || s === '★'),
+      `티어 ${numeral}: ${stars}`,
+    )
+    const filled = chars.filter((s) => s === '★').length
+    assert(
+      chars.slice(0, filled).every((s) => s === '★'),
+      `티어 ${numeral}: ★ 는 맨 앞부터`,
+    )
+    if (i >= 1 && i <= 5) equal(chars.length, i, `티어 ${numeral}: ☆ 는 티어마다 하나씩 늘어남`)
+    if (i >= 6) equal(filled, i - 5, `티어 ${numeral}: ★ 는 티어마다 하나씩 늘어남`)
+    if (i >= 5) equal(chars.length, 5, `티어 ${numeral}: VI 부터는 별 다섯 칸`)
+  })
+  equal(new Set(TIERS.map((t) => t.stars)).size, MAX_TIER, '티어마다 다른 별')
+})
+
+check('tiers: tierInfo — 범위를 맞춰 표의 한 줄을 꺼냄', () => {
+  equal(tierInfo(1), TIERS[0])
+  equal(tierInfo(2), TIERS[1])
+  equal(tierInfo(11), TIERS[10])
+  equal(tierInfo(0), TIERS[0], '0 은 티어 I')
+  equal(tierInfo(-5), TIERS[0], '음수는 티어 I')
+  equal(tierInfo(Number.NaN), TIERS[0], 'NaN 은 티어 I')
+  equal(tierInfo(12), TIERS[10], '최대를 넘으면 티어 XI')
+  equal(tierInfo(1000), TIERS[10], '아주 큰 값')
+  equal(tierInfo(2.9), TIERS[1], '소수는 내림')
+})
+
+check('tiers: tierOf — 처음은 티어 I, 최대 레벨을 찍으면 티어 II', () => {
+  const attack = STATS.find((stat) => stat.id === 'attack')!
+  const cap = levelCap(attack)
+  equal(tierOf(attack, 0), 1, '처음')
+  equal(tierOf(attack, cap - 1), 1, '최대 직전')
+  equal(tierOf(attack, cap), 2, '최대 레벨')
+  const open: StatSpec = { ...attack, maxLevel: undefined }
+  equal(tierOf(open, 10000), 1, '최대 레벨이 없으면 10000 은 최대가 아님')
+})
+
+check('config: 티어를 쓰는 스탯 — 지금은 공격력만', () => {
+  equal(
+    STATS.filter((stat) => stat.tiered === true)
+      .map((stat) => stat.id)
+      .join(','),
+    'attack',
+  )
+})
+
 check('upgrade: 최대 레벨 직전에는 남은 단계만 사고 그 뒤에는 막힘', () => {
   const [, amplify, critChance] = STATS
   const last = planPurchase(critChance, 9995, 10000, LIMIT)
@@ -1702,6 +1791,44 @@ check('dummy2: 상태 갱신', () => {
   nearly(averageDamage(twice), 75, 1e-15, '평균')
   same(fresh.level, 1, 0) // 입력은 바뀌지 않음
   equal(once.hits, 1)
+})
+
+// ---- 강화 연출 ----
+const FX0: Fx = { flash: 0, full: false }
+
+check('upgradeFx: 레벨이 오르면 깜빡임이 한 번 더 일어나고, 최대가 아니면 하얗지 않음', () => {
+  const up = fxAfter(FX0, 3, 4, 100)
+  equal(up.flash, 1, '한 단계')
+  equal(up.full, false, '최대가 아니면 일반 깜빡임')
+  equal(fxAfter(up, 4, 54, 100).flash, 2, '여러 단계를 한 번에 올려도 한 번')
+  equal(fxAfter(FX0, 0, 1, 100).flash, 1, '처음 강화')
+})
+
+check('upgradeFx: 레벨이 그대로거나 내려가면(초기화) 아무 연출도 없음', () => {
+  const before: Fx = { flash: 5, full: true }
+  equal(JSON.stringify(fxAfter(before, 7, 7, 100)), JSON.stringify(before), '그대로')
+  equal(JSON.stringify(fxAfter(before, 100, 0, 100)), JSON.stringify(before), '최대에서 초기화')
+  equal(JSON.stringify(fxAfter(before, 9, 8, 100)), JSON.stringify(before), '내려감')
+})
+
+check('upgradeFx: 최대 레벨에 닿는 순간의 깜빡임만 하얗게', () => {
+  const reach = fxAfter(FX0, 99, 100, 100)
+  equal(reach.flash, 1, '깜빡임')
+  equal(reach.full, true, '99 → 100(최대)')
+  equal(fxAfter(FX0, 0, 100, 100).full, true, '한 번에 최대까지')
+  equal(fxAfter(reach, 100, 100, 100).flash, 1, '이미 최대면 또 하지 않음')
+  equal(fxAfter(FX0, 98, 99, 100).full, false, '최대 직전')
+  equal(fxAfter(FX0, 100, 101, 100).full, false, '최대를 이미 넘은 뒤에는 닿는 게 아님')
+  const again = fxAfter(fxAfter(reach, 100, 0, 100), 0, 100, 100)
+  equal(again.flash, 2, '초기화한 뒤 다시 최대에 닿으면 또 한 번')
+  equal(again.full, true, '또 하얗게')
+  equal(fxAfter(reach, 0, 5, 100).full, false, '하얗던 뒤의 일반 강화는 다시 일반 깜빡임')
+})
+
+check('upgradeFx: 입력을 바꾸지 않음', () => {
+  const input: Fx = { flash: 1, full: false }
+  fxAfter(input, 1, 2, 2)
+  equal(JSON.stringify(input), JSON.stringify({ flash: 1, full: false }))
 })
 
 report()

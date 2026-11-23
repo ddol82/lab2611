@@ -11,6 +11,11 @@ export interface StatSpec {
   ratio: number
   /** 올릴 수 있는 최대 레벨. 없으면 비용이 한계에 닿는 레벨까지 */
   maxLevel?: number
+  /**
+   * true 면 티어를 쓰는 스탯: 이름 위에 티어 별 줄이 생기고, 티어 II 부터는 칸 왼쪽에 6px 티어 띠가 생긴다.
+   * 티어마다의 모양은 `tiers.ts` 의 표에 모여 있다. 생략하면 티어를 쓰지 않는다
+   */
+  tiered?: boolean
 }
 
 /** 한 번에 올릴 수 있는 단계 수의 선택지. 화면 위쪽에서 하나를 골라 두면 강화 버튼이 그만큼 올린다 */
@@ -31,6 +36,7 @@ export const STATS: readonly StatSpec[] = [
     baseCost: fromParts(10),
     ratio: 1.15,
     maxLevel: 10000,
+    tiered: true,
   },
   {
     id: 'amplify',
