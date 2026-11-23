@@ -1,5 +1,6 @@
 import { fromNumber, multiply, power, type Big } from './bigNumber.ts'
-import { STATS } from './config.ts'
+import { STATS, type StatSpec } from './config.ts'
+import { powerOf } from './upgrade.ts'
 
 /** 스탯 레벨을 id 로 묶은 것. 키는 `STATS` 의 id 와 같다 */
 export interface Levels {
@@ -26,6 +27,12 @@ export function levelsOf(levels: readonly number[]): Levels {
 
 export const BASE_ATTACK = 10
 
+const ATTACK_STAT: StatSpec = (() => {
+  const found = STATS.find((stat) => stat.id === 'attack')
+  if (found === undefined) throw new Error("STATS 에 'attack' 이 없음")
+  return found
+})()
+
 /** 무한 공격력 한 레벨마다 공격력에 곱해지는 비율 */
 export const INFINITE_GROWTH = 1.003
 /** 궁극 공격력 강화 한 레벨마다 공격력에 곱해지는 비율 */
@@ -33,11 +40,12 @@ export const ULTIMATE_GROWTH = 1.1
 
 /**
  * 공격력 = (10 + 강화 + 무한) × (1 + (증폭 + 무한) ÷ 100) × 1.003^무한 × 1.1^궁극.
+ * 강화는 티어마다 올린 레벨 × 티어의 공격력(초급 +1, 숙련 +2)을 더한 값이다(`powerOf`).
  * 무한 공격력은 +1, +1%(증폭과 더해짐), ×1.003 이 한 레벨에 한꺼번에 들어간다.
  * 앞의 두 항은 정수에서 한 번만 나누고, 거듭제곱은 반복해서 곱하지 않고 공식 한 번으로 구한다.
  */
 export function attackOf(l: Levels): Big {
-  const flat = fromNumber(BASE_ATTACK + l.attack + l.infinite)
+  const flat = fromNumber(BASE_ATTACK + powerOf(ATTACK_STAT, l.attack) + l.infinite)
   const amplify = fromNumber((100 + l.amplify + l.infinite) / 100)
   const infinite = power(fromNumber(INFINITE_GROWTH), l.infinite)
   const ultimate = power(fromNumber(ULTIMATE_GROWTH), l.ultimate)

@@ -1,22 +1,52 @@
 import { fromParts, type Big } from './bigNumber.ts'
 
-export interface StatSpec {
-  id: string
-  name: string
+/** 비용과 효과를 정하는 값. 한 스탯이거나(티어가 없을 때) 티어 하나의 것 */
+export interface Pricing {
   /** 레벨 하나당 효과 설명 (화면에 보여 줌) */
   effect: string
   /** 레벨 0 에서 한 단계 올리는 비용 */
   baseCost: Big
   /** 한 단계 오를 때마다 비용에 곱해지는 비율 (1보다 큼) */
   ratio: number
+  /**
+   * 곱한 뒤에 더하는 값. 있으면 비용이 `다음 = 이전 × 비율 + costAdd` 로 오른다(생략하면 0 이라 `기본 × 비율^레벨`).
+   * 닫힌 식으로 쓰면 (기본 + costAdd ÷ (비율 − 1)) × 비율^레벨 − costAdd ÷ (비율 − 1)
+   */
+  costAdd?: number
   /** 올릴 수 있는 최대 레벨. 없으면 비용이 한계에 닿는 레벨까지 */
   maxLevel?: number
-  /**
-   * true 면 티어를 쓰는 스탯: 이름 위에 티어 별 줄이 생기고, 티어 II 부터는 칸 왼쪽에 6px 티어 띠가 생긴다.
-   * 티어마다의 모양은 `tiers.ts` 의 표에 모여 있다. 생략하면 티어를 쓰지 않는다
-   */
-  tiered?: boolean
 }
+
+/** 티어 하나: 같은 스탯이 티어마다 이름 앞말, 효과, 비용 곡선이 달라진다. 앞 티어를 최대 레벨까지 올리면 다음 티어가 열리고 그 레벨은 0 부터 시작한다 */
+export interface TierSpec extends Pricing {
+  /** 스탯 이름 앞에 붙는 말 (예: `초급` → `초급 공격력 강화`) */
+  prefix: string
+  /** 이 티어에서 올릴 수 있는 레벨 수 (티어마다 처음부터 센다) */
+  maxLevel: number
+  /** 이 티어의 레벨 하나가 올리는 공격력(고정값). `공격력 강화` 계열만 쓴다 */
+  power: number
+}
+
+interface StatBase {
+  id: string
+  name: string
+}
+
+/** 티어가 없는 스탯 */
+export interface PlainStat extends StatBase, Pricing {
+  tiers?: undefined
+}
+
+/**
+ * 티어가 있는 스탯: 앞 티어를 최대 레벨까지 올리면 다음 티어가 열리고, 화면에 보이는 레벨은 티어마다 0 부터 다시 센다(초급 0~1000, 숙련 0~2000).
+ * 비용과 효과는 티어마다 `tiers` 에서 정하고, 화면에는 티어 별 줄과 왼쪽 띠(`tiers.ts`)가 생긴다.
+ * 저장하는 레벨(`levels`)은 구현상 티어를 이어 붙인 한 숫자(초급 0~1000 다음이 숙련 1000~3000)이고, 티어별 레벨은 `segmentOf` 로 구한다.
+ */
+export interface TieredStat extends StatBase {
+  tiers: readonly [TierSpec, ...TierSpec[]]
+}
+
+export type StatSpec = PlainStat | TieredStat
 
 /** 한 번에 올릴 수 있는 단계 수의 선택지. 화면 위쪽에서 하나를 골라 두면 강화 버튼이 그만큼 올린다 */
 export const AMOUNTS = [1, 10, 100, 1000, 10000] as const
@@ -32,11 +62,26 @@ export const STATS: readonly StatSpec[] = [
   {
     id: 'attack',
     name: '공격력 강화',
-    effect: '공격력 +1',
-    baseCost: fromParts(10),
-    ratio: 1.15,
-    maxLevel: 10000,
-    tiered: true,
+    tiers: [
+      {
+        prefix: '초급',
+        effect: '공격력 +1',
+        baseCost: fromParts(10),
+        ratio: 1.05,
+        costAdd: 10,
+        maxLevel: 1000,
+        power: 1,
+      },
+      {
+        prefix: '숙련',
+        effect: '공격력 +2',
+        // 초급 마지막 단계(999 → 1000)의 비용 309.26G 와 비슷하게 맞췄다
+        baseCost: fromParts(310, 7),
+        ratio: 1.07,
+        maxLevel: 2000,
+        power: 2,
+      },
+    ],
   },
   {
     id: 'amplify',
@@ -64,7 +109,7 @@ export const STATS: readonly StatSpec[] = [
   },
   {
     id: 'ultimate',
-    name: '궁극 공격력 강화',
+    name: '관통 강화',
     effect: '공격력 ×1.1',
     baseCost: fromParts(1, 5), // 1.00E
     ratio: 1.7,
