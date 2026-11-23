@@ -45,19 +45,29 @@
 }
 
 /*
- * 재화 패널: 스크롤해도 위에 붙어 있다. 자리는 접힌 머리줄만큼만 차지하고, 펼친 본문(.walletBody)은 그 아래에 떠서
- * 다른 칸을 아래로 밀지 않고 위에 겹친다. 머리줄은 아래로 지나가는 내용이 비치지 않게 배경이 꽉 차 있다.
+ * 맨 위 한 줄(재화·전투력): 두 접이식 패널이 720px 안에 반반씩 놓이고, 스크롤해도 위에 붙어 있다.
+ * 각 패널의 자리는 접힌 머리줄만큼만 차지하고, 펼친 본문(.foldBody)은 그 아래에 떠서 다른 칸을 아래로 밀지 않고 위에 겹친다.
+ * 머리줄은 아래로 지나가는 내용이 비치지 않게 배경이 꽉 차 있다.
  */
-.wallet {
+.topRow {
   position: sticky;
   /* 위쪽 여백(.root 의 padding)만큼 올려서, 붙었을 때 화면 맨 위에 딱 닿아 위로 지나가는 내용이 여백에 비치지 않게 한다 */
   top: calc(-1 * var(--pad-y));
   z-index: 2;
-  max-width: 320px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  max-width: 720px;
 }
 
-/* 머리줄 전체가 접기·펴기 버튼: `재화: {큰 수}` 왼쪽, 화살표는 오른쪽 끝 */
-.walletToggle {
+/* 접이식 패널 하나. 펼친 본문이 이 상자를 기준으로 뜬다 */
+.fold {
+  position: relative;
+  min-width: 0;
+}
+
+/* 머리줄 전체가 접기·펴기 버튼: `제목: {큰 수}` 왼쪽, 화살표는 오른쪽 끝 */
+.foldToggle {
   display: flex;
   align-items: baseline;
   gap: 8px;
@@ -73,34 +83,41 @@
 }
 
 /* 펼치면 본문과 한 상자처럼 이어 붙인다 */
-.walletToggleOpen {
+.foldToggleOpen {
   border-bottom-color: var(--panel);
   border-bottom-left-radius: 0;
   border-bottom-right-radius: 0;
 }
 
-.walletToggle:hover .walletArrow {
+.foldToggle:hover .foldArrow {
   color: var(--accent);
 }
 
-.walletToggle:focus-visible {
+.foldToggle:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
-.walletLabel {
+.foldLabel {
   font-size: 0.85rem;
   font-weight: 600;
   color: var(--muted);
 }
 
-.walletArrow {
+.foldArrow {
   margin-left: auto;
   color: var(--muted);
 }
 
+/* 펼친 본문이 아직 비어 있는 패널의 안내 */
+.foldPlaceholder {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
 /* 펼친 본문: 머리줄 아래에 떠서 다른 칸 위에 겹친다. 내용이 늘어도 화면을 넘지 않게 안에서 스크롤한다 */
-.walletBody {
+.foldBody {
   position: absolute;
   top: 100%;
   left: 0;
@@ -115,7 +132,7 @@
   box-shadow: 0 10px 20px rgba(0, 0, 0, 0.45);
 }
 
-.balance {
+.foldValue {
   font:
     700 1.4rem ui-monospace,
     SFMono-Regular,

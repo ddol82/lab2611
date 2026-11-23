@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { ZERO, add, type Big } from '@/experiments/big-number/bigNumber'
 import AmountPicker from '@/experiments/big-number/AmountPicker'
 import BigText from '@/experiments/big-number/BigText'
+import CombatPower from '@/experiments/big-number/CombatPower'
 import { levelsOf, rollHit } from '@/experiments/big-number/combat'
 import { DEFAULT_AMOUNT, STATS, type Amount } from '@/experiments/big-number/config'
 import DummyPanel from '@/experiments/big-number/DummyPanel'
@@ -87,13 +88,17 @@ export default function BigNumberExperiment() {
     <div className={styles.root}>
       <div className={styles.layout}>
         <div className={styles.column}>
-          <Wallet
-            balance={game.balance}
-            onSet={(value) => commit({ ...latest.current, balance: value })}
-            onAdd={(value) =>
-              commit({ ...latest.current, balance: add(latest.current.balance, value) })
-            }
-          />
+          {/* 맨 위 한 줄: 재화와 전투력이 720px 안에 반반씩 놓이고, 스크롤해도 위에 붙어 있다 */}
+          <div className={styles.topRow}>
+            <Wallet
+              balance={game.balance}
+              onSet={(value) => commit({ ...latest.current, balance: value })}
+              onAdd={(value) =>
+                commit({ ...latest.current, balance: add(latest.current.balance, value) })
+              }
+            />
+            <CombatPower levels={levels} />
+          </div>
           <AmountPicker amount={amount} onChange={setAmount} />
           <StatSummary levels={levels} />
           <ul className={styles.stats} aria-label="스탯">
