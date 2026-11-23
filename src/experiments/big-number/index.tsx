@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { ZERO, add, type Big } from '@/experiments/big-number/bigNumber'
 import AmountPicker from '@/experiments/big-number/AmountPicker'
 import BigText from '@/experiments/big-number/BigText'
+import CombatPower from '@/experiments/big-number/CombatPower'
 import { levelsOf, rollHit } from '@/experiments/big-number/combat'
 import { DEFAULT_AMOUNT, STATS, type Amount } from '@/experiments/big-number/config'
 import DummyPanel from '@/experiments/big-number/DummyPanel'
@@ -14,7 +15,6 @@ import {
 } from '@/experiments/big-number/dummy'
 import { dummy2Health, hitDummy2, newDummy2, type Dummy2 } from '@/experiments/big-number/dummy2'
 import StatRow from '@/experiments/big-number/StatRow'
-import StatSummary from '@/experiments/big-number/StatSummary'
 import { planPurchase } from '@/experiments/big-number/upgrade'
 import Wallet from '@/experiments/big-number/Wallet'
 import styles from './BigNumber.module.css'
@@ -87,15 +87,18 @@ export default function BigNumberExperiment() {
     <div className={styles.root}>
       <div className={styles.layout}>
         <div className={styles.column}>
-          <Wallet
-            balance={game.balance}
-            onSet={(value) => commit({ ...latest.current, balance: value })}
-            onAdd={(value) =>
-              commit({ ...latest.current, balance: add(latest.current.balance, value) })
-            }
-          />
+          {/* 맨 위 한 줄: 재화와 전투력이 720px 안에 반반씩 놓이고, 스크롤해도 위에 붙어 있다 */}
+          <div className={styles.topRow}>
+            <Wallet
+              balance={game.balance}
+              onSet={(value) => commit({ ...latest.current, balance: value })}
+              onAdd={(value) =>
+                commit({ ...latest.current, balance: add(latest.current.balance, value) })
+              }
+            />
+            <CombatPower levels={levels} />
+          </div>
           <AmountPicker amount={amount} onChange={setAmount} />
-          <StatSummary levels={levels} />
           <ul className={styles.stats} aria-label="스탯">
             {STATS.map((stat, i) => (
               <StatRow
