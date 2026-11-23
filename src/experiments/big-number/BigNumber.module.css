@@ -269,7 +269,7 @@
 }
 
 /*
- * 티어 칸: 티어 색이 정해진 스탯의 칸 왼쪽 6px. 평소엔 비어 있는 듯 어둡고, 최대 레벨까지 올리면 티어 색으로 칠해진다
+ * 티어 띠: 티어를 쓰는 스탯의 칸 왼쪽 6px. 티어 II 부터 나타나고(티어 I 은 띠 없음) 티어마다 정해진 색으로 칠해진다
  * (색은 인라인 style 로 들어온다). 칸의 왼쪽 안쪽 여백(14px) 안에 들어가서 글자 위치는 다른 스탯 칸과 같다.
  */
 .tier {
@@ -279,9 +279,26 @@
   left: 0;
   width: 6px;
   border-radius: 9px 0 0 9px;
-  background: rgba(255, 255, 255, 0.06);
-  border-right: 1px solid var(--border);
-  transition: background 0.3s;
+}
+
+/*
+ * 이름 위의 별 한 줄(티어): 금색 고정. 별이 있을 때만 줄이 생기고(티어 I 은 줄이 없어서 이름이 다른 칸처럼 가운데에 놓인다),
+ * 별 줄이 더해진 만큼 칸이 커지지 않게 별이 있는 칸(.statRowStarred)은 위아래 안쪽 여백을 줄이고
+ * 별 줄은 높이 11px 의 작은 글자로 둔다(칸 높이는 다른 스탯 칸과 같다).
+ */
+.statRowStarred {
+  padding-top: 4px;
+  padding-bottom: 5px;
+}
+
+.stars {
+  display: block;
+  height: 11px;
+  font-size: 0.7rem;
+  font-weight: 400;
+  line-height: 11px;
+  letter-spacing: 0.12em;
+  color: #f5c451;
 }
 
 /* 강화하면 칸이 잠깐(0.225초) 밝아졌다 원래대로 돌아온다 */

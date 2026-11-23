@@ -61,7 +61,8 @@ import {
   purchasesAfterHold,
 } from './holdRepeat.ts'
 import { MANTISSA_MAX_LENGTH, parseAmount, readUnit } from './parseInput.ts'
-import { costOf, levelCap, planPurchase, stepCost, tierColorOf } from './upgrade.ts'
+import { costOf, levelCap, planPurchase, stepCost } from './upgrade.ts'
+import { MAX_TIER, TIERS, tierInfo, tierOf } from './tiers.ts'
 import { fxAfter, type Fx } from './upgradeFx.ts'
 import { MAX_EXPONENT, UNIT_LETTERS, unitIndex, unitName } from './units.ts'
 
@@ -909,18 +910,91 @@ check('upgrade: 최대 레벨은 maxLevel 과 비용 한계 중 작은 값', () 
   equal(levelCap(TEST_STATS[0]), Number.MAX_SAFE_INTEGER)
 })
 
-check('upgrade: 티어 색 — 색이 정해진 스탯만, 최대 레벨에서만 보임', () => {
+// ---- 티어 ----
+const gradient = (end: string, center: string) =>
+  `linear-gradient(180deg, ${end} 0%, ${center} 50%, ${end} 100%)`
+
+check('tiers: 티어 표 — 11단계, 로마 숫자', () => {
+  equal(MAX_TIER, 11)
+  equal(TIERS.length, 11)
+  equal(TIERS.map((t) => t.numeral).join(' '), 'I II III IV V VI VII VIII IX X XI')
+})
+
+check('tiers: 띠 — 티어 I 은 띠 없음, II~VII 은 한 색, VIII~XI 은 가운데가 다른 그라데이션', () => {
+  equal(TIERS[0].band, null, '티어 I')
+  const solid = ['#5f6472', '#f4f5f9', '#8be04e', '#3d7bff', '#b794ff', '#ff4d4d']
+  solid.forEach((color, i) => equal(TIERS[i + 1].band, color, `티어 ${TIERS[i + 1].numeral}`))
+  equal(TIERS[7].band, gradient('#f5c451', '#ffffff'), '티어 VIII 금색+흰색')
+  equal(TIERS[8].band, gradient('#4fc3ff', '#ffffff'), '티어 IX 하늘색+흰색')
+  equal(TIERS[9].band, gradient('#9b4dff', '#1c0a33'), '티어 X 보라색+어두운 보라빛 검정')
+  equal(TIERS[10].band, gradient('#e0115f', '#2e0614'), '티어 XI 루비색+어두운 적갈색 검정')
+  const bands = TIERS.slice(1).map((t) => t.band)
+  equal(new Set(bands).size, MAX_TIER - 1, '티어마다 다른 색')
+})
+
+check('tiers: 별 — 티어 I 은 비고, II~VI 은 ☆ 를 채우고, VII~XI 은 앞에서부터 ★ 로 바꿈', () => {
+  const expected = [
+    '',
+    '☆',
+    '☆☆',
+    '☆☆☆',
+    '☆☆☆☆',
+    '☆☆☆☆☆',
+    '★☆☆☆☆',
+    '★★☆☆☆',
+    '★★★☆☆',
+    '★★★★☆',
+    '★★★★★',
+  ]
+  expected.forEach((stars, i) => equal(TIERS[i].stars, stars, `티어 ${TIERS[i].numeral}`))
+  // 표를 고칠 때 생길 수 있는 실수를 잡는 규칙
+  TIERS.forEach(({ numeral, stars }, i) => {
+    const chars = [...stars]
+    assert(
+      chars.length <= 5 && chars.every((s) => s === '☆' || s === '★'),
+      `티어 ${numeral}: ${stars}`,
+    )
+    const filled = chars.filter((s) => s === '★').length
+    assert(
+      chars.slice(0, filled).every((s) => s === '★'),
+      `티어 ${numeral}: ★ 는 맨 앞부터`,
+    )
+    if (i >= 1 && i <= 5) equal(chars.length, i, `티어 ${numeral}: ☆ 는 티어마다 하나씩 늘어남`)
+    if (i >= 6) equal(filled, i - 5, `티어 ${numeral}: ★ 는 티어마다 하나씩 늘어남`)
+    if (i >= 5) equal(chars.length, 5, `티어 ${numeral}: VI 부터는 별 다섯 칸`)
+  })
+  equal(new Set(TIERS.map((t) => t.stars)).size, MAX_TIER, '티어마다 다른 별')
+})
+
+check('tiers: tierInfo — 범위를 맞춰 표의 한 줄을 꺼냄', () => {
+  equal(tierInfo(1), TIERS[0])
+  equal(tierInfo(2), TIERS[1])
+  equal(tierInfo(11), TIERS[10])
+  equal(tierInfo(0), TIERS[0], '0 은 티어 I')
+  equal(tierInfo(-5), TIERS[0], '음수는 티어 I')
+  equal(tierInfo(Number.NaN), TIERS[0], 'NaN 은 티어 I')
+  equal(tierInfo(12), TIERS[10], '최대를 넘으면 티어 XI')
+  equal(tierInfo(1000), TIERS[10], '아주 큰 값')
+  equal(tierInfo(2.9), TIERS[1], '소수는 내림')
+})
+
+check('tiers: tierOf — 처음은 티어 I, 최대 레벨을 찍으면 티어 II', () => {
   const attack = STATS.find((stat) => stat.id === 'attack')!
-  assert(/^#[0-9a-f]{6}$/i.test(attack.tierColor ?? ''), `공격력의 티어 색: ${attack.tierColor}`)
   const cap = levelCap(attack)
-  equal(tierColorOf(attack, 0), null, '처음')
-  equal(tierColorOf(attack, cap - 1), null, '최대 직전')
-  equal(tierColorOf(attack, cap), attack.tierColor, '최대 레벨')
-  const plain: StatSpec = { ...attack, tierColor: undefined }
-  equal(tierColorOf(plain, cap), null, '색이 없는 스탯은 최대여도 없음')
-  // 최대 레벨이 없는 스탯: 비용 한계에 닿을 때가 최대
+  equal(tierOf(attack, 0), 1, '처음')
+  equal(tierOf(attack, cap - 1), 1, '최대 직전')
+  equal(tierOf(attack, cap), 2, '최대 레벨')
   const open: StatSpec = { ...attack, maxLevel: undefined }
-  equal(tierColorOf(open, 10000), null, '최대 레벨이 없으면 10000 은 최대가 아님')
+  equal(tierOf(open, 10000), 1, '최대 레벨이 없으면 10000 은 최대가 아님')
+})
+
+check('config: 티어를 쓰는 스탯 — 지금은 공격력만', () => {
+  equal(
+    STATS.filter((stat) => stat.tiered === true)
+      .map((stat) => stat.id)
+      .join(','),
+    'attack',
+  )
 })
 
 check('upgrade: 최대 레벨 직전에는 남은 단계만 사고 그 뒤에는 막힘', () => {

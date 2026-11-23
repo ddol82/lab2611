@@ -12,10 +12,10 @@ export interface StatSpec {
   /** 올릴 수 있는 최대 레벨. 없으면 비용이 한계에 닿는 레벨까지 */
   maxLevel?: number
   /**
-   * 티어 색(`#rrggbb`). 있으면 칸 왼쪽에 6px 티어 칸이 생기고, 최대 레벨까지 올리면 그 칸이 이 색으로 칠해진다(티어가 올랐다는 표시).
-   * 없으면 티어 칸이 없다
+   * true 면 티어를 쓰는 스탯: 이름 위에 티어 별 줄이 생기고, 티어 II 부터는 칸 왼쪽에 6px 티어 띠가 생긴다.
+   * 티어마다의 모양은 `tiers.ts` 의 표에 모여 있다. 생략하면 티어를 쓰지 않는다
    */
-  tierColor?: string
+  tiered?: boolean
 }
 
 /** 한 번에 올릴 수 있는 단계 수의 선택지. 화면 위쪽에서 하나를 골라 두면 강화 버튼이 그만큼 올린다 */
@@ -36,7 +36,7 @@ export const STATS: readonly StatSpec[] = [
     baseCost: fromParts(10),
     ratio: 1.15,
     maxLevel: 10000,
-    tierColor: '#f5c451',
+    tiered: true,
   },
   {
     id: 'amplify',

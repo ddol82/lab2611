@@ -74,9 +74,3 @@ export function planPurchase(
   if (compare(remaining, ZERO) < 0) return { ok: false, reason: 'insufficient' }
   return { ok: true, count, cost, balance: remaining, level: level + count }
 }
-
-/** 티어 칸에 칠할 색: 티어 색이 정해진 스탯이 최대 레벨(`levelCap`)까지 올랐을 때만 그 색, 아니면 null */
-export function tierColorOf(stat: StatSpec, level: number): string | null {
-  if (stat.tierColor === undefined) return null
-  return level >= levelCap(stat) ? stat.tierColor : null
-}

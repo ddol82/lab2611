@@ -10,13 +10,8 @@ import { isLimit, type Big } from '@/experiments/big-number/bigNumber'
 import type { StatSpec } from '@/experiments/big-number/config'
 import BigText from '@/experiments/big-number/BigText'
 import { isHoldBroken, nextRepeatDelay } from '@/experiments/big-number/holdRepeat'
-import {
-  costOf,
-  levelCap,
-  planPurchase,
-  stepCost,
-  tierColorOf,
-} from '@/experiments/big-number/upgrade'
+import { tierInfo, tierOf } from '@/experiments/big-number/tiers'
+import { costOf, levelCap, planPurchase, stepCost } from '@/experiments/big-number/upgrade'
 import { fxAfter, type Fx } from '@/experiments/big-number/upgradeFx'
 import styles from './BigNumber.module.css'
 
@@ -52,7 +47,10 @@ export default function StatRow({ stat, level, balance, amount, onBuy }: Props) 
     setFx(fxAfter(fx, prevLevel, level, cap))
   }
   const maxed = level >= cap
-  const tier = tierColorOf(stat, level)
+  // 티어를 쓰는 스탯: 티어 표(`tiers.ts`)의 한 줄이 이름 위의 별 줄과 왼쪽 띠를 정한다
+  const tier = stat.tiered === true ? tierInfo(tierOf(stat, level)) : null
+  // 별이 있을 때만 별 줄을 둔다: 티어 I 은 줄 없이 이름이 다른 칸처럼 가운데에 놓인다
+  const starred = tier !== null && tier.stars !== ''
   // 최대 레벨 바로 앞에서는 남은 단계까지만 오른다
   const effective = maxed ? 0 : Math.min(amount, cap - level)
   const cost = maxed ? null : costOf(stat, level, effective)
@@ -104,14 +102,14 @@ export default function StatRow({ stat, level, balance, amount, onBuy }: Props) 
   }
 
   return (
-    <li className={styles.statRow}>
-      {stat.tierColor !== undefined && (
-        // 왼쪽 6px 티어 칸: 최대 레벨까지 올리면 티어 색으로 칠해진다
+    <li className={starred ? `${styles.statRow} ${styles.statRowStarred}` : styles.statRow}>
+      {tier?.band != null && (
+        // 왼쪽 6px 티어 띠: 티어 II 부터 나타나고(티어 I 은 띠 없음) 티어마다 정해진 색으로 칠해진다
         <span
           className={styles.tier}
           data-testid={`tier-${stat.id}`}
-          data-reached={tier !== null}
-          style={tier === null ? undefined : { background: tier }}
+          data-tier={tier.numeral}
+          style={{ background: tier.band }}
           aria-hidden="true"
         />
       )}
@@ -123,6 +121,16 @@ export default function StatRow({ stat, level, balance, amount, onBuy }: Props) 
         />
       )}
       <span className={styles.statName}>
+        {starred && (
+          <span
+            className={styles.stars}
+            data-testid={`stars-${stat.id}`}
+            role="img"
+            aria-label={`티어 ${tier.numeral}`}
+          >
+            {tier.stars}
+          </span>
+        )}
         {stat.name}
         <span className={styles.statEffect} data-testid={`effect-${stat.id}`}>
           {stat.effect}
