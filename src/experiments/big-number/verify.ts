@@ -62,6 +62,7 @@ import {
 } from './holdRepeat.ts'
 import { MANTISSA_MAX_LENGTH, parseAmount, readUnit } from './parseInput.ts'
 import { costOf, levelCap, planPurchase, stepCost } from './upgrade.ts'
+import { fxAfter, type Fx } from './upgradeFx.ts'
 import { MAX_EXPONENT, UNIT_LETTERS, unitIndex, unitName } from './units.ts'
 
 const results: { name: string; error?: string }[] = []
@@ -1702,6 +1703,44 @@ check('dummy2: 상태 갱신', () => {
   nearly(averageDamage(twice), 75, 1e-15, '평균')
   same(fresh.level, 1, 0) // 입력은 바뀌지 않음
   equal(once.hits, 1)
+})
+
+// ---- 강화 연출 ----
+const FX0: Fx = { flash: 0, full: false }
+
+check('upgradeFx: 레벨이 오르면 깜빡임이 한 번 더 일어나고, 최대가 아니면 하얗지 않음', () => {
+  const up = fxAfter(FX0, 3, 4, 100)
+  equal(up.flash, 1, '한 단계')
+  equal(up.full, false, '최대가 아니면 일반 깜빡임')
+  equal(fxAfter(up, 4, 54, 100).flash, 2, '여러 단계를 한 번에 올려도 한 번')
+  equal(fxAfter(FX0, 0, 1, 100).flash, 1, '처음 강화')
+})
+
+check('upgradeFx: 레벨이 그대로거나 내려가면(초기화) 아무 연출도 없음', () => {
+  const before: Fx = { flash: 5, full: true }
+  equal(JSON.stringify(fxAfter(before, 7, 7, 100)), JSON.stringify(before), '그대로')
+  equal(JSON.stringify(fxAfter(before, 100, 0, 100)), JSON.stringify(before), '최대에서 초기화')
+  equal(JSON.stringify(fxAfter(before, 9, 8, 100)), JSON.stringify(before), '내려감')
+})
+
+check('upgradeFx: 최대 레벨에 닿는 순간의 깜빡임만 하얗게', () => {
+  const reach = fxAfter(FX0, 99, 100, 100)
+  equal(reach.flash, 1, '깜빡임')
+  equal(reach.full, true, '99 → 100(최대)')
+  equal(fxAfter(FX0, 0, 100, 100).full, true, '한 번에 최대까지')
+  equal(fxAfter(reach, 100, 100, 100).flash, 1, '이미 최대면 또 하지 않음')
+  equal(fxAfter(FX0, 98, 99, 100).full, false, '최대 직전')
+  equal(fxAfter(FX0, 100, 101, 100).full, false, '최대를 이미 넘은 뒤에는 닿는 게 아님')
+  const again = fxAfter(fxAfter(reach, 100, 0, 100), 0, 100, 100)
+  equal(again.flash, 2, '초기화한 뒤 다시 최대에 닿으면 또 한 번')
+  equal(again.full, true, '또 하얗게')
+  equal(fxAfter(reach, 0, 5, 100).full, false, '하얗던 뒤의 일반 강화는 다시 일반 깜빡임')
+})
+
+check('upgradeFx: 입력을 바꾸지 않음', () => {
+  const input: Fx = { flash: 1, full: false }
+  fxAfter(input, 1, 2, 2)
+  equal(JSON.stringify(input), JSON.stringify({ flash: 1, full: false }))
 })
 
 report()

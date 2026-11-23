@@ -256,6 +256,7 @@
 }
 
 .statRow {
+  position: relative;
   display: grid;
   /* 레벨 칸은 `레벨 100000/100000 (최대)` 가 한 줄에 들어가도록 넓게 잡는다 */
   grid-template-columns: minmax(9em, 1.2fr) minmax(12em, 1fr) auto minmax(8em, 1.4fr);
@@ -265,6 +266,38 @@
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 10px;
+}
+
+/* 강화하면 칸이 잠깐(0.225초) 밝아졌다 원래대로 돌아온다 */
+.statFlash {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: rgba(255, 255, 255, 0.14);
+  pointer-events: none;
+  animation: statFlash 0.225s ease-out forwards;
+}
+
+/* 최대 레벨에 닿는 강화: 하얗게 밝아졌다가 돌아온다. 완전한 흰색은 눈부셔서 반투명(0.5)으로, 시간은 일반 강화의 2배(0.45초) */
+.statFlashFull {
+  background: rgba(255, 255, 255, 0.5);
+  animation-duration: 0.45s;
+}
+
+@keyframes statFlash {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/* 움직임을 줄이는 설정이면 연출을 하지 않는다 */
+@media (prefers-reduced-motion: reduce) {
+  .statFlash {
+    display: none;
+  }
 }
 
 .statName {
