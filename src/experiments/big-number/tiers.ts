@@ -1,5 +1,5 @@
 import type { StatSpec } from './config.ts'
-import { levelCap } from './upgrade.ts'
+import { segmentOf } from './upgrade.ts'
 
 /** 티어 하나의 모양 */
 export interface Tier {
@@ -45,9 +45,10 @@ export function tierInfo(tier: number): Tier {
 }
 
 /**
- * 스탯의 지금 티어(1 = 티어 I). 처음엔 티어 I 이고, 최대 레벨(`levelCap`)을 찍으면 티어 II 로 오른다.
- * 그 위 티어로 오르는 방법은 아직 없다. 티어를 쓰는 스탯(`tiered`)에만 의미가 있다.
+ * 스탯의 지금 티어(1 = 티어 I). 티어가 있는 스탯은 레벨이 속한 구간의 번호이고(초급 = 티어 I, 숙련 = 티어 II),
+ * 앞 티어를 최대 레벨까지 올리면 다음 티어가 된다. 마지막 티어를 최대까지 올려도 그 위 티어는 아직 없다.
+ * 티어가 없는 스탯은 늘 티어 I.
  */
 export function tierOf(stat: StatSpec, level: number): number {
-  return level >= levelCap(stat) ? 2 : 1
+  return segmentOf(stat, level).index + 1
 }
