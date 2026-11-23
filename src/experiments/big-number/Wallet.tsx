@@ -19,26 +19,22 @@ interface Props {
 export default function Wallet({ balance, onSet, onAdd }: Props) {
   const [mantissaText, setMantissaText] = useState('')
   const [unitText, setUnitText] = useState('')
-  const [error, setError] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
 
   // 단위 칸 옆에 읽은 지수를 미리 보여 준다. 비었거나 잘못된 글자면 보여 주지 않는다
   const unitExponent = unitText.trim() === '' ? null : readUnit(unitText)
 
-  /** 입력을 읽어서 성공하면 commit 으로 넘기고, 틀렸으면 오류 문구만 보이고 재화는 그대로 둔다 */
-  function submit(commit: (value: Big) => void) {
-    const parsed = parseAmount(mantissaText, unitText)
-    if (!parsed.ok) {
-      setError(parsed.error)
-      return
-    }
-    setError(null)
-    commit(parsed.value)
+  // 입력할 때마다 읽어서, 읽을 수 있는 값일 때만 [설정]·[더하기]를 켠다 (틀렸다는 안내 문구는 없다: 칸의 placeholder 가 예시)
+  const parsed = parseAmount(mantissaText, unitText)
+
+  /** 읽은 값을 commit 으로 넘긴다. 값을 못 읽으면 아무것도 안 한다 */
+  function apply(commit: (value: Big) => void) {
+    if (parsed.ok) commit(parsed.value)
   }
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    submit(onSet)
+    apply(onSet)
   }
 
   return (
@@ -93,18 +89,18 @@ export default function Wallet({ balance, onSet, onAdd }: Props) {
                 = 지수 {unitExponent}
               </span>
             )}
-            <button type="submit" className={styles.button}>
+            <button type="submit" className={styles.button} disabled={!parsed.ok}>
               설정
             </button>
-            <button type="button" className={styles.button} onClick={() => submit(onAdd)}>
+            <button
+              type="button"
+              className={styles.button}
+              disabled={!parsed.ok}
+              onClick={() => apply(onAdd)}
+            >
               더하기
             </button>
           </form>
-          {error !== null && (
-            <p className={styles.error} role="alert">
-              {error}
-            </p>
-          )}
         </div>
       )}
     </section>

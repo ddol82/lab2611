@@ -174,12 +174,6 @@
   cursor: not-allowed;
 }
 
-.error {
-  margin: 10px 0 0;
-  font-size: 0.85rem;
-  color: #ff8a8a;
-}
-
 .stats {
   list-style: none;
   margin: 0;
