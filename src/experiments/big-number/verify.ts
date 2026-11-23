@@ -60,7 +60,7 @@ import {
   nextRepeatDelay,
   purchasesAfterHold,
 } from './holdRepeat.ts'
-import { parseAmount, readUnit } from './parseInput.ts'
+import { MANTISSA_MAX_LENGTH, parseAmount, readUnit } from './parseInput.ts'
 import { costOf, levelCap, planPurchase, stepCost } from './upgrade.ts'
 import { MAX_EXPONENT, UNIT_LETTERS, unitIndex, unitName } from './units.ts'
 
@@ -778,6 +778,17 @@ check('parseAmount: 잘못된 입력은 던지지 않고 오류 문구 없이 �
     assert(!result.ok, `단위 칸 '${text}' 는 실패여야 함`)
     assert(!('error' in result), `단위 칸 '${text}': 안내 문구를 돌려주지 않아야 함`)
   }
+})
+
+check('입력 글자 수 제한: 숫자 칸 11글자, 단위 칸 11글자', () => {
+  equal(MANTISSA_MAX_LENGTH, 11, '숫자 칸')
+  equal(UNIT_LETTERS, 11, '단위 칸')
+  // 한도 글자 수의 입력은 그대로 읽는다 (칸이 막아 주지만, 읽기도 같은 한도를 받아들인다)
+  same(
+    parsedValue('9'.repeat(MANTISSA_MAX_LENGTH), 'Z'.repeat(UNIT_LETTERS)).value,
+    MAX_MANTISSA,
+    MAX_EXPONENT,
+  )
 })
 
 check('readUnit: 단위 칸 글자를 지수로 읽음 (화면의 미리보기와 parseAmount 가 같이 씀)', () => {

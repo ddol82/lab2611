@@ -3,6 +3,9 @@ import { unitIndex } from './units.ts'
 
 export type ParsedAmount = { ok: true; value: Big; unitExponent: number } | { ok: false }
 
+/** 숫자 칸에 쓸 수 있는 최대 글자 수 (단위 칸은 `UNIT_LETTERS` 글자) */
+export const MANTISSA_MAX_LENGTH = 11
+
 const PLAIN_DECIMAL = /^\d+(\.\d+)?$/
 
 // 영문 소문자만 대문자로 바꾼다. (toUpperCase 는 'ß'→'SS' 처럼 다른 글자에서 허용 글자를 만들 수 있음)

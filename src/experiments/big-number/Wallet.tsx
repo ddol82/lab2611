@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import type { Big } from '@/experiments/big-number/bigNumber'
 import BigText from '@/experiments/big-number/BigText'
-import { parseAmount, readUnit } from '@/experiments/big-number/parseInput'
+import { MANTISSA_MAX_LENGTH, parseAmount, readUnit } from '@/experiments/big-number/parseInput'
+import { UNIT_LETTERS } from '@/experiments/big-number/units'
 import styles from './BigNumber.module.css'
 
 interface Props {
@@ -68,6 +69,7 @@ export default function Wallet({ balance, onSet, onAdd }: Props) {
                 value={mantissaText}
                 onChange={(event) => setMantissaText(event.target.value)}
                 placeholder="4.2"
+                maxLength={MANTISSA_MAX_LENGTH}
                 inputMode="decimal"
                 autoComplete="off"
                 spellCheck={false}
@@ -80,6 +82,7 @@ export default function Wallet({ balance, onSet, onAdd }: Props) {
                 value={unitText}
                 onChange={(event) => setUnitText(event.target.value)}
                 placeholder="B"
+                maxLength={UNIT_LETTERS}
                 autoComplete="off"
                 spellCheck={false}
               />
