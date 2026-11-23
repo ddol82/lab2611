@@ -24,3 +24,8 @@
 
 - `format.ts`: `formatInternalParts(x)` → `{ mantissa, multiple }` (테스트 추가).
 - `Wallet.tsx`, `BigNumber.module.css`: 위 구성. `.wallet { max-width: 320px }`.
+
+## 펼쳐도 다른 칸을 밀지 않는다
+
+- 패널의 자리는 접힌 머리줄만큼만 차지한다. 펼친 본문(`.walletBody`)은 머리줄 아래에 `position: absolute` 로 떠서 다른 칸 위에 겹치고(그림자와 `z-index`), 머리줄과 한 상자처럼 이어 붙는다.
+- 곧 패널에 내용이 더해질 예정이라, 본문은 `max-height: 70vh` 안에서 스스로 스크롤한다. 내용이 아무리 길어져도 페이지 스크롤 높이와 다른 칸의 자리는 변하지 않는다.

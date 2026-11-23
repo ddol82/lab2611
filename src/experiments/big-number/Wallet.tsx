@@ -16,7 +16,7 @@ interface Props {
 
 /**
  * 재화 패널. 접으면 머리줄 한 줄(`재화: {큰 수}  ▸`)만 보이고, 펴면 내부 값과 숫자 칸·단위 칸으로 재화를 설정하거나 더하는
- * 입력이 나온다. 처음엔 접혀 있다. 입력 중인 글자는 접어도 남는다(상태를 이 컴포넌트가 들고 있다)
+ * 입력이 머리줄 아래에 떠서 나온다(다른 칸을 밀지 않는다). 처음엔 접혀 있다. 입력 중인 글자는 접어도 남는다(상태를 이 컴포넌트가 들고 있다)
  */
 export default function Wallet({ balance, onSet, onAdd }: Props) {
   const [mantissaText, setMantissaText] = useState('')
@@ -39,10 +39,10 @@ export default function Wallet({ balance, onSet, onAdd }: Props) {
   }
 
   return (
-    <section className={`${styles.panel} ${styles.wallet}`} aria-label="재화">
+    <section className={styles.wallet} aria-label="재화">
       <button
         type="button"
-        className={styles.walletToggle}
+        className={open ? `${styles.walletToggle} ${styles.walletToggleOpen}` : styles.walletToggle}
         data-testid="wallet-toggle"
         aria-expanded={open}
         aria-controls="wallet-body"
