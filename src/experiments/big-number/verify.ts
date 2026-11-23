@@ -923,13 +923,11 @@ check('config: 공격력 강화의 티어 — 초급(+1, 1000레벨)과 숙련(+
   equal(second.costAdd, undefined, '숙련은 더하는 값 없음')
   equal(second.maxLevel, 2000)
   equal(second.power, 2)
-  // 숙련의 처음 비용은 초급의 마지막 단계(999 → 1000) 비용과 비슷하다 (±5%)
-  const lastFirst = toNumber(stepCost(STATS[0], 999))
-  const startSecond = toNumber(second.baseCost)
-  assert(
-    Math.abs(startSecond / lastFirst - 1) < 0.05,
-    `${startSecond} 은 ${lastFirst} 와 비슷해야 함`,
-  )
+  // 티어가 오를 때의 처음 비용: 앞 티어의 마지막 단계(999 → 1000) 비용에서 단위를 한 칸 올리고 가수는 1·10·100 으로 맞춘다
+  const lastFirst = stepCost(STATS[0], 999)
+  equal(second.baseCost.exponent, lastFirst.exponent + 1, '단위가 한 칸 위')
+  assert([1, 10, 100].includes(second.baseCost.mantissa), `가수 ${second.baseCost.mantissa}`)
+  same(second.baseCost, 1, 8, '1.00H')
 })
 
 check('upgrade: 최대 레벨은 maxLevel 과 비용 한계 중 작은 값', () => {
@@ -1065,10 +1063,10 @@ check('upgrade: 초급 공격력 강화 비용은 다음 = 이전 × 1.05 + 10 (
   equal(formatBig(stepCost(attack, 999)), '309.26G', '초급 마지막 단계(999 → 1000) 비용')
 })
 
-check('upgrade: 숙련 공격력 강화 비용은 처음 310G, 레벨마다 × 1.07', () => {
+check('upgrade: 숙련 공격력 강화 비용은 처음 1.00H, 레벨마다 × 1.07', () => {
   const attack = STATS[0]
-  equal(formatBig(stepCost(attack, 1000)), '310.00G', '숙련 처음')
-  equal(formatBig(stepCost(attack, 1001)), '331.70G', '숙련 한 단계 뒤')
+  equal(formatBig(stepCost(attack, 1000)), '1.00H', '숙련 처음')
+  equal(formatBig(stepCost(attack, 1001)), '1.07H', '숙련 한 단계 뒤')
   const start = toNumber(stepCost(attack, 1000))
   for (const local of [0, 1, 10, 100, 1000, 1999]) {
     nearly(stepCost(attack, 1000 + local), start * 1.07 ** local, 1e-11, `숙련 ${local}`)
@@ -1113,8 +1111,8 @@ check('upgrade: 구간 끝에서는 남은 단계만 사고, 다음 구매는 �
   equal(last.level, 3000)
   const done = planPurchase(attack, 3000, 1, LIMIT)
   assert(!done.ok && done.reason === 'maxed', '숙련 최대')
-  const poor = planPurchase(attack, 1000, 1, fromParts(300, 7))
-  assert(!poor.ok && poor.reason === 'insufficient', '재화가 숙련 처음 비용 310G 보다 적음')
+  const poor = planPurchase(attack, 1000, 1, fromParts(900, 7))
+  assert(!poor.ok && poor.reason === 'insufficient', '재화가 숙련 처음 비용 1.00H 보다 적음')
 })
 
 check('combat: powerOf — 초급은 레벨당 +1, 숙련은 레벨당 +2', () => {

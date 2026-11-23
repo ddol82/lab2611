@@ -75,8 +75,8 @@ export const STATS: readonly StatSpec[] = [
       {
         prefix: '숙련',
         effect: '공격력 +2',
-        // 초급 마지막 단계(999 → 1000)의 비용 309.26G 와 비슷하게 맞췄다
-        baseCost: fromParts(310, 7),
+        // 티어가 오를 때의 처음 비용: 초급 마지막 단계(999 → 1000)의 비용 309.26G 에서 단위를 한 칸 올리고 가수를 1 로 맞춘 1.00H
+        baseCost: fromParts(1, 8),
         ratio: 1.07,
         maxLevel: 2000,
         power: 2,
