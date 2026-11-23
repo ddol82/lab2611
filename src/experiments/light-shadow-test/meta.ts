@@ -8,6 +8,6 @@ export default {
   tags: ['canvas', 'light'],
   date: '2026-11-14',
   // 새 `빛과 그림자`(light-shadow)가 같은 내용을 이어받아서 비활성화하고 홈 목록에서도 숨긴다
-  enabled: false,
+  disabled: { endDate: '2026-11-15', reason: '빛과 그림자 실험으로 대체' },
   hidden: true,
 } satisfies ExperimentMeta
