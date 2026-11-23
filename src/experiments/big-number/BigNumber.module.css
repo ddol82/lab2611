@@ -109,13 +109,6 @@
   color: var(--muted);
 }
 
-/* 펼친 본문이 아직 비어 있는 패널의 안내 */
-.foldPlaceholder {
-  margin: 0;
-  font-size: 0.85rem;
-  color: var(--muted);
-}
-
 /* 펼친 본문: 머리줄 아래에 떠서 다른 칸 위에 겹친다. 내용이 늘어도 화면을 넘지 않게 안에서 스크롤한다 */
 .foldBody {
   position: absolute;
@@ -381,36 +374,6 @@
   border-color: var(--accent);
 }
 
-/* 현재 능력치 요약 */
-.summary {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(10em, 1fr));
-  gap: 8px 16px;
-  font:
-    600 0.95rem ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    Consolas,
-    monospace;
-}
-
-.summary li {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  overflow-wrap: anywhere;
-}
-
-.summaryName {
-  font:
-    400 0.75rem system-ui,
-    sans-serif;
-  color: var(--muted);
-}
-
 /* 더미 패널 */
 .dummy {
   display: flex;
@@ -507,4 +470,35 @@
 .crit {
   color: #ff6b8a;
   font-weight: 700;
+}
+
+/* 전투력 패널의 펼친 본문: 능력치를 한 줄씩, 이름은 왼쪽 값은 오른쪽 */
+.powerStats {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font:
+    600 0.95rem ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Consolas,
+    monospace;
+}
+
+.powerStats li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+
+.powerName {
+  font:
+    400 0.8rem system-ui,
+    sans-serif;
+  color: var(--muted);
 }

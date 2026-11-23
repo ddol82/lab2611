@@ -15,7 +15,6 @@ import {
 } from '@/experiments/big-number/dummy'
 import { dummy2Health, hitDummy2, newDummy2, type Dummy2 } from '@/experiments/big-number/dummy2'
 import StatRow from '@/experiments/big-number/StatRow'
-import StatSummary from '@/experiments/big-number/StatSummary'
 import { planPurchase } from '@/experiments/big-number/upgrade'
 import Wallet from '@/experiments/big-number/Wallet'
 import styles from './BigNumber.module.css'
@@ -100,7 +99,6 @@ export default function BigNumberExperiment() {
             <CombatPower levels={levels} />
           </div>
           <AmountPicker amount={amount} onChange={setAmount} />
-          <StatSummary levels={levels} />
           <ul className={styles.stats} aria-label="스탯">
             {STATS.map((stat, i) => (
               <StatRow
