@@ -47,3 +47,11 @@ export function formatBigParts(x: Big): { number: string; unit: string } {
   const { text, zero } = truncate2(size)
   return { number: `${zero ? '' : sign}${text}`, unit: '' }
 }
+
+/**
+ * 큰 수의 내부 값을 두 글자로 나눈다: 가수 `4.2` 와 곱하는 수 `1000^2` (값 = 가수 × 1000^지수).
+ * 가수는 버림·보정 없이 저장된 그대로다. 화면의 폭이 좁아서 한 줄로 잇지 않고 따로 돌려준다.
+ */
+export function formatInternalParts(x: Big): { mantissa: string; multiple: string } {
+  return { mantissa: String(x.mantissa), multiple: `1000^${x.exponent}` }
+}

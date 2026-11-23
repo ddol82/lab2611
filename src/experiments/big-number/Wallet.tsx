@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import type { Big } from '@/experiments/big-number/bigNumber'
 import BigText from '@/experiments/big-number/BigText'
-import { MANTISSA_MAX_LENGTH, parseAmount, readUnit } from '@/experiments/big-number/parseInput'
+import { formatInternalParts } from '@/experiments/big-number/format'
+import { MANTISSA_MAX_LENGTH, parseAmount } from '@/experiments/big-number/parseInput'
 import { UNIT_LETTERS } from '@/experiments/big-number/units'
 import styles from './BigNumber.module.css'
 
@@ -22,8 +23,7 @@ export default function Wallet({ balance, onSet, onAdd }: Props) {
   const [unitText, setUnitText] = useState('')
   const [open, setOpen] = useState(false)
 
-  // 단위 칸 옆에 읽은 지수를 미리 보여 준다. 비었거나 잘못된 글자면 보여 주지 않는다
-  const unitExponent = unitText.trim() === '' ? null : readUnit(unitText)
+  const internal = formatInternalParts(balance)
 
   // 입력할 때마다 읽어서, 읽을 수 있는 값일 때만 [설정]·[더하기]를 켠다 (틀렸다는 안내 문구는 없다: 칸의 placeholder 가 예시)
   const parsed = parseAmount(mantissaText, unitText)
@@ -59,50 +59,54 @@ export default function Wallet({ balance, onSet, onAdd }: Props) {
       {open && (
         <div id="wallet-body" className={styles.walletBody}>
           <p className={styles.internal} data-testid="balance-internal">
-            내부 값: 가수 {balance.mantissa} × 1000^{balance.exponent}
+            <span>가수: {internal.mantissa}</span>
+            <span>배수: {internal.multiple}</span>
           </p>
           <form className={styles.walletForm} onSubmit={handleSubmit}>
-            <label className={styles.field}>
-              <span className={styles.fieldLabel}>숫자</span>
-              <input
-                className={styles.input}
-                value={mantissaText}
-                onChange={(event) => setMantissaText(event.target.value)}
-                placeholder="4.2"
-                maxLength={MANTISSA_MAX_LENGTH}
-                inputMode="decimal"
-                autoComplete="off"
-                spellCheck={false}
-              />
-            </label>
-            <label className={styles.field}>
-              <span className={styles.fieldLabel}>단위</span>
-              <input
-                className={styles.input}
-                value={unitText}
-                onChange={(event) => setUnitText(event.target.value)}
-                placeholder="B"
-                maxLength={UNIT_LETTERS}
-                autoComplete="off"
-                spellCheck={false}
-              />
-            </label>
-            {unitExponent !== null && (
-              <span className={styles.unitHint} data-testid="unit-hint">
-                = 지수 {unitExponent}
-              </span>
-            )}
-            <button type="submit" className={styles.button} disabled={!parsed.ok}>
-              설정
-            </button>
-            <button
-              type="button"
-              className={styles.button}
-              disabled={!parsed.ok}
-              onClick={() => apply(onAdd)}
-            >
-              더하기
-            </button>
+            <div className={styles.inputs}>
+              <label className={styles.field}>
+                <span className={styles.fieldLabel}>숫자</span>
+                <input
+                  className={styles.input}
+                  value={mantissaText}
+                  onChange={(event) => setMantissaText(event.target.value)}
+                  placeholder="4.2"
+                  maxLength={MANTISSA_MAX_LENGTH}
+                  inputMode="decimal"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </label>
+              <label className={styles.field}>
+                <span className={styles.fieldLabel}>단위</span>
+                <input
+                  className={styles.input}
+                  value={unitText}
+                  onChange={(event) => setUnitText(event.target.value)}
+                  placeholder="B"
+                  maxLength={UNIT_LETTERS}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </label>
+            </div>
+            <p className={styles.expected} data-testid="amount-expected">
+              <span className={styles.expectedLabel}>예상 값:</span>
+              <span>{parsed.ok ? <BigText value={parsed.value} /> : '-'}</span>
+            </p>
+            <div className={styles.walletButtons}>
+              <button type="submit" className={styles.button} disabled={!parsed.ok}>
+                설정
+              </button>
+              <button
+                type="button"
+                className={styles.button}
+                disabled={!parsed.ok}
+                onClick={() => apply(onAdd)}
+              >
+                더하기
+              </button>
+            </div>
           </form>
         </div>
       )}

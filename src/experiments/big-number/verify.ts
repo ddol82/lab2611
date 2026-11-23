@@ -50,7 +50,7 @@ import {
   hitDummy,
   newDummy,
 } from './dummy.ts'
-import { formatBig, formatBigParts, formatPermille } from './format.ts'
+import { formatBig, formatBigParts, formatInternalParts, formatPermille } from './format.ts'
 import {
   HOLD_CANCEL_DISTANCE_PX,
   HOLD_DELAY_MS,
@@ -404,6 +404,25 @@ check('format: 설계 문서의 예시와 1000 미만', () => {
     [fromNumber(-5), '-5'],
   ]
   for (const [value, text] of table) equal(formatBig(value), text, `${text}`)
+})
+
+check('format: formatInternalParts — 내부 값을 가수 글자와 1000 의 거듭제곱 글자로 나눔', () => {
+  const parts = (x: Big) => JSON.stringify(formatInternalParts(x))
+  equal(parts(fromParts(4.2, 2)), JSON.stringify({ mantissa: '4.2', multiple: '1000^2' }))
+  equal(parts(fromParts(0, 0)), JSON.stringify({ mantissa: '0', multiple: '1000^0' }))
+  equal(parts(fromParts(999, 0)), JSON.stringify({ mantissa: '999', multiple: '1000^0' }))
+  equal(
+    parts(fromParts(4200, 2)),
+    JSON.stringify({ mantissa: '4.2', multiple: '1000^3' }),
+    '정규화한 뒤의 값',
+  )
+  equal(
+    formatInternalParts(fromParts(1, MAX_EXPONENT)).multiple,
+    `1000^${MAX_EXPONENT}`,
+    '가장 큰 지수',
+  )
+  // 가수는 버림 없이 저장된 그대로 (큰 수 표기와 달리 소수점을 줄이지 않는다)
+  equal(formatInternalParts(fromParts(1.23456789, 1)).mantissa, '1.23456789')
 })
 
 check('format: 둘째 자리 아래는 반올림 없이 버리고, 0 이 되면 부호도 없앰', () => {
