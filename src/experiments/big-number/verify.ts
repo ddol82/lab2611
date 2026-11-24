@@ -1520,11 +1520,14 @@ check('upgrade: 임의의 구매 800번 뒤에도 재화는 음수가 아니고 
 })
 
 // ---- Task 9: 강화 배율과 롱터치 시점 ----
-check('config: 강화 배율 선택지는 +1 · +10 · +100 · +1000 · +10000 이고 기본은 +1', () => {
-  equal(JSON.stringify(AMOUNTS), JSON.stringify([1, 10, 100, 1000, 10000]))
-  equal(DEFAULT_AMOUNT, 1)
-  assert(AMOUNTS.includes(DEFAULT_AMOUNT), '기본 배율이 선택지 안에 있음')
-})
+check(
+  'config: 강화 배율 선택지는 +1 · +10 · +100 · +1000 · +10000 · +100000 이고 기본은 +1',
+  () => {
+    equal(JSON.stringify(AMOUNTS), JSON.stringify([1, 10, 100, 1000, 10000, 100000]))
+    equal(DEFAULT_AMOUNT, 1)
+    assert(AMOUNTS.includes(DEFAULT_AMOUNT), '기본 배율이 선택지 안에 있음')
+  },
+)
 
 // 간격은 손으로 조정하는 값이라, 검사는 상수에서 기댓값을 계산한다
 check('holdRepeat: 누른 시간별 구매 횟수 (누른 순간 1회 포함)', () => {

@@ -49,7 +49,7 @@ export interface TieredStat extends StatBase {
 export type StatSpec = PlainStat | TieredStat
 
 /** 한 번에 올릴 수 있는 단계 수의 선택지. 화면 위쪽에서 하나를 골라 두면 강화 버튼이 그만큼 올린다 */
-export const AMOUNTS = [1, 10, 100, 1000, 10000] as const
+export const AMOUNTS = [1, 10, 100, 1000, 10000, 100000] as const
 export type Amount = (typeof AMOUNTS)[number]
 /** 처음 선택돼 있는 배율 */
 export const DEFAULT_AMOUNT: Amount = 1
