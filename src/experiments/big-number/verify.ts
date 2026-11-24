@@ -61,7 +61,16 @@ import {
   purchasesAfterHold,
 } from './holdRepeat.ts'
 import { MANTISSA_MAX_LENGTH, parseAmount, readUnit } from './parseInput.ts'
-import { costOf, levelCap, planPurchase, powerOf, segmentOf, stepCost } from './upgrade.ts'
+import {
+  affordableCount,
+  costOf,
+  levelCap,
+  planPurchase,
+  powerOf,
+  previewPurchase,
+  segmentOf,
+  stepCost,
+} from './upgrade.ts'
 import { MAX_TIER, TIERS, tierInfo, tierOf } from './tiers.ts'
 import { fxAfter, type Fx } from './upgradeFx.ts'
 import { MAX_EXPONENT, UNIT_LETTERS, unitIndex, unitName } from './units.ts'
@@ -910,16 +919,16 @@ check('config: 공격력 강화의 티어 — 초급부터 초월까지 열한 �
   assert(tiers !== undefined, '공격력 강화는 티어를 씀')
   const expected = [
     ['초급', '공격력 +1', 1.01, 1000, 1],
-    ['중급', '공격력 +2', 1.012, 2000, 2],
-    ['상급', '공격력 +3', 1.014, 3000, 3],
-    ['숙련', '공격력 +5', 1.016, 4000, 5],
-    ['정예', '공격력 +8', 1.018, 6000, 8],
-    ['달인', '공격력 +13', 1.019, 10000, 13],
-    ['영웅', '공격력 +21', 1.02, 20000, 21],
-    ['전설', '공격력 +34', 1.021, 30000, 34],
-    ['신화', '공격력 +55', 1.022, 50000, 55],
-    ['태고', '공격력 +89', 1.023, 100000, 89],
-    ['초월', '공격력 +144', 1.026, 100000, 144],
+    ['중급', '공격력 +2', 1.012, 1000, 2],
+    ['상급', '공격력 +4', 1.014, 2000, 4],
+    ['숙련', '공격력 +10', 1.016, 3000, 10],
+    ['정예', '공격력 +25', 1.018, 5000, 25],
+    ['달인', '공격력 +60', 1.019, 8000, 60],
+    ['영웅', '공격력 +150', 1.02, 13000, 150],
+    ['전설', '공격력 +500', 1.021, 21000, 500],
+    ['신화', '공격력 +2200', 1.022, 34000, 2200],
+    ['태고', '공격력 +9000', 1.024, 55000, 9000],
+    ['초월', '공격력 +50000', 1.027, 100000, 50000],
   ] as const
   equal(tiers.length, expected.length)
   expected.forEach(([prefix, effect, ratio, maxLevel, power], i) => {
@@ -946,18 +955,18 @@ check('config: 공격력 강화의 티어 — 초급부터 초월까지 열한 �
     start += tier.maxLevel
     assert(!isLimit(stepCost(STATS[0], start - 1)), `${tier.prefix} 마지막 단계도 한계가 아님`)
   })
-  // 정해진 처음 비용(가수, 단위 지수): 100.00B, 10.00F, 100.00L, 1.00V, 100.00AK, 1.00BM, 10.00DR, 100.00HD, 10.00NF, 100.00ZW
+  // 정해진 처음 비용(가수, 단위 지수): 100.00B, 100.00D, 1.00I, 1.00P, 1.00AC, 1.00AY, 10.00CJ, 100.00EU, 1.00IY, 1.00QF
   const starts = [
     [100, 2],
-    [10, 6],
-    [100, 12],
-    [1, 22],
-    [100, 37],
-    [1, 65],
-    [10, 122],
-    [100, 212],
-    [10, 370],
-    [100, 699],
+    [100, 4],
+    [1, 9],
+    [1, 16],
+    [1, 29],
+    [1, 51],
+    [10, 88],
+    [100, 151],
+    [1, 259],
+    [1, 448],
   ] as const
   starts.forEach(([mantissa, exponent], i) => {
     same(tiers[i + 1].baseCost, mantissa, exponent, `${tiers[i + 1].prefix} 처음 비용`)
@@ -965,7 +974,7 @@ check('config: 공격력 강화의 티어 — 초급부터 초월까지 열한 �
 })
 
 check('upgrade: 최대 레벨은 maxLevel 과 비용 한계 중 작은 값', () => {
-  equal(levelCap(STATS[0]), 326000) // 공격력 강화는 티어 열한 개의 최대 레벨 합
+  equal(levelCap(STATS[0]), 243000) // 공격력 강화는 티어 열한 개의 최대 레벨 합
   equal(levelCap(STATS[1]), 10000)
   equal(levelCap(STATS[2]), 10000)
   equal(levelCap(STATS[3]), 10000)
@@ -1042,17 +1051,28 @@ check('tiers: tierInfo — 범위를 맞춰 표의 한 줄을 꺼냄', () => {
   equal(tierInfo(2.9), TIERS[1], '소수는 내림')
 })
 
+/** 공격력 강화의 티어마다 끝나는 저장 레벨(티어를 이어 붙여 센 값): 설정(`STATS`)을 따라간다 */
+const ATTACK_TIERS = STATS[0].tiers ?? []
+/** 공격력 강화의 i 번째(0 부터) 티어 */
+function attackTier(i: number) {
+  const tier = ATTACK_TIERS[i]
+  assert(tier !== undefined, `티어 ${i + 1} 이 없음`)
+  return tier
+}
+const TIER_ENDS: number[] = []
+ATTACK_TIERS.reduce((end, tier) => {
+  TIER_ENDS.push(end + tier.maxLevel)
+  return end + tier.maxLevel
+}, 0)
+
 check('tiers: tierOf — 레벨이 속한 티어 (초급 I, 중급 II, … 초월 XI)', () => {
   const attack = STATS[0]
   equal(tierOf(attack, 0), 1, '처음')
-  equal(tierOf(attack, 999), 1, '초급 마지막 직전')
-  equal(tierOf(attack, 1000), 2, '초급 최대 = 중급 시작')
-  equal(tierOf(attack, 2999), 2)
-  equal(tierOf(attack, 3000), 3, '중급 최대 = 상급 시작')
-  equal(tierOf(attack, 25999), 6)
-  equal(tierOf(attack, 26000), 7, '달인 최대 = 영웅 시작')
-  equal(tierOf(attack, 325999), 11)
-  equal(tierOf(attack, 326000), 11, '초월까지 최대라도 지금은 티어 XI 이 마지막')
+  TIER_ENDS.forEach((end, i) => {
+    const name = ATTACK_TIERS[i].prefix
+    equal(tierOf(attack, end - 1), i + 1, `${name} 마지막 직전`)
+    equal(tierOf(attack, end), Math.min(i + 2, TIER_ENDS.length), `${name} 최대 = 다음 티어 시작`)
+  })
   equal(tierOf(STATS[1], 10000), 1, '티어를 쓰지 않는 스탯은 늘 티어 I')
 })
 
@@ -1067,25 +1087,22 @@ check('config: 티어를 쓰는 스탯 — 지금은 공격력만', () => {
 
 check('upgrade: segmentOf — 레벨이 속한 구간과 그 이름·범위', () => {
   const attack = STATS[0]
-  const a = segmentOf(attack, 0)
-  equal(a.index, 0)
-  equal(a.name, '초급 공격력 강화')
-  equal(a.start, 0)
-  equal(a.end, 1000)
-  equal(segmentOf(attack, 999).index, 0)
-  const b = segmentOf(attack, 1000)
-  equal(b.index, 1)
-  equal(b.name, '중급 공격력 강화')
-  equal(b.start, 1000)
-  equal(b.end, 3000)
-  equal(segmentOf(attack, 3000).name, '상급 공격력 강화')
-  equal(segmentOf(attack, 3000).start, 3000)
-  equal(segmentOf(attack, 3000).end, 6000)
-  equal(b.effect, '공격력 +2')
-  equal(segmentOf(attack, 2999).index, 1)
-  equal(segmentOf(attack, 3000).index, 2)
-  equal(segmentOf(attack, 326000).index, 10, '최대에서도 마지막 구간')
-  equal(segmentOf(attack, 326000).name, '초월 공격력 강화')
+  let start = 0
+  ATTACK_TIERS.forEach((tier, i) => {
+    const end = TIER_ENDS[i]
+    for (const level of [start, end - 1]) {
+      const seg = segmentOf(attack, level)
+      equal(seg.index, i, `${tier.prefix} 레벨 ${level}`)
+      equal(seg.name, `${tier.prefix} 공격력 강화`)
+      equal(seg.start, start)
+      equal(seg.end, end)
+      equal(seg.effect, tier.effect)
+    }
+    start = end
+  })
+  const last = TIER_ENDS.length - 1
+  equal(segmentOf(attack, TIER_ENDS[last]).index, last, '최대에서도 마지막 구간')
+  equal(segmentOf(attack, TIER_ENDS[last]).name, '초월 공격력 강화')
   const amplify = segmentOf(STATS[1], 5)
   equal(amplify.index, 0)
   equal(amplify.name, '공격력 증폭', '티어 없는 스탯은 이름 그대로')
@@ -1111,10 +1128,11 @@ check('upgrade: 중급 공격력 강화 비용은 처음 100.00B, 레벨마다 �
   equal(formatBig(stepCost(attack, 1000)), '100.00B', '중급 처음')
   equal(formatBig(stepCost(attack, 1001)), '101.20B', '중급 한 단계 뒤')
   const start = toNumber(stepCost(attack, 1000))
-  for (const local of [0, 1, 10, 100, 1000, 1999]) {
+  const span = attackTier(1).maxLevel
+  for (const local of [0, 1, 10, 100, span - 1]) {
     nearly(stepCost(attack, 1000 + local), start * 1.012 ** local, 1e-11, `중급 ${local}`)
   }
-  assert(!isLimit(stepCost(attack, 2999)), '중급 마지막 단계도 한계가 아님')
+  assert(!isLimit(stepCost(attack, TIER_ENDS[1] - 1)), '중급 마지막 단계도 한계가 아님')
 })
 
 check('upgrade: 티어 구간의 총비용이 한 단계씩 더한 합과 같음 (임의 80개)', () => {
@@ -1122,8 +1140,8 @@ check('upgrade: 티어 구간의 총비용이 한 단계씩 더한 합과 같음
   const attack = STATS[0]
   for (let i = 0; i < 80; i++) {
     const second = rng() < 0.5
-    const start = second ? 1000 : 0
-    const span = second ? 2000 : 1000
+    const start = second ? TIER_ENDS[0] : 0
+    const span = second ? attackTier(1).maxLevel : attackTier(0).maxLevel
     const level = start + Math.floor(rng() * (span - 1))
     const count = 1 + Math.floor(rng() * Math.min(300, start + span - level))
     let sum = 0
@@ -1151,7 +1169,7 @@ check(
 
 check('upgrade: 한 번에 두 구간에 걸치는 총비용은 거부', () => {
   throws(() => costOf(STATS[0], 995, 10), RangeError, '초급 끝을 넘음')
-  throws(() => costOf(STATS[0], 2995, 10), RangeError, '중급 끝을 넘음')
+  throws(() => costOf(STATS[0], TIER_ENDS[1] - 5, 10), RangeError, '중급 끝을 넘음')
   costOf(STATS[0], 990, 10) // 구간 끝까지는 가능
 })
 
@@ -1165,35 +1183,47 @@ check('upgrade: 구간 끝에서는 남은 단계만 사고, 다음 구매는 �
   assert(next.ok, '중급 시작')
   equal(next.count, 10)
   equal(next.level, 1010)
-  const last = planPurchase(attack, 2990, 10000, LIMIT)
-  assert(last.ok, '중급 2990 → +10000')
+  const last = planPurchase(attack, TIER_ENDS[1] - 10, 10000, LIMIT)
+  assert(last.ok, '중급 끝 10단계 전 → +10000')
   equal(last.count, 10)
-  equal(last.level, 3000)
-  const third = planPurchase(attack, 3000, 1, LIMIT)
+  equal(last.level, TIER_ENDS[1])
+  const third = planPurchase(attack, TIER_ENDS[1], 1, LIMIT)
   assert(third.ok, '중급을 끝내면 상급이 열림')
-  const end = planPurchase(attack, 325990, 100000, LIMIT)
+  const top = TIER_ENDS[TIER_ENDS.length - 1]
+  const end = planPurchase(attack, top - 10, 100000, LIMIT)
   assert(end.ok, '초월 끝')
   equal(end.count, 10)
-  equal(end.level, 326000)
-  const done = planPurchase(attack, 326000, 1, LIMIT)
+  equal(end.level, top)
+  const done = planPurchase(attack, top, 1, LIMIT)
   assert(!done.ok && done.reason === 'maxed', '초월 최대')
   const poor = planPurchase(attack, 1000, 1, fromParts(90, 2))
   assert(!poor.ok && poor.reason === 'insufficient', '재화가 중급 처음 비용 100.00B 보다 적음')
 })
 
-check('combat: powerOf — 티어마다 레벨당 +1, +2, +3, +5, +8, … +144 를 더함', () => {
+check('combat: powerOf — 티어마다 올린 레벨 × 그 티어의 공격력을 더함', () => {
   const attack = STATS[0]
   equal(powerOf(attack, 0), 0)
   equal(powerOf(attack, 5), 5)
   equal(powerOf(attack, 1000), 1000)
   equal(powerOf(attack, 1001), 1002)
-  equal(powerOf(attack, 3000), 5000)
-  equal(powerOf(attack, 3001), 5003, '상급은 레벨당 +3')
-  equal(powerOf(attack, 6000), 14000)
-  equal(powerOf(attack, 6001), 14005, '숙련은 레벨당 +5')
-  equal(powerOf(attack, 26000), 212000, '여섯 티어(초급~달인)를 모두 올린 공격력')
-  equal(powerOf(attack, 26001), 212021, '영웅은 레벨당 +21')
-  equal(powerOf(attack, 326000), 27702000, '열한 티어를 모두 올린 공격력')
+  equal(powerOf(attack, 2000), 3000)
+  equal(powerOf(attack, 2001), 3004, '상급은 레벨당 +4')
+  // 티어마다 더해 가며 구한 기준 값과 비교한다: 티어 끝과 그 앞뒤
+  let start = 0
+  let total = 0
+  ATTACK_TIERS.forEach((tier, i) => {
+    const end = TIER_ENDS[i]
+    equal(
+      powerOf(attack, end - 1),
+      total + (tier.maxLevel - 1) * tier.power,
+      `${tier.prefix} 마지막 직전`,
+    )
+    total += tier.maxLevel * tier.power
+    equal(powerOf(attack, end), total, `${tier.prefix} 끝`)
+    start = end
+  })
+  equal(start, levelCap(attack))
+  equal(powerOf(attack, 243000), 5582896000, '열한 티어를 모두 올린 공격력')
   equal(powerOf(STATS[1], 7), 7, '티어 없는 스탯은 레벨 그대로')
   equal(formatBig(attackOf(lv({ attack: 1001 }))), '1.01A', '10 + 1002')
 })
@@ -1296,12 +1326,108 @@ check('upgrade: 최대 레벨', () => {
   assert(!isLimit(stepCost(edgeStat, EDGE_N - 2)), '최대 레벨 바로 아래는 한계가 아님')
 })
 
-check('upgrade: 구매 — 재화가 모자라면 아무것도 사지 않음 (전부 아니면 아예 안 사기)', () => {
+check('upgrade: 구매 — 1단계도 못 사면 거절, 요청보다 모자라면 살 수 있는 만큼만 삼', () => {
   const attack = TEST_STATS[0]
   const poor = planPurchase(attack, 0, 1, fromNumber(5))
   assert(!poor.ok && poor.reason === 'insufficient', '재화 5 로 +1')
+  const none = planPurchase(attack, 0, 10, fromNumber(9))
+  assert(!none.ok && none.reason === 'insufficient', '재화 9 로 +10 (+1 도 못 삼)')
+  // 비용: 10, 11.5, 13.225, … → 누적 10, 21.5, 34.725
   const partial = planPurchase(attack, 0, 10, fromNumber(25))
-  assert(!partial.ok && partial.reason === 'insufficient', '재화 25 로 +10 (+1 은 살 수 있어도)')
+  assert(partial.ok, '재화 25 로 +10 은 +2 까지 살 수 있음')
+  equal(partial.count, 2)
+  equal(partial.level, 2)
+  equal(formatBig(partial.cost), '21.50')
+  equal(formatBig(partial.balance), '3.50')
+})
+
+check('upgrade: affordableCount — 재화로 살 수 있는 가장 큰 단계 수', () => {
+  const attack = TEST_STATS[0]
+  equal(affordableCount(attack, 0, 10, fromNumber(9)), 0, '1단계도 못 삼')
+  equal(affordableCount(attack, 0, 10, fromNumber(10)), 1, '딱 1단계 비용')
+  equal(affordableCount(attack, 0, 10, fromNumber(21.4)), 1, '2단계 비용에서 0.1 모자람')
+  equal(affordableCount(attack, 0, 10, fromNumber(21.5)), 2, '딱 2단계 비용')
+  equal(affordableCount(attack, 0, 10, LIMIT), 10, '넉넉하면 요청한 만큼')
+  equal(affordableCount(attack, 0, 1, LIMIT), 1)
+  const exact = costOf(attack, 3, 7)
+  equal(affordableCount(attack, 3, 100, exact), 7, '딱 맞는 재화')
+  equal(affordableCount(attack, 3, 100, subtract(exact, fromNumber(0.01))), 6, '조금 모자란 재화')
+  equal(affordableCount(attack, Number.MAX_SAFE_INTEGER, 5, LIMIT), 0, '최대 레벨')
+})
+
+check(
+  'upgrade: affordableCount — 티어 끝에서 남은 단계까지만, 총비용이 한계에 닿는 단계 수는 뺌',
+  () => {
+    const attack = STATS[0]
+    equal(affordableCount(attack, 995, 10000, LIMIT), 5, '초급 끝까지 5단계')
+    equal(affordableCount(attack, 1000, 10, LIMIT), 10, '중급은 새로 시작')
+    equal(affordableCount(attack, levelCap(attack), 10, LIMIT), 0, '최대 레벨')
+    const tight: StatSpec = {
+      id: 'tight',
+      name: '빠듯',
+      effect: '',
+      baseCost: fromParts(500, MAX_EXPONENT),
+      ratio: 1.5,
+    }
+    equal(affordableCount(tight, 0, 2, LIMIT), 1, '두 단계 합계는 한계라 한 단계만')
+    equal(affordableCount(tight, 1, 1, LIMIT), 1, '두 번째 단계 하나는 한계 아래')
+  },
+)
+
+check(
+  'upgrade: affordableCount 는 하나씩 늘려 가며 찾은 값과 같음 (스탯·레벨·재화 임의 300개)',
+  () => {
+    const rng = mulberry32(2612)
+    const stats: readonly StatSpec[] = [...TEST_STATS, STATS[0], STATS[1]]
+    for (let i = 0; i < 300; i++) {
+      const stat = stats[Math.floor(rng() * stats.length)]
+      const level = Math.floor(rng() * 1500)
+      const requested = [1, 10, 100, 1000, 10000][Math.floor(rng() * 5)]
+      const room = Math.min(requested, Math.max(0, segmentOf(stat, level).end - level))
+      // 재화: room 단계 총비용의 0 ~ 1.2 배 사이의 임의 값 (큰 수 그대로 곱해서 일반 숫자로 넘치지 않게)
+      const balance = multiply(costOf(stat, level, Math.max(1, room)), fromNumber(rng() * 1.2))
+      let expected = 0
+      for (let count = 1; count <= room && count <= 1000; count++) {
+        if (compare(costOf(stat, level, count), balance) > 0) break
+        expected = count
+      }
+      if (room > 1000 && expected === 1000) continue // 하나씩 찾는 쪽은 1000 에서 멈춘다
+      equal(
+        affordableCount(stat, level, requested, balance),
+        expected,
+        `${stat.id} 레벨 ${level} +${requested}`,
+      )
+    }
+  },
+)
+
+check('upgrade: previewPurchase — 버튼에 보일 단계 수와 비용', () => {
+  const attack = TEST_STATS[0]
+  const rich = previewPurchase(attack, 0, 10, LIMIT)
+  assert(rich !== null && rich.affordable, '넉넉함')
+  equal(rich.count, 10)
+  equal(formatBig(rich.cost), '203.03')
+  const partial = previewPurchase(attack, 0, 10, fromNumber(25))
+  assert(partial !== null && partial.affordable, '일부만 살 수 있음')
+  equal(partial.count, 2)
+  equal(formatBig(partial.cost), '21.50')
+  const poor = previewPurchase(attack, 0, 10, fromNumber(5))
+  assert(poor !== null && !poor.affordable, '1단계도 못 삼')
+  equal(poor.count, 1, '못 살 때는 1단계로 보여 줌')
+  equal(formatBig(poor.cost), '10', '1단계 비용')
+  equal(previewPurchase(attack, Number.MAX_SAFE_INTEGER, 10, LIMIT), null, '최대 레벨')
+  const near = previewPurchase(STATS[0], 995, 10000, LIMIT)
+  assert(near !== null && near.affordable, '티어 끝 근처')
+  equal(near.count, 5, '티어 끝까지 남은 단계')
+  const tight: StatSpec = {
+    id: 'tight',
+    name: '빠듯',
+    effect: '',
+    baseCost: fromParts(500, MAX_EXPONENT),
+    ratio: 1.5,
+  }
+  const second = previewPurchase(tight, 1, 1, LIMIT)
+  assert(second !== null && second.affordable, '두 번째 단계 하나는 살 수 있음')
 })
 
 check('upgrade: 구매 — 딱 맞으면 재화 0, 넉넉하면 비용만큼 줄고 레벨이 오름', () => {
@@ -1333,7 +1459,7 @@ check('upgrade: 구매 — 최대 레벨이면 막고, 남은 단계보다 많�
   assert(!after.ok && after.reason === 'maxed', '최대 레벨에 닿으면 막힘')
 })
 
-check('upgrade: 구매 — 비용이 한계에 닿으면 재화가 한계값이어도 사지 않음', () => {
+check('upgrade: 구매 — 비용이 한계에 닿으면 재화가 한계값이어도 그 단계는 사지 않음', () => {
   const tight: StatSpec = {
     id: 'tight',
     name: '빠듯',
@@ -1343,25 +1469,32 @@ check('upgrade: 구매 — 비용이 한계에 닿으면 재화가 한계값이�
   }
   equal(levelCap(tight), 2)
   const both = planPurchase(tight, 0, 2, LIMIT)
-  assert(!both.ok && both.reason === 'limit', '두 단계 합계가 한계를 넘음')
-  const one = planPurchase(tight, 0, 1, LIMIT)
-  assert(one.ok, '한 단계는 살 수 있음')
-  equal(one.balance.exponent, MAX_EXPONENT)
+  assert(both.ok, '두 단계 합계는 한계를 넘지만 한 단계는 살 수 있음')
+  equal(both.count, 1, '한계에 닿지 않는 만큼만')
+  equal(both.balance.exponent, MAX_EXPONENT)
   assert(
-    Math.abs(one.balance.mantissa - (MAX_MANTISSA - 500)) < 1e-9,
-    `남은 재화 ${one.balance.mantissa}`,
+    Math.abs(both.balance.mantissa - (MAX_MANTISSA - 500)) < 1e-9,
+    `남은 재화 ${both.balance.mantissa}`,
+  )
+  const second = planPurchase(tight, 1, 1, both.balance)
+  assert(
+    !second.ok && second.reason === 'insufficient',
+    '첫 단계를 사고 남은 재화로는 두 번째를 못 삼',
   )
 })
 
 check('upgrade: 임의의 구매 800번 뒤에도 재화는 음수가 아니고 레벨은 최대를 넘지 않음', () => {
   const rng = mulberry32(11)
-  let balance = fromParts(1, 30)
+  let balance = fromParts(1, 2)
   const levels = [0, 0, 0]
   let bought = 0
   let rejected = 0
   for (let n = 0; n < 800; n++) {
     const statIndex = Math.floor(rng() * 3)
     const requested = [1, 10, 100, 1000][Math.floor(rng() * 4)]
+    // 재화가 금방 바닥나지 않게 가끔 임의의 수입을 더한다
+    if (rng() < 0.3)
+      balance = add(balance, fromParts(1 + Math.floor(rng() * 900), Math.floor(rng() * 12)))
     const result = planPurchase(TEST_STATS[statIndex], levels[statIndex], requested, balance)
     if (!result.ok) {
       rejected += 1
@@ -1387,11 +1520,14 @@ check('upgrade: 임의의 구매 800번 뒤에도 재화는 음수가 아니고 
 })
 
 // ---- Task 9: 강화 배율과 롱터치 시점 ----
-check('config: 강화 배율 선택지는 +1 · +10 · +100 · +1000 · +10000 이고 기본은 +1', () => {
-  equal(JSON.stringify(AMOUNTS), JSON.stringify([1, 10, 100, 1000, 10000]))
-  equal(DEFAULT_AMOUNT, 1)
-  assert(AMOUNTS.includes(DEFAULT_AMOUNT), '기본 배율이 선택지 안에 있음')
-})
+check(
+  'config: 강화 배율 선택지는 +1 · +10 · +100 · +1000 · +10000 · +100000 이고 기본은 +1',
+  () => {
+    equal(JSON.stringify(AMOUNTS), JSON.stringify([1, 10, 100, 1000, 10000, 100000]))
+    equal(DEFAULT_AMOUNT, 1)
+    assert(AMOUNTS.includes(DEFAULT_AMOUNT), '기본 배율이 선택지 안에 있음')
+  },
+)
 
 // 간격은 손으로 조정하는 값이라, 검사는 상수에서 기댓값을 계산한다
 check('holdRepeat: 누른 시간별 구매 횟수 (누른 순간 1회 포함)', () => {
@@ -1499,8 +1635,8 @@ check('combat: 공격력은 (10+강화+무한)×(1+(증폭+무한)/100)×1.003^�
   nearly(attackOf(lv({ ultimate: 1 })), 10 * 1.1, 1e-13, '궁극 1 은 ×1.1')
   equal(
     formatBig(attackOf(lv({ attack: 3000 }))),
-    '5.01A',
-    '초급 1000 + 중급 2000×2 = 5000 → 10 + 5000',
+    '7.01A',
+    '초급 1000 + 중급 1000×2 + 상급 1000×4 = 7000 → 10 + 7000',
   )
 })
 
