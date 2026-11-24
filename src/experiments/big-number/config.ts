@@ -78,80 +78,80 @@ export const STATS: readonly StatSpec[] = [
         effect: '공격력 +2',
         baseCost: fromParts(100, 2), // 100.00B: 초급 마지막 단계 20.95B → 209.5B → 100B
         ratio: 1.012,
-        maxLevel: 2000,
+        maxLevel: 1000,
         power: 2,
       },
       {
         prefix: '상급',
-        effect: '공격력 +3',
-        baseCost: fromParts(10, 6), // 10.00F: 중급 마지막 단계 2.26F
+        effect: '공격력 +4',
+        baseCost: fromParts(100, 4), // 100.00D: 중급 마지막 단계 14.97D → 149.7D → 100D
         ratio: 1.014,
-        maxLevel: 3000,
-        power: 3,
+        maxLevel: 2000,
+        power: 4,
       },
       {
         prefix: '숙련',
-        effect: '공격력 +5',
-        baseCost: fromParts(100, 12), // 100.00L: 상급 마지막 단계 12.81L
+        effect: '공격력 +10',
+        baseCost: fromParts(1, 9), // 1.00I: 상급 마지막 단계 117.45H → 1174.5H → 1000H
         ratio: 1.016,
-        maxLevel: 4000,
-        power: 5,
+        maxLevel: 3000,
+        power: 10,
       },
       {
         prefix: '정예',
-        effect: '공격력 +8',
-        baseCost: fromParts(1, 22), // 1.00V: 숙련 마지막 단계 369.77U → 3697.7U → 1000U
+        effect: '공격력 +25',
+        baseCost: fromParts(1, 16), // 1.00P: 숙련 마지막 단계 472.31O → 4723.1O → 1000O
         ratio: 1.018,
-        maxLevel: 6000,
-        power: 8,
+        maxLevel: 5000,
+        power: 25,
       },
       {
         prefix: '달인',
-        effect: '공격력 +13',
-        baseCost: fromParts(100, 37), // 100.00AK: 정예 마지막 단계 30.12AK
+        effect: '공격력 +60',
+        baseCost: fromParts(1, 29), // 1.00AC: 정예 마지막 단계 538.44AB → 5384.4AB → 1000AB
         ratio: 1.019,
-        maxLevel: 10000,
-        power: 13,
+        maxLevel: 8000,
+        power: 60,
       },
       {
         prefix: '영웅',
-        effect: '공격력 +21',
-        baseCost: fromParts(1, 65), // 1.00BM: 달인 마지막 단계 541.58BL
+        effect: '공격력 +150',
+        baseCost: fromParts(1, 51), // 1.00AY: 달인 마지막 단계 242.82AX → 2428.2AX → 1000AX
         ratio: 1.02,
-        maxLevel: 20000,
-        power: 21,
+        maxLevel: 13000,
+        power: 150,
       },
       {
         prefix: '전설',
-        effect: '공격력 +34',
-        baseCost: fromParts(10, 122), // 10.00DR: 영웅 마지막 단계 9.88DR
+        effect: '공격력 +500',
+        baseCost: fromParts(10, 88), // 10.00CJ: 영웅 마지막 단계 6.21CJ → 62.1CJ → 10CJ
         ratio: 1.021,
-        maxLevel: 30000,
-        power: 34,
+        maxLevel: 21000,
+        power: 500,
       },
       {
         prefix: '신화',
-        effect: '공격력 +55',
-        baseCost: fromParts(100, 212), // 100.00HD: 전설 마지막 단계 57.97HD
+        effect: '공격력 +2200',
+        baseCost: fromParts(100, 151), // 100.00EU: 전설 마지막 단계 34.00EU → 340.0EU → 100EU
         ratio: 1.022,
-        maxLevel: 50000,
-        power: 55,
+        maxLevel: 34000,
+        power: 2200,
       },
       {
         prefix: '태고',
-        effect: '공격력 +89',
-        baseCost: fromParts(10, 370), // 10.00NF: 신화 마지막 단계 3.43NF
-        ratio: 1.023,
-        maxLevel: 100000,
-        power: 89,
+        effect: '공격력 +9000',
+        baseCost: fromParts(1, 259), // 1.00IY: 신화 마지막 단계 209.41IX → 2094.1IX → 1000IX
+        ratio: 1.024,
+        maxLevel: 55000,
+        power: 9000,
       },
       {
         prefix: '초월',
-        effect: '공격력 +144',
-        baseCost: fromParts(100, 699), // 100.00ZW: 태고 마지막 단계 35.76ZW
-        ratio: 1.026,
+        effect: '공격력 +50000',
+        baseCost: fromParts(1, 448), // 1.00QF: 태고 마지막 단계 307.12QE → 3071.2QE → 1000QE
+        ratio: 1.027,
         maxLevel: 100000,
-        power: 144,
+        power: 50000,
       },
     ],
   },
