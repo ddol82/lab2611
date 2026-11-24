@@ -80,6 +80,16 @@ export default function DummyPanel({
           data-testid={`${testId}-gauge`}
           style={{ width: `${gauge * 100}%` }}
         />
+        {hits > 0 && (
+          // 한 타를 칠 때마다 게이지보다 약간 밝은 색이 영역을 덮었다가 0.5초에 걸쳐 투명해진다. 타수가 key 라서 타마다 연출이 처음부터 다시 시작한다.
+          // 공격이 빨라 연출이 덜 사라진 채 다시 시작하면 밝은 덮개가 거의 그대로 남아서, 게이지가 번쩍이는 느낌이 줄어든다
+          <div
+            key={hits}
+            className={styles.hitFlash}
+            data-testid={`${testId}-flash`}
+            aria-hidden="true"
+          />
+        )}
         <span className={styles.hitLabel}>더미 치기</span>
       </div>
       <dl className={styles.record}>

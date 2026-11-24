@@ -509,6 +509,31 @@
   pointer-events: none;
 }
 
+/* 한 타를 칠 때마다 게이지(강조색 50%)보다 약간 밝은 색(강조색 70%)이 영역을 덮었다가 0.5초에 걸쳐 투명해진다 */
+.hitFlash {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--accent) 70%, var(--bg));
+  pointer-events: none;
+  animation: hitFlash 0.5s linear forwards;
+}
+
+@keyframes hitFlash {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/* 움직임을 줄이는 설정이면 연출을 하지 않는다 */
+@media (prefers-reduced-motion: reduce) {
+  .hitFlash {
+    display: none;
+  }
+}
+
 .hitLabel {
   position: relative;
   pointer-events: none;
