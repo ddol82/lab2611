@@ -1,7 +1,6 @@
 import {
   LIMIT,
   ONE,
-  ZERO,
   add,
   compare,
   divide,
@@ -148,16 +147,45 @@ export function costOf(stat: StatSpec, level: number, count: number): Big {
   return subtract(grown, multiply(k, fromNumber(count)))
 }
 
+/**
+ * 재화로 살 수 있는 가장 큰 단계 수. 요청(requested, 1 이상의 정수)과 지금 구간(티어)의 끝까지 남은 단계 중 작은 쪽 안에서 찾는다.
+ * 총비용이 한계에 닿지 않고 재화 이하여야 살 수 있다(딱 같아도 됨). 1단계도 못 사거나 최대 레벨이면 0.
+ * 총비용은 단계가 늘수록 커지므로 이분 탐색으로 찾는다: 요청 전부를 살 수 있으면 바로 끝나고, 아니면 `costOf` 를 몇 번만 더 부른다.
+ */
+export function affordableCount(
+  stat: StatSpec,
+  level: number,
+  requested: number,
+  balance: Big,
+): number {
+  const room = Math.min(requested, stepsLeft(stat, level))
+  if (!(room >= 1)) return 0
+  const fits = (count: number) => {
+    const cost = costOf(stat, level, count)
+    return !isLimit(cost) && compare(cost, balance) <= 0
+  }
+  if (fits(room)) return room
+  if (!fits(1)) return 0
+  let low = 1 // 살 수 있음
+  let high = room - 1 // room 은 못 삼
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2)
+    if (fits(mid)) low = mid
+    else high = mid - 1
+  }
+  return low
+}
+
 export type Purchase =
   | { ok: true; count: number; cost: Big; balance: Big; level: number }
   | { ok: false; reason: 'maxed' | 'limit' | 'insufficient' }
 
 /**
- * 구매 요청(requested 단계, 1 이상의 정수)을 판단한다. 전부 아니면 아예 사지 않는다.
+ * 구매 요청(requested 단계, 1 이상의 정수)을 판단한다. 재화가 모자라면 살 수 있는 만큼만 산다(`affordableCount`).
  * 1. 최대 레벨이면 거절('maxed')
- * 2. 지금 구간(티어)의 끝까지 남은 단계보다 많이 요청했으면 남은 단계만큼으로 줄인다 (구간이 하나면 최대 레벨까지)
- * 3. 총비용이 한계에 닿았으면 거절('limit') — 보정된 비용이 재화와 같아져 통과하는 것을 막는다
- * 4. 재화에서 비용을 뺀 결과가 0 미만이면 거절('insufficient'), 딱 0 이면 구매된다
+ * 2. 1단계도 못 사면 거절: 한 단계 비용이 한계에 닿았으면 'limit', 재화가 모자라면 'insufficient'
+ * 3. 그 밖에는 요청, 지금 구간(티어)의 끝까지 남은 단계, 재화로 살 수 있는 단계 중 가장 작은 만큼 산다
+ *    (총비용이 한계에 닿는 단계 수는 제외하고, 비용이 재화와 딱 같으면 재화가 0 이 된다)
  */
 export function planPurchase(
   stat: StatSpec,
@@ -165,12 +193,37 @@ export function planPurchase(
   requested: number,
   balance: Big,
 ): Purchase {
-  const cap = levelCap(stat)
-  if (level >= cap) return { ok: false, reason: 'maxed' }
-  const count = Math.min(requested, stepsLeft(stat, level))
+  if (level >= levelCap(stat)) return { ok: false, reason: 'maxed' }
+  const count = affordableCount(stat, level, requested, balance)
+  if (count === 0) {
+    return { ok: false, reason: isLimit(stepCost(stat, level)) ? 'limit' : 'insufficient' }
+  }
   const cost = costOf(stat, level, count)
-  if (isLimit(cost)) return { ok: false, reason: 'limit' }
-  const remaining = subtract(balance, cost)
-  if (compare(remaining, ZERO) < 0) return { ok: false, reason: 'insufficient' }
-  return { ok: true, count, cost, balance: remaining, level: level + count }
+  return { ok: true, count, cost, balance: subtract(balance, cost), level: level + count }
+}
+
+/** 강화 버튼에 보일 것 */
+export interface Preview {
+  /** 버튼 글자의 단계 수. 못 살 때는 1 */
+  count: number
+  /** 그 단계 수의 총비용 */
+  cost: Big
+  /** 누르면 실제로 사지는가 (1단계도 못 사면 false) */
+  affordable: boolean
+}
+
+/**
+ * 강화 버튼에 보일 단계 수와 비용. 살 수 있으면 살 수 있는 만큼(요청보다 작을 수 있음), 1단계도 못 사면 1단계와 그 비용(흐리게 보이게).
+ * 최대 레벨이거나 한 단계 비용이 한계에 닿았으면 버튼을 막으므로 null.
+ */
+export function previewPurchase(
+  stat: StatSpec,
+  level: number,
+  requested: number,
+  balance: Big,
+): Preview | null {
+  if (level >= levelCap(stat) || isLimit(stepCost(stat, level))) return null
+  const count = affordableCount(stat, level, requested, balance)
+  if (count === 0) return { count: 1, cost: stepCost(stat, level), affordable: false }
+  return { count, cost: costOf(stat, level, count), affordable: true }
 }

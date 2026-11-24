@@ -61,7 +61,16 @@ import {
   purchasesAfterHold,
 } from './holdRepeat.ts'
 import { MANTISSA_MAX_LENGTH, parseAmount, readUnit } from './parseInput.ts'
-import { costOf, levelCap, planPurchase, powerOf, segmentOf, stepCost } from './upgrade.ts'
+import {
+  affordableCount,
+  costOf,
+  levelCap,
+  planPurchase,
+  powerOf,
+  previewPurchase,
+  segmentOf,
+  stepCost,
+} from './upgrade.ts'
 import { MAX_TIER, TIERS, tierInfo, tierOf } from './tiers.ts'
 import { fxAfter, type Fx } from './upgradeFx.ts'
 import { MAX_EXPONENT, UNIT_LETTERS, unitIndex, unitName } from './units.ts'
@@ -1296,12 +1305,108 @@ check('upgrade: 최대 레벨', () => {
   assert(!isLimit(stepCost(edgeStat, EDGE_N - 2)), '최대 레벨 바로 아래는 한계가 아님')
 })
 
-check('upgrade: 구매 — 재화가 모자라면 아무것도 사지 않음 (전부 아니면 아예 안 사기)', () => {
+check('upgrade: 구매 — 1단계도 못 사면 거절, 요청보다 모자라면 살 수 있는 만큼만 삼', () => {
   const attack = TEST_STATS[0]
   const poor = planPurchase(attack, 0, 1, fromNumber(5))
   assert(!poor.ok && poor.reason === 'insufficient', '재화 5 로 +1')
+  const none = planPurchase(attack, 0, 10, fromNumber(9))
+  assert(!none.ok && none.reason === 'insufficient', '재화 9 로 +10 (+1 도 못 삼)')
+  // 비용: 10, 11.5, 13.225, … → 누적 10, 21.5, 34.725
   const partial = planPurchase(attack, 0, 10, fromNumber(25))
-  assert(!partial.ok && partial.reason === 'insufficient', '재화 25 로 +10 (+1 은 살 수 있어도)')
+  assert(partial.ok, '재화 25 로 +10 은 +2 까지 살 수 있음')
+  equal(partial.count, 2)
+  equal(partial.level, 2)
+  equal(formatBig(partial.cost), '21.50')
+  equal(formatBig(partial.balance), '3.50')
+})
+
+check('upgrade: affordableCount — 재화로 살 수 있는 가장 큰 단계 수', () => {
+  const attack = TEST_STATS[0]
+  equal(affordableCount(attack, 0, 10, fromNumber(9)), 0, '1단계도 못 삼')
+  equal(affordableCount(attack, 0, 10, fromNumber(10)), 1, '딱 1단계 비용')
+  equal(affordableCount(attack, 0, 10, fromNumber(21.4)), 1, '2단계 비용에서 0.1 모자람')
+  equal(affordableCount(attack, 0, 10, fromNumber(21.5)), 2, '딱 2단계 비용')
+  equal(affordableCount(attack, 0, 10, LIMIT), 10, '넉넉하면 요청한 만큼')
+  equal(affordableCount(attack, 0, 1, LIMIT), 1)
+  const exact = costOf(attack, 3, 7)
+  equal(affordableCount(attack, 3, 100, exact), 7, '딱 맞는 재화')
+  equal(affordableCount(attack, 3, 100, subtract(exact, fromNumber(0.01))), 6, '조금 모자란 재화')
+  equal(affordableCount(attack, Number.MAX_SAFE_INTEGER, 5, LIMIT), 0, '최대 레벨')
+})
+
+check(
+  'upgrade: affordableCount — 티어 끝에서 남은 단계까지만, 총비용이 한계에 닿는 단계 수는 뺌',
+  () => {
+    const attack = STATS[0]
+    equal(affordableCount(attack, 995, 10000, LIMIT), 5, '초급 끝까지 5단계')
+    equal(affordableCount(attack, 1000, 10, LIMIT), 10, '중급은 새로 시작')
+    equal(affordableCount(attack, 326000, 10, LIMIT), 0, '최대 레벨')
+    const tight: StatSpec = {
+      id: 'tight',
+      name: '빠듯',
+      effect: '',
+      baseCost: fromParts(500, MAX_EXPONENT),
+      ratio: 1.5,
+    }
+    equal(affordableCount(tight, 0, 2, LIMIT), 1, '두 단계 합계는 한계라 한 단계만')
+    equal(affordableCount(tight, 1, 1, LIMIT), 1, '두 번째 단계 하나는 한계 아래')
+  },
+)
+
+check(
+  'upgrade: affordableCount 는 하나씩 늘려 가며 찾은 값과 같음 (스탯·레벨·재화 임의 300개)',
+  () => {
+    const rng = mulberry32(2612)
+    const stats: readonly StatSpec[] = [...TEST_STATS, STATS[0], STATS[1]]
+    for (let i = 0; i < 300; i++) {
+      const stat = stats[Math.floor(rng() * stats.length)]
+      const level = Math.floor(rng() * 1500)
+      const requested = [1, 10, 100, 1000, 10000][Math.floor(rng() * 5)]
+      const room = Math.min(requested, Math.max(0, segmentOf(stat, level).end - level))
+      // 재화: room 단계 총비용의 0 ~ 1.2 배 사이의 임의 값 (큰 수 그대로 곱해서 일반 숫자로 넘치지 않게)
+      const balance = multiply(costOf(stat, level, Math.max(1, room)), fromNumber(rng() * 1.2))
+      let expected = 0
+      for (let count = 1; count <= room && count <= 1000; count++) {
+        if (compare(costOf(stat, level, count), balance) > 0) break
+        expected = count
+      }
+      if (room > 1000 && expected === 1000) continue // 하나씩 찾는 쪽은 1000 에서 멈춘다
+      equal(
+        affordableCount(stat, level, requested, balance),
+        expected,
+        `${stat.id} 레벨 ${level} +${requested}`,
+      )
+    }
+  },
+)
+
+check('upgrade: previewPurchase — 버튼에 보일 단계 수와 비용', () => {
+  const attack = TEST_STATS[0]
+  const rich = previewPurchase(attack, 0, 10, LIMIT)
+  assert(rich !== null && rich.affordable, '넉넉함')
+  equal(rich.count, 10)
+  equal(formatBig(rich.cost), '203.03')
+  const partial = previewPurchase(attack, 0, 10, fromNumber(25))
+  assert(partial !== null && partial.affordable, '일부만 살 수 있음')
+  equal(partial.count, 2)
+  equal(formatBig(partial.cost), '21.50')
+  const poor = previewPurchase(attack, 0, 10, fromNumber(5))
+  assert(poor !== null && !poor.affordable, '1단계도 못 삼')
+  equal(poor.count, 1, '못 살 때는 1단계로 보여 줌')
+  equal(formatBig(poor.cost), '10', '1단계 비용')
+  equal(previewPurchase(attack, Number.MAX_SAFE_INTEGER, 10, LIMIT), null, '최대 레벨')
+  const near = previewPurchase(STATS[0], 995, 10000, LIMIT)
+  assert(near !== null && near.affordable, '티어 끝 근처')
+  equal(near.count, 5, '티어 끝까지 남은 단계')
+  const tight: StatSpec = {
+    id: 'tight',
+    name: '빠듯',
+    effect: '',
+    baseCost: fromParts(500, MAX_EXPONENT),
+    ratio: 1.5,
+  }
+  const second = previewPurchase(tight, 1, 1, LIMIT)
+  assert(second !== null && second.affordable, '두 번째 단계 하나는 살 수 있음')
 })
 
 check('upgrade: 구매 — 딱 맞으면 재화 0, 넉넉하면 비용만큼 줄고 레벨이 오름', () => {
@@ -1333,7 +1438,7 @@ check('upgrade: 구매 — 최대 레벨이면 막고, 남은 단계보다 많�
   assert(!after.ok && after.reason === 'maxed', '최대 레벨에 닿으면 막힘')
 })
 
-check('upgrade: 구매 — 비용이 한계에 닿으면 재화가 한계값이어도 사지 않음', () => {
+check('upgrade: 구매 — 비용이 한계에 닿으면 재화가 한계값이어도 그 단계는 사지 않음', () => {
   const tight: StatSpec = {
     id: 'tight',
     name: '빠듯',
@@ -1343,25 +1448,32 @@ check('upgrade: 구매 — 비용이 한계에 닿으면 재화가 한계값이�
   }
   equal(levelCap(tight), 2)
   const both = planPurchase(tight, 0, 2, LIMIT)
-  assert(!both.ok && both.reason === 'limit', '두 단계 합계가 한계를 넘음')
-  const one = planPurchase(tight, 0, 1, LIMIT)
-  assert(one.ok, '한 단계는 살 수 있음')
-  equal(one.balance.exponent, MAX_EXPONENT)
+  assert(both.ok, '두 단계 합계는 한계를 넘지만 한 단계는 살 수 있음')
+  equal(both.count, 1, '한계에 닿지 않는 만큼만')
+  equal(both.balance.exponent, MAX_EXPONENT)
   assert(
-    Math.abs(one.balance.mantissa - (MAX_MANTISSA - 500)) < 1e-9,
-    `남은 재화 ${one.balance.mantissa}`,
+    Math.abs(both.balance.mantissa - (MAX_MANTISSA - 500)) < 1e-9,
+    `남은 재화 ${both.balance.mantissa}`,
+  )
+  const second = planPurchase(tight, 1, 1, both.balance)
+  assert(
+    !second.ok && second.reason === 'insufficient',
+    '첫 단계를 사고 남은 재화로는 두 번째를 못 삼',
   )
 })
 
 check('upgrade: 임의의 구매 800번 뒤에도 재화는 음수가 아니고 레벨은 최대를 넘지 않음', () => {
   const rng = mulberry32(11)
-  let balance = fromParts(1, 30)
+  let balance = fromParts(1, 2)
   const levels = [0, 0, 0]
   let bought = 0
   let rejected = 0
   for (let n = 0; n < 800; n++) {
     const statIndex = Math.floor(rng() * 3)
     const requested = [1, 10, 100, 1000][Math.floor(rng() * 4)]
+    // 재화가 금방 바닥나지 않게 가끔 임의의 수입을 더한다
+    if (rng() < 0.3)
+      balance = add(balance, fromParts(1 + Math.floor(rng() * 900), Math.floor(rng() * 12)))
     const result = planPurchase(TEST_STATS[statIndex], levels[statIndex], requested, balance)
     if (!result.ok) {
       rejected += 1
