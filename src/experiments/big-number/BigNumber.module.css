@@ -460,6 +460,7 @@
 }
 
 .bar {
+  position: relative;
   height: 14px;
   background: var(--bg);
   border: 1px solid var(--border);
@@ -467,7 +468,17 @@
   overflow: hidden;
 }
 
+/* 체력 막대 아래에 깔리는 흰 막대: 체력이 줄면 그 자리에 남아 있다가 1초에 100% 속도로 따라 내려온다 */
+.barTrail {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  background: #fff;
+}
+
 .barFill {
+  position: relative; /* 흰 막대(절대 위치) 위에 그려지게 */
   height: 100%;
   background: var(--accent);
 }
@@ -483,24 +494,60 @@
   overflow-wrap: anywhere;
 }
 
-.hitButton {
+.hitArea {
+  position: relative;
+  overflow: hidden;
   padding: 18px 12px;
-  font-size: 1.1rem;
+  text-align: center;
+  font-size: 1rem;
   font-weight: 700;
-  background: var(--accent);
-  color: #0b0d14;
+  background: var(--bg);
+  color: var(--text);
   border: 1px solid var(--accent);
   border-radius: 10px;
-  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
-.hitButton:active {
-  transform: translateY(1px);
+/* 공격 게이지: 올려 둔 동안 차고, 가득 차면 한 타를 친다. 나가면 1초에 100% 속도로 빠진다 */
+.hitGauge {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  background: var(--accent);
+  opacity: 0.5;
+  pointer-events: none;
 }
 
-.hitButton:focus-visible {
-  outline: 2px solid var(--text);
-  outline-offset: 2px;
+/* 한 타를 칠 때마다 게이지(강조색 50%)보다 약간 밝은 색(강조색 70%)이 영역을 덮었다가 0.5초에 걸쳐 투명해진다 */
+.hitFlash {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--accent) 70%, var(--bg));
+  pointer-events: none;
+  animation: hitFlash 0.5s linear forwards;
+}
+
+@keyframes hitFlash {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/* 움직임을 줄이는 설정이면 연출을 하지 않는다 */
+@media (prefers-reduced-motion: reduce) {
+  .hitFlash {
+    display: none;
+  }
+}
+
+.hitLabel {
+  position: relative;
+  pointer-events: none;
 }
 
 .record {

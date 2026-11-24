@@ -54,10 +54,11 @@ export default function StatRow({ stat, level, balance, amount, onBuy }: Props) 
   // 별이 있을 때만 별 줄을 둔다: 티어 I 은 줄 없이 이름이 다른 칸처럼 가운데에 놓인다
   const starred = tier !== null && tier.stars !== ''
   // 버튼에 보일 것: 재화로 살 수 있는 만큼(배율보다 작을 수 있음 — 재화가 모자라거나 티어 끝이 가까울 때)과 그 비용.
-  // 1단계도 못 사면 1단계와 그 비용을 흐리게 보여 준다. 최대 레벨이면 null(버튼 막힘)
+  // 1단계도 못 사면 1단계와 그 비용을 흐리게 보여 준다. 최대 레벨이면 null(버튼 막힘)이고 글자는 -
   const preview = previewPurchase(stat, level, amount, balance)
   const blocked = preview === null
-  const count = preview === null ? amount : preview.count
+  const count = preview === null ? 0 : preview.count
+  const label = preview === null ? '-' : `+${count}`
   const dimmed = preview !== null && !preview.affordable
 
   function handlePointerDown(event: PointerEvent<HTMLButtonElement>) {
@@ -148,7 +149,9 @@ export default function StatRow({ stat, level, balance, amount, onBuy }: Props) 
         type="button"
         className={`${styles.upgrade} ${dimmed ? styles.dim : ''}`}
         disabled={blocked}
-        aria-label={`${segment.name} ${count}단계 강화`}
+        aria-label={
+          preview === null ? `${segment.name} 최대 레벨` : `${segment.name} ${count}단계 강화`
+        }
         data-testid={`upgrade-${stat.id}`}
         onPointerDown={handlePointerDown}
         onPointerUp={stop}
@@ -157,7 +160,7 @@ export default function StatRow({ stat, level, balance, amount, onBuy }: Props) 
         onLostPointerCapture={stop}
         onKeyDown={handleKeyDown}
       >
-        +{count}
+        {label}
       </button>
       <span className={styles.statCost} data-testid={`cost-${stat.id}`}>
         {preview === null ? (
