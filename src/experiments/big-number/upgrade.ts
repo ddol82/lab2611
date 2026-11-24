@@ -5,6 +5,7 @@ import {
   compare,
   divide,
   fromNumber,
+  fromParts,
   isLimit,
   multiply,
   power,
@@ -72,16 +73,16 @@ export function stepsLeft(stat: StatSpec, level: number): number {
 }
 
 /**
- * 레벨 level 까지 올린 결과의 고정 공격력(공격력 강화 계열): 티어마다 그 티어에서 올린 레벨 × 티어의 `power` 를 더한다.
+ * 레벨 level 까지 올린 결과의 효과 합(공격력 강화는 고정 공격력, 공격속도 강화는 공격속도 계수): 티어마다 그 티어에서 올린 레벨 × 티어의 `perLevel` 을 더한다.
  * 티어가 없는 스탯은 레벨 하나가 1 이다.
  */
-export function powerOf(stat: StatSpec, level: number): number {
+export function bonusOf(stat: StatSpec, level: number): number {
   if (stat.tiers === undefined) return level
   let total = 0
   let start = 0
   for (const tier of stat.tiers) {
     const done = Math.min(Math.max(level - start, 0), tier.maxLevel)
-    total += done * tier.power
+    total += done * tier.perLevel
     start += tier.maxLevel
   }
   return total
@@ -96,7 +97,7 @@ const SMALL_COUNT = 64
  * (기본 + k) × 비율^local − k 꼴로 쓰면 local 이 작을 때 큰 두 수를 빼서 오차가 커지고, 처음 비용 10 이 10.000000000000009 가 된다.
  * (비율^local − 1) ÷ (비율 − 1) 은 두 쪽의 같은 오차가 서로 지워져서 local = 0 이면 정확히 0, 1 이면 정확히 1 이다.
  */
-function localCost(pricing: Pricing, local: number): Big {
+export function localCost(pricing: Pricing, local: number): Big {
   const growth = power(fromNumber(pricing.ratio), local)
   const grown = multiply(pricing.baseCost, growth)
   const added = pricing.costAdd ?? 0
@@ -104,6 +105,16 @@ function localCost(pricing: Pricing, local: number): Big {
   const ratio = fromNumber(pricing.ratio)
   const series = divide(subtract(growth, ONE), subtract(ratio, ONE))
   return add(grown, multiply(fromNumber(added), series))
+}
+
+/**
+ * 다음 티어의 처음 비용: 앞 티어 마지막 단계(맨 끝 레벨 직전)의 비용 `last` 의 가수에 자리를 하나 더하고(0 을 붙임)
+ * 값을 내려 1·10·100 으로 맞춘다. 가수가 한 자리면 10, 두 자리면 100, 세 자리면 1000(= 다음 단위의 1.00).
+ * 예: 2.27V → 10.00V, 20.95B → 100.00B, 842.59F → 1.00G, 309.26G → 1.00H.
+ */
+export function startAfter(last: Big): Big {
+  const digits = String(Math.floor(last.mantissa)).length
+  return fromParts(10 ** digits, last.exponent)
 }
 
 /** 레벨 level 에서 한 단계 올리는 비용: 그 레벨이 속한 구간의 곡선에서, 구간의 처음부터 센 레벨로 구한다 */

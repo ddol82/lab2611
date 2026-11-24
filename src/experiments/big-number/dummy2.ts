@@ -15,6 +15,9 @@ import type { Hit } from './combat.ts'
 
 /** 레벨 1 의 체력 */
 export const DUMMY2_BASE_HEALTH = 100
+
+/** 보상: 깬 레벨의 체력 × 이 비율. 직접 바꿔 가며 실험하는 값이다 */
+export const DUMMY2_REWARD_RATE = 0.4
 /** 레벨이 오를 때마다 늘어나는 체력 */
 export const DUMMY2_STEP = 9
 
@@ -50,11 +53,16 @@ function clearedDamage(health: Big, count: Big): Big {
  * 딱 경계에서 k 가 1 어긋나도 따로 바로잡지 않는다(다음 타에서 사라짐).
  * 레벨이 클수록 합 공식의 오차가 커져서 남은 값이 음수이거나 새 레벨의 체력 이상으로 나올 수 있다(총피해의 1e-16 배쯤이 오차).
  * 그런 값은 믿을 수 없으니 0 으로 둔다(자세한 조건은 아래 `unknown`).
+ * `cleared` 는 이번에 깬 레벨 수(못 깼으면 0)이고, 보상을 셀 때 쓴다.
  */
-export function applyDamage2(level: Big, taken: Big, damage: Big): { level: Big; taken: Big } {
+export function applyDamage2(
+  level: Big,
+  taken: Big,
+  damage: Big,
+): { level: Big; taken: Big; cleared: Big } {
   const health = dummy2Health(level)
   const total = add(taken, damage)
-  if (compare(total, health) < 0) return { level, taken: total }
+  if (compare(total, health) < 0) return { level, taken: total, cleared: ZERO }
 
   const b = subtract(health, fromNumber(DUMMY2_STEP / 2))
   const root = power(add(multiply(b, b), multiply(fromNumber(2 * DUMMY2_STEP), total)), 0.5)
@@ -68,7 +76,7 @@ export function applyDamage2(level: Big, taken: Big, damage: Big): { level: Big;
   const noise = multiply(total, fromNumber(RESULT_NOISE))
   const unknown =
     compare(rest, ZERO) < 0 || (compare(rest, dummy2Health(next)) >= 0 && compare(rest, noise) <= 0)
-  return { level: next, taken: unknown ? ZERO : rest }
+  return { level: next, taken: unknown ? ZERO : rest, cleared: count }
 }
 
 export interface Dummy2 {
@@ -85,14 +93,41 @@ export function newDummy2(): Dummy2 {
   return { level: ONE, taken: ZERO, totalDamage: ZERO, hits: 0, last: null }
 }
 
-/** 한 타를 맞은 더미2. 원래 값은 바꾸지 않는다 */
-export function hitDummy2(dummy: Dummy2, hit: Hit): Dummy2 {
+/**
+ * 깬 레벨들의 보상: `level` 부터 `count` 개 레벨의 체력을 모두 더한 값 × 비율. 체력의 합은 깨는 데 드는 피해(`clearedDamage`)와 같다.
+ * 깬 레벨이 없으면 0. 비율은 인수로 받아서 검사가 설정 값에 묶이지 않는다(생략하면 `DUMMY2_REWARD_RATE`).
+ */
+export function dummy2Reward(level: Big, count: Big, rate: number = DUMMY2_REWARD_RATE): Big {
+  if (compare(count, ZERO) <= 0) return ZERO
+  return multiply(fromNumber(rate), clearedDamage(dummy2Health(level), count))
+}
+
+/** 한 타를 맞은 더미2와 이번에 깬 레벨 수. 원래 값은 바꾸지 않는다 */
+function strike2(dummy: Dummy2, hit: Hit): { dummy: Dummy2; cleared: Big } {
   const next = applyDamage2(dummy.level, dummy.taken, hit.damage)
   return {
-    level: next.level,
-    taken: next.taken,
-    totalDamage: add(dummy.totalDamage, hit.damage),
-    hits: dummy.hits + 1,
-    last: hit,
+    dummy: {
+      level: next.level,
+      taken: next.taken,
+      totalDamage: add(dummy.totalDamage, hit.damage),
+      hits: dummy.hits + 1,
+      last: hit,
+    },
+    cleared: next.cleared,
   }
+}
+
+/** 한 타를 맞은 더미2. 원래 값은 바꾸지 않는다 */
+export function hitDummy2(dummy: Dummy2, hit: Hit): Dummy2 {
+  return strike2(dummy, hit).dummy
+}
+
+/** 한 타를 맞은 더미2와, 이번 타로 깬 레벨들의 보상(못 깼으면 0). 원래 값은 바꾸지 않는다 */
+export function hitDummy2WithReward(
+  dummy: Dummy2,
+  hit: Hit,
+  rate: number = DUMMY2_REWARD_RATE,
+): { dummy: Dummy2; reward: Big } {
+  const { dummy: next, cleared } = strike2(dummy, hit)
+  return { dummy: next, reward: dummy2Reward(dummy.level, cleared, rate) }
 }

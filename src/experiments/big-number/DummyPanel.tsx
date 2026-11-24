@@ -9,6 +9,7 @@ import {
 } from '@/experiments/big-number/bigNumber'
 import BigText from '@/experiments/big-number/BigText'
 import type { Hit } from '@/experiments/big-number/combat'
+import { useAutoHit } from '@/experiments/big-number/useAutoHit'
 import styles from './BigNumber.module.css'
 
 interface Props {
@@ -26,13 +27,15 @@ interface Props {
   hits: number
   totalDamage: Big
   average: Big
+  /** 공격 간격(초): 치기 영역에 포인터를 올려 둔 동안 이만큼마다 한 타 친다 */
+  intervalSeconds: number
   /** 더미를 한 번 친다 */
   onHit(): void
   /** 이 더미만 처음 상태로 되돌린다 (강화와 재화, 다른 더미는 그대로) */
   onReset(): void
 }
 
-/** 더미 한 칸: 클릭하면 한 타가 들어가고, 체력과 레벨, 맞은 기록을 보여 준다 */
+/** 더미 한 칸: 치기 영역에 포인터를 올려 두면 일정 간격마다 한 타가 들어가고, 체력과 레벨, 맞은 기록을 보여 준다 */
 export default function DummyPanel({
   title,
   testId,
@@ -43,9 +46,11 @@ export default function DummyPanel({
   hits,
   totalDamage,
   average,
+  intervalSeconds,
   onHit,
   onReset,
 }: Props) {
+  const { gauge, bind } = useAutoHit(intervalSeconds, onHit)
   const left = subtract(health, taken)
   const remaining = compare(left, ZERO) < 0 ? ZERO : left
   const fraction = Math.min(1, Math.max(0, toNumber(divide(remaining, health))))
@@ -69,14 +74,14 @@ export default function DummyPanel({
       <p className={styles.dummyHealth} data-testid={`${testId}-health`}>
         <BigText value={remaining} /> / <BigText value={health} />
       </p>
-      <button
-        type="button"
-        className={styles.hitButton}
-        data-testid={`${testId}-hit`}
-        onClick={onHit}
-      >
-        더미 치기
-      </button>
+      <div className={styles.hitArea} data-testid={`${testId}-hit`} {...bind}>
+        <div
+          className={styles.hitGauge}
+          data-testid={`${testId}-gauge`}
+          style={{ width: `${gauge * 100}%` }}
+        />
+        <span className={styles.hitLabel}>더미 치기</span>
+      </div>
       <dl className={styles.record}>
         <div>
           <dt>마지막 피해</dt>

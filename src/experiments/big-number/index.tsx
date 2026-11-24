@@ -3,17 +3,27 @@ import { ZERO, add, type Big } from '@/experiments/big-number/bigNumber'
 import AmountPicker from '@/experiments/big-number/AmountPicker'
 import BigText from '@/experiments/big-number/BigText'
 import CombatPower from '@/experiments/big-number/CombatPower'
-import { levelsOf, rollHit } from '@/experiments/big-number/combat'
+import {
+  attackIntervalSeconds,
+  attackSpeedCoefOf,
+  levelsOf,
+  rollHit,
+} from '@/experiments/big-number/combat'
 import { DEFAULT_AMOUNT, STATS, type Amount } from '@/experiments/big-number/config'
 import DummyPanel from '@/experiments/big-number/DummyPanel'
 import {
   averageDamage,
   dummyHealth,
-  hitDummy,
+  hitDummyWithReward,
   newDummy,
   type Dummy,
 } from '@/experiments/big-number/dummy'
-import { dummy2Health, hitDummy2, newDummy2, type Dummy2 } from '@/experiments/big-number/dummy2'
+import {
+  dummy2Health,
+  hitDummy2WithReward,
+  newDummy2,
+  type Dummy2,
+} from '@/experiments/big-number/dummy2'
 import StatRow from '@/experiments/big-number/StatRow'
 import { planPurchase } from '@/experiments/big-number/upgrade'
 import Wallet from '@/experiments/big-number/Wallet'
@@ -66,22 +76,26 @@ export default function BigNumberExperiment() {
     return true
   }
 
-  /** 지금 능력치로 더미를 한 번 친다 */
+  /** 지금 능력치로 더미를 한 번 친다. 체력을 다 깎아 레벨이 오르면 그 보상이 재화에 들어온다 */
   function hit() {
     const current = latest.current
     const result = rollHit(levelsOf(current.levels), Math.random)
-    commit({ ...current, dummy: hitDummy(current.dummy, result) })
+    const struck = hitDummyWithReward(current.dummy, result)
+    commit({ ...current, dummy: struck.dummy, balance: add(current.balance, struck.reward) })
   }
 
-  /** 지금 능력치로 더미2를 한 번 친다 */
+  /** 지금 능력치로 더미2를 한 번 친다. 체력을 다 깎아 레벨이 오르면 그 보상이 재화에 들어온다 */
   function hit2() {
     const current = latest.current
     const result = rollHit(levelsOf(current.levels), Math.random)
-    commit({ ...current, dummy2: hitDummy2(current.dummy2, result) })
+    const struck = hitDummy2WithReward(current.dummy2, result)
+    commit({ ...current, dummy2: struck.dummy, balance: add(current.balance, struck.reward) })
   }
 
   const levels = levelsOf(game.levels)
   const { dummy, dummy2 } = game
+  // 공격 간격(초): 두 더미의 치기 영역이 이 간격마다 한 타 친다
+  const interval = attackIntervalSeconds(attackSpeedCoefOf(levels))
 
   return (
     <div className={styles.root}>
@@ -128,6 +142,7 @@ export default function BigNumberExperiment() {
             hits={dummy.hits}
             totalDamage={dummy.totalDamage}
             average={averageDamage(dummy)}
+            intervalSeconds={interval}
             onHit={hit}
             onReset={() => commit({ ...latest.current, dummy: newDummy() })}
           />
@@ -141,6 +156,7 @@ export default function BigNumberExperiment() {
             hits={dummy2.hits}
             totalDamage={dummy2.totalDamage}
             average={averageDamage(dummy2)}
+            intervalSeconds={interval}
             onHit={hit2}
             onReset={() => commit({ ...latest.current, dummy2: newDummy2() })}
           />

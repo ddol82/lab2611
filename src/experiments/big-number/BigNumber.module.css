@@ -483,24 +483,35 @@
   overflow-wrap: anywhere;
 }
 
-.hitButton {
+.hitArea {
+  position: relative;
+  overflow: hidden;
   padding: 18px 12px;
-  font-size: 1.1rem;
+  text-align: center;
+  font-size: 1rem;
   font-weight: 700;
-  background: var(--accent);
-  color: #0b0d14;
+  background: var(--bg);
+  color: var(--text);
   border: 1px solid var(--accent);
   border-radius: 10px;
-  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
-.hitButton:active {
-  transform: translateY(1px);
+/* 공격 게이지: 올려 둔 동안 차고, 가득 차면 한 타를 친다. 나가면 1초에 100% 속도로 빠진다 */
+.hitGauge {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  background: var(--accent);
+  opacity: 0.5;
+  pointer-events: none;
 }
 
-.hitButton:focus-visible {
-  outline: 2px solid var(--text);
-  outline-offset: 2px;
+.hitLabel {
+  position: relative;
+  pointer-events: none;
 }
 
 .record {

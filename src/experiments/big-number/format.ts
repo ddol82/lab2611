@@ -31,6 +31,22 @@ export function formatPermille(permille: number): string {
   return `${(permille / 10).toFixed(1)}%`
 }
 
+/** 초 단위 값의 글자 보정: 사람이 0.8 로 읽는 값이 내부 오차(0.79999…)로 0.799 가 되지 않게 한다 */
+const SECONDS_CORRECTION = 1e-12
+
+/**
+ * 초 단위 값을 소수점 셋째 자리까지 버림해서 글자로 쓴다. 끝의 0 은 지우고 단위는 붙이지 않는다(`0.1`, `0.999`, `1`).
+ * 0 이상의 값만 쓴다.
+ */
+export function formatSeconds(seconds: number): string {
+  const thousandths = Math.floor(seconds * 1000 * (1 + SECONDS_CORRECTION))
+  const whole = Math.floor(thousandths / 1000)
+  const fraction = String(thousandths % 1000)
+    .padStart(3, '0')
+    .replace(/0+$/, '')
+  return fraction === '' ? String(whole) : `${whole}.${fraction}`
+}
+
 /** `formatBig` 의 글자를 숫자 부분(부호 포함)과 단위 부분으로 나눈다. 1000 미만이면 단위는 빈 글자 */
 export function formatBigParts(x: Big): { number: string; unit: string } {
   if (x.mantissa === 0) return { number: '0', unit: '' }
