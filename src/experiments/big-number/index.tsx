@@ -136,6 +136,7 @@ export default function BigNumberExperiment() {
             title="더미1"
             testId="dummy"
             level={dummy.level}
+            levelKey={String(dummy.level)}
             health={dummyHealth(dummy.level)}
             taken={dummy.taken}
             last={dummy.last}
@@ -150,6 +151,7 @@ export default function BigNumberExperiment() {
             title="더미2"
             testId="dummy2"
             level={<BigText value={dummy2.level} />}
+            levelKey={`${dummy2.level.mantissa}e${dummy2.level.exponent}`}
             health={dummy2Health(dummy2.level)}
             taken={dummy2.taken}
             last={dummy2.last}

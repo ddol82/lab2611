@@ -17,9 +17,9 @@ import type { Hit } from './combat.ts'
 export const DUMMY2_BASE_HEALTH = 100
 
 /** 보상: 깬 레벨의 체력 × 이 비율. 직접 바꿔 가며 실험하는 값이다 */
-export const DUMMY2_REWARD_RATE = 0.4
+export const DUMMY2_REWARD_RATE = 0.6
 /** 레벨이 오를 때마다 늘어나는 체력 */
-export const DUMMY2_STEP = 9
+export const DUMMY2_STEP = 10
 
 /** 레벨 level(큰 수, 1 이상의 정수)의 체력: 100 + 증가량 × (level − 1) */
 export function dummy2Health(level: Big): Big {

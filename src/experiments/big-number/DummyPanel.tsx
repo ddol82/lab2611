@@ -20,6 +20,8 @@ interface Props {
   testId: string
   /** 레벨 표시 (더미1은 일반 숫자, 더미2는 큰 수) */
   level: ReactNode
+  /** 레벨이 바뀌었는지 알아볼 글자: 레벨이 같으면 같고 다르면 달라야 한다(흰 체력 막대가 레벨을 깰 때 100% 에서 다시 시작하는 데 쓴다) */
+  levelKey: string
   /** 지금 레벨의 전체 체력 */
   health: Big
   /** 이번 레벨에서 이미 입힌 피해 */
@@ -41,6 +43,7 @@ export default function DummyPanel({
   title,
   testId,
   level,
+  levelKey,
   health,
   taken,
   last,
@@ -55,7 +58,7 @@ export default function DummyPanel({
   const left = subtract(health, taken)
   const remaining = compare(left, ZERO) < 0 ? ZERO : left
   const fraction = Math.min(1, Math.max(0, toNumber(divide(remaining, health))))
-  const trail = useHealthTrail(fraction)
+  const trail = useHealthTrail(fraction, levelKey)
 
   return (
     <section className={`${styles.panel} ${styles.dummy}`} aria-label={title}>

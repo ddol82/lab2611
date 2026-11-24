@@ -95,7 +95,7 @@ export const STATS: readonly StatSpec[] = [
       effect: '공격력 +1',
       baseCost: fromParts(10),
       ratio: 1.01,
-      costAdd: 10,
+      costAdd: 5,
       maxLevel: 1000,
       perLevel: 1,
     },

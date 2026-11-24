@@ -41,3 +41,19 @@ export function stepTrail(trail: number, target: number, dt: number): number {
   if (!(dt > 0)) return trail
   return Math.max(target, trail - dt * TRAIL_DRAIN_PER_SECOND)
 }
+
+/**
+ * 체력 비율이 `previous` 에서 `fraction` 으로 바뀐 뒤의 흰 막대 비율.
+ * - 더미의 레벨이 바뀌었으면(`levelChanged`: 레벨을 깸, 초기화) 새 체력 비율이 이전보다 높든 낮든 흰 막대는 100% 에서 다시 시작해서
+ *   새 체력 비율까지 내려온다. 이월된 피해로 새 레벨이 이전보다 낮은 비율에서 시작해도 이전 위치에서 시작하지 않는다.
+ * - 레벨은 그대로인데 체력 비율이 올라갔으면(레벨 1 에서 초기화 등)도 100% 에서 다시 시작한다.
+ * - 체력이 줄었거나 같으면 흰 막대는 그대로다(내려오는 것은 `stepTrail`).
+ */
+export function trailAfterChange(
+  trail: number,
+  previous: number,
+  fraction: number,
+  levelChanged: boolean,
+): number {
+  return levelChanged || fraction > previous ? 1 : trail
+}

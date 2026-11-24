@@ -93,7 +93,13 @@ import {
   stepCost,
 } from './upgrade.ts'
 import { MAX_TIER, TIERS, tierInfo, tierOf } from './tiers.ts'
-import { GAUGE_DRAIN_PER_SECOND, TRAIL_DRAIN_PER_SECOND, stepGauge, stepTrail } from './gauge.ts'
+import {
+  GAUGE_DRAIN_PER_SECOND,
+  TRAIL_DRAIN_PER_SECOND,
+  stepGauge,
+  stepTrail,
+  trailAfterChange,
+} from './gauge.ts'
 import { fxAfter, type Fx } from './upgradeFx.ts'
 import { MAX_EXPONENT, UNIT_LETTERS, unitIndex, unitName } from './units.ts'
 
@@ -1006,8 +1012,6 @@ check('config: 공격력 강화의 티어 — 초급부터 초월까지 열한 �
     equal(tiers[i].perLevel, perLevel, `${prefix} 레벨당 효과`)
   })
   same(tiers[0].baseCost, 10, 0)
-  equal(tiers[0].costAdd, 10, '초급만 더하는 값이 있음')
-  tiers.slice(1).forEach((tier) => equal(tier.costAdd, undefined, `${tier.prefix} 더하는 값 없음`))
   // 모든 티어의 마지막 단계 비용이 한계 아래여야 한다(처음 비용은 규칙으로 자동 계산: 아래 `tieredStat`·`startAfter` 검사)
   let start = 0
   tiers.forEach((tier) => {
@@ -1253,27 +1257,34 @@ check('upgrade: segmentOf — 레벨이 속한 구간과 그 이름·범위', ()
   equal(amplify.end, 10000)
 })
 
-check('upgrade: 초급 공격력 강화 비용은 다음 = 이전 × 1.01 + 10 (처음 10)', () => {
-  const attack = STATS[0]
-  same(stepCost(attack, 0), 10, 0)
-  equal(formatBig(stepCost(attack, 1)), '20.10')
-  equal(formatBig(stepCost(attack, 2)), '30.30')
-  let expected = 10
-  for (let level = 0; level < 1000; level++) {
-    nearly(stepCost(attack, level), expected, 1e-11, `초급 ${level}`)
-    expected = expected * 1.01 + 10
-  }
-  equal(formatBig(stepCost(attack, 999)), '20.95B', '초급 마지막 단계(999 → 1000) 비용')
-})
+check(
+  'upgrade: 초급 공격력 강화 비용은 다음 = 이전 × 배율 + 더하는 값 (처음 비용부터, 설정 값을 따름)',
+  () => {
+    const attack = STATS[0]
+    const first = attackTier(0)
+    const add = first.costAdd ?? 0
+    // 처음 비용은 오차 없이 정확해야 한다(내부 오차로 10 이 9.99 로 보이지 않게)
+    same(stepCost(attack, 0), first.baseCost.mantissa, first.baseCost.exponent, '처음 비용')
+    let expected = toNumber(first.baseCost)
+    for (let level = 0; level < first.maxLevel; level++) {
+      nearly(stepCost(attack, level), expected, 1e-11, `초급 ${level}`)
+      expected = expected * first.ratio + add
+    }
+  },
+)
 
-check('upgrade: 중급 공격력 강화 비용은 처음 100.00B, 레벨마다 × 1.012', () => {
+check('upgrade: 중급 공격력 강화 비용은 처음 비용에서 레벨마다 × 배율 (설정 값을 따름)', () => {
   const attack = STATS[0]
-  equal(formatBig(stepCost(attack, 1000)), '100.00B', '중급 처음')
-  equal(formatBig(stepCost(attack, 1001)), '101.20B', '중급 한 단계 뒤')
-  const start = toNumber(stepCost(attack, 1000))
-  const span = attackTier(1).maxLevel
+  const second = attackTier(1)
+  const start = toNumber(stepCost(attack, TIER_ENDS[0]))
+  const span = second.maxLevel
   for (const local of [0, 1, 10, 100, span - 1]) {
-    nearly(stepCost(attack, 1000 + local), start * 1.012 ** local, 1e-11, `중급 ${local}`)
+    nearly(
+      stepCost(attack, TIER_ENDS[0] + local),
+      start * second.ratio ** local,
+      1e-11,
+      `중급 ${local}`,
+    )
   }
   assert(!isLimit(stepCost(attack, TIER_ENDS[1] - 1)), '중급 마지막 단계도 한계가 아님')
 })
@@ -1305,8 +1316,6 @@ check(
         assert(error <= 1e-15, `레벨 ${level} +${count}: 오차 ${error}`)
       }
     }
-    equal(formatBig(costOf(attack, 0, 2)), '30.10')
-    equal(formatBig(costOf(attack, 0, 3)), '60.40')
   },
 )
 
@@ -1976,12 +1985,30 @@ check(
   },
 )
 
+check('trail: stepTrail 은 체력이 같거나 더 높으면 체력 선에 맞추고 그 아래로는 안 내려감', () => {
+  equal(stepTrail(0.5, 0.5, 0.1), 0.5, '같음')
+  equal(stepTrail(0.3, 1, 0.016), 1, '체력이 더 높으면 체력 선으로')
+  equal(stepTrail(0, 0.7, 0), 0.7, '시간이 0 이어도')
+})
+
+check('trail: 레벨이 바뀌면(체력 비율이 올라가든 내려가든) 흰 막대는 100% 에서 다시 시작', () => {
+  // 이월된 피해로 새 레벨의 체력이 이전보다 더 낮은 비율에서 시작해도 100% 에서 시작해야 한다
+  equal(trailAfterChange(0.9, 0.9, 0.5, true), 1, '레벨을 깼는데 체력 비율은 90% → 50%')
+  equal(trailAfterChange(0.05, 0.05, 0.8, true), 1, '5% → 80%')
+  equal(trailAfterChange(0.3, 0.3, 1, true), 1, '가득 참')
+  equal(trailAfterChange(0.4, 0.4, 0.4, true), 1, '비율이 같아도 레벨이 바뀌면')
+})
+
 check(
-  'trail: 체력이 같거나 늘면(레벨이 올라 체력이 가득 참 등) 흰 막대는 바로 체력을 따라감',
+  'trail: 레벨은 그대로인데 체력 비율이 올라가면(더미 초기화) 100%, 줄거나 같으면 그대로',
   () => {
-    equal(stepTrail(0.5, 0.5, 0.1), 0.5, '같음')
-    equal(stepTrail(0.3, 1, 0.016), 1, '체력이 가득 차면 바로')
-    equal(stepTrail(0, 0.7, 0), 0.7, '시간이 0 이어도 올라감')
+    equal(trailAfterChange(0.9, 0.2, 0.25, false), 1, '올라감')
+    equal(
+      trailAfterChange(0.7, 0.9, 0.6, false),
+      0.7,
+      '체력이 줄면 흰 막대는 그대로(내려오는 건 stepTrail)',
+    )
+    equal(trailAfterChange(0.4, 0.4, 0.4, false), 0.4, '같으면 그대로')
   },
 )
 
@@ -2186,27 +2213,27 @@ check('dummy: 성장 비율 상수 두 개가 서로 맞음', () => {
   )
 })
 
-check('dummy: 체력 = 100 × 성장^(레벨−1)', () => {
-  equal(formatBig(dummyHealth(1)), '100')
+check('dummy: 체력 = 기본 체력 × 성장^(레벨−1)', () => {
+  equal(formatBig(dummyHealth(1)), formatBig(fromNumber(DUMMY_BASE_HEALTH)))
   for (const level of [2, 3, 10, 100]) {
     nearly(dummyHealth(level), healthAt(level), 1e-12, `레벨 ${level}`)
   }
 })
 
 check('dummy: 클리어 못 하면 쌓이기만 함', () => {
-  const first = applyDamage(1, ZERO, fromNumber(99.99))
+  const first = applyDamage(1, ZERO, fromNumber(DUMMY_BASE_HEALTH - 0.01))
   equal(first.level, 1)
-  nearly(first.taken, 99.99, 1e-15, '99.99')
+  nearly(first.taken, DUMMY_BASE_HEALTH - 0.01, 1e-15, '체력보다 0.01 모자란 피해')
   const again = applyDamage(first.level, first.taken, ZERO)
   equal(again.level, 1)
-  nearly(again.taken, 99.99, 1e-15, '피해 0')
+  nearly(again.taken, DUMMY_BASE_HEALTH - 0.01, 1e-15, '피해 0')
 })
 
 check('dummy: 체력만큼이면 클리어(남는 피해 0)', () => {
-  const exact = applyDamage(1, ZERO, fromNumber(100))
+  const exact = applyDamage(1, ZERO, fromNumber(DUMMY_BASE_HEALTH))
   equal(exact.level, 2)
   same(exact.taken, 0, 0)
-  const rest = applyDamage(1, fromNumber(99.5), fromNumber(0.5))
+  const rest = applyDamage(1, fromNumber(DUMMY_BASE_HEALTH - 0.5), fromNumber(0.5))
   equal(rest.level, 2)
   same(rest.taken, 0, 0)
 })
@@ -2266,20 +2293,21 @@ check('dummy: 큰 피해도 한 번에 계산', () => {
 })
 
 check('dummy: 상태 갱신', () => {
+  const H = DUMMY_BASE_HEALTH
   const fresh = newDummy()
   equal(fresh.level, 1)
   equal(fresh.hits, 0)
   equal(fresh.last, null)
   same(averageDamage(fresh), 0, 0)
-  const once = hitDummy(fresh, hitOf(100))
+  const once = hitDummy(fresh, hitOf(H)) // 레벨 1 의 체력만큼
   equal(once.level, 2)
   equal(once.hits, 1)
-  nearly(once.totalDamage, 100, 1e-15, '누적 100')
+  nearly(once.totalDamage, H, 1e-15, '누적')
   const twice = hitDummy(once, hitOf(50, 1))
   equal(twice.hits, 2)
-  nearly(twice.totalDamage, 150, 1e-15, '누적 150')
+  nearly(twice.totalDamage, H + 50, 1e-15, '누적')
   assert(twice.last !== null && twice.last.crits === 1, '마지막이 치명타 1번')
-  nearly(averageDamage(twice), 75, 1e-15, '평균')
+  nearly(averageDamage(twice), (H + 50) / 2, 1e-15, '평균')
   equal(fresh.level, 1) // 입력은 바뀌지 않음
   equal(once.hits, 1)
 })
@@ -2551,21 +2579,22 @@ check('reward: 더미1 보상 — 성장이 1 이면 레벨마다 같아서 기�
 })
 
 check('reward: 더미2 보상 — 레벨 체력 × 비율, 여러 레벨은 체력의 합 × 비율', () => {
-  const hp = (level: number) => 9 * level + 91 // DUMMY2_STEP 9, 기본 체력 100
-  nearly(dummy2Reward(ONE, ONE, 0.4), 40, 1e-14, '레벨 1: 100 × 0.4')
+  const hp = (level: number) => DUMMY2_BASE_HEALTH + DUMMY2_STEP * (level - 1)
+  nearly(dummy2Reward(ONE, ONE, 0.4), 0.4 * hp(1), 1e-14, '레벨 1')
   nearly(dummy2Reward(fromNumber(3), fromNumber(2), 0.4), 0.4 * (hp(3) + hp(4)), 1e-14, '레벨 3~4')
   same(dummy2Reward(fromNumber(9), ZERO, 0.4), 0, 0, '넘은 레벨이 없으면 0')
-  nearly(dummy2Reward(ONE, ONE, 2.5), 250, 1e-14, '비율 2.5')
+  nearly(dummy2Reward(ONE, ONE, 2.5), 2.5 * hp(1), 1e-14, '비율 2.5')
 })
 
 check('reward: 더미2 보상은 한 레벨씩 더한 합과 같음 (레벨·개수·비율 임의 300개)', () => {
+  const hp = (level: number) => DUMMY2_BASE_HEALTH + DUMMY2_STEP * (level - 1)
   const rng = mulberry32(2627)
   for (let i = 0; i < 300; i++) {
     const level = 1 + Math.floor(rng() * 1e6)
     const count = 1 + Math.floor(rng() * 50)
     const rate = [0.1, 0.4, 1, 3][Math.floor(rng() * 4)]
     let sum = 0
-    for (let k = 0; k < count; k++) sum += 9 * (level + k) + 91
+    for (let k = 0; k < count; k++) sum += hp(level + k)
     nearly(
       dummy2Reward(fromNumber(level), fromNumber(count), rate),
       sum * rate,
@@ -2576,15 +2605,17 @@ check('reward: 더미2 보상은 한 레벨씩 더한 합과 같음 (레벨·개
 })
 
 check('reward: 더미1 — 체력을 다 깎아 레벨이 오를 때 보상, 못 깎으면 0', () => {
+  // 체력은 실제 설정(DUMMY_BASE_HEALTH)을 따르고, 보상은 인수로 값을 직접 넣는다
+  const H = DUMMY_BASE_HEALTH
   const fresh = newDummy()
-  const miss = hitDummyWithReward(fresh, hitOf(99), 100, 1.5)
+  const miss = hitDummyWithReward(fresh, hitOf(H - 1), 100, 1.5)
   equal(miss.dummy.level, 1)
   same(miss.reward, 0, 0, '체력이 남으면 보상 없음')
-  const clear = hitDummyWithReward(fresh, hitOf(100), 100, 1.5)
+  const clear = hitDummyWithReward(fresh, hitOf(H), 100, 1.5)
   equal(clear.dummy.level, 2)
   nearly(clear.reward, 100, 1e-14, '레벨 1 을 깸')
-  // 이미 99.5 입은 더미에 0.5 → 레벨 1 을 깸
-  const almost = { ...fresh, taken: fromNumber(99.5) }
+  // 이미 H − 0.5 입은 더미에 0.5 → 레벨 1 을 깸
+  const almost = { ...fresh, taken: fromNumber(H - 0.5) }
   nearly(
     hitDummyWithReward(almost, hitOf(0.5), 100, 1.5).reward,
     100,
@@ -2598,23 +2629,25 @@ check('reward: 더미1 — 체력을 다 깎아 레벨이 오를 때 보상, 못
   equal(two.dummy.level, 3)
   nearly(two.reward, 250, 1e-13, '레벨 1, 2 를 한꺼번에 깸')
   // hitDummy 와 같은 더미 상태
-  const plain = hitDummy(fresh, hitOf(100))
+  const plain = hitDummy(fresh, hitOf(H))
   equal(clear.dummy.level, plain.level)
   equal(clear.dummy.hits, plain.hits)
   equal(fresh.level, 1, '입력은 바뀌지 않음')
 })
 
 check('reward: 더미2 — 체력을 다 깎아 레벨이 오를 때 보상, 못 깎으면 0', () => {
+  // 체력은 실제 설정(기본 체력과 증가량)을 따르고, 보상 비율은 인수로 값을 직접 넣는다
+  const hp = (level: number) => DUMMY2_BASE_HEALTH + DUMMY2_STEP * (level - 1)
   const fresh = newDummy2()
-  const miss = hitDummy2WithReward(fresh, hitOf(99), 0.4)
+  const miss = hitDummy2WithReward(fresh, hitOf(hp(1) - 1), 0.4)
   same(miss.reward, 0, 0, '체력이 남으면 보상 없음')
-  const clear = hitDummy2WithReward(fresh, hitOf(100), 0.4)
+  const clear = hitDummy2WithReward(fresh, hitOf(hp(1)), 0.4)
   nearly(clear.dummy.level, 2, 1e-15)
-  nearly(clear.reward, 40, 1e-14, '레벨 1 체력 100 × 0.4')
-  const two = hitDummy2WithReward(fresh, hitOf(100 + 109 + 1), 0.4) // 레벨 1(100) + 레벨 2(109) 를 깸
+  nearly(clear.reward, 0.4 * hp(1), 1e-14, '레벨 1 체력 × 0.4')
+  const two = hitDummy2WithReward(fresh, hitOf(hp(1) + hp(2) + 1), 0.4) // 레벨 1, 2 를 깸
   nearly(two.dummy.level, 3, 1e-15)
-  nearly(two.reward, 0.4 * (100 + 109), 1e-13, '레벨 1, 2 를 한꺼번에 깸')
-  const plain = hitDummy2(fresh, hitOf(100))
+  nearly(two.reward, 0.4 * (hp(1) + hp(2)), 1e-13, '레벨 1, 2 를 한꺼번에 깸')
+  const plain = hitDummy2(fresh, hitOf(hp(1)))
   assert(compare(clear.dummy.level, plain.level) === 0, '같은 더미 상태')
 })
 
