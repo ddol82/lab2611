@@ -93,7 +93,7 @@ import {
   stepCost,
 } from './upgrade.ts'
 import { MAX_TIER, TIERS, tierInfo, tierOf } from './tiers.ts'
-import { GAUGE_DRAIN_PER_SECOND, stepGauge } from './gauge.ts'
+import { GAUGE_DRAIN_PER_SECOND, TRAIL_DRAIN_PER_SECOND, stepGauge, stepTrail } from './gauge.ts'
 import { fxAfter, type Fx } from './upgradeFx.ts'
 import { MAX_EXPONENT, UNIT_LETTERS, unitIndex, unitName } from './units.ts'
 
@@ -1961,6 +1961,48 @@ check('gauge: 올렸다 빼기를 반복해도 공짜 타가 나오지 않음 (�
   }
   equal(hits, 0, '한 번도 가득 차지 못함')
 })
+
+// ---- 체력 줄어드는 흰 막대 ----
+check(
+  'trail: 체력이 줄면 흰 막대는 초당 1.0(1초에 100%)씩 따라 내려오고 체력 아래로는 안 내려감',
+  () => {
+    equal(TRAIL_DRAIN_PER_SECOND, 1)
+    assert(Math.abs(stepTrail(1, 0, 0.25) - 0.75) < 1e-12, '0.25초에 25%')
+    assert(Math.abs(stepTrail(1, 0, 0.5) - 0.5) < 1e-12, '0.5초에 50%')
+    equal(stepTrail(1, 0, 1), 0, '1초에 모두')
+    equal(stepTrail(1, 0, 3), 0, '0 아래로는 안 내려감')
+    equal(stepTrail(0.9, 0.8, 0.5), 0.8, '체력 선에서 멈춤')
+    assert(Math.abs(stepTrail(0.9, 0.2, 0.05) - 0.85) < 1e-12, '체력이 한참 아래여도 속도는 같음')
+  },
+)
+
+check(
+  'trail: 체력이 같거나 늘면(레벨이 올라 체력이 가득 참 등) 흰 막대는 바로 체력을 따라감',
+  () => {
+    equal(stepTrail(0.5, 0.5, 0.1), 0.5, '같음')
+    equal(stepTrail(0.3, 1, 0.016), 1, '체력이 가득 차면 바로')
+    equal(stepTrail(0, 0.7, 0), 0.7, '시간이 0 이어도 올라감')
+  },
+)
+
+check('trail: 시간이 0 이하이거나 숫자가 아니면 내려오지 않음', () => {
+  for (const dt of [0, -1, Number.NaN]) equal(stepTrail(0.9, 0.2, dt), 0.9, `dt ${dt}`)
+})
+
+check(
+  'trail: 60프레임으로 1초 동안 내려오면 100%에서 0 까지, 중간에 체력이 더 줄어도 이어서 내려옴',
+  () => {
+    let trail = 1
+    for (let i = 0; i < 60; i++) trail = stepTrail(trail, 0, 1 / 60)
+    assert(trail < 1e-9, `1초 뒤 ${trail}`)
+    // 흰 막대 0.8 → 체력이 0.6 으로 줄었다가 0.3 으로 더 줄면 현재 위치에서 계속 내려옴
+    let t = 0.8
+    for (let i = 0; i < 6; i++) t = stepTrail(t, 0.6, 1 / 60) // 0.1초: 0.7
+    assert(Math.abs(t - 0.7) < 1e-9, `0.1초 뒤 ${t}`)
+    for (let i = 0; i < 6; i++) t = stepTrail(t, 0.3, 1 / 60) // 0.1초 더: 0.6
+    assert(Math.abs(t - 0.6) < 1e-9, `0.2초 뒤 ${t}`)
+  },
+)
 
 check('combat: 능력치는 레벨이 오를수록 줄지 않음', () => {
   const keys = ['attack', 'amplify', 'critChance', 'critDamage', 'infinite', 'ultimate'] as const

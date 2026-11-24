@@ -10,6 +10,7 @@ import {
 import BigText from '@/experiments/big-number/BigText'
 import type { Hit } from '@/experiments/big-number/combat'
 import { useAutoHit } from '@/experiments/big-number/useAutoHit'
+import { useHealthTrail } from '@/experiments/big-number/useHealthTrail'
 import styles from './BigNumber.module.css'
 
 interface Props {
@@ -54,6 +55,7 @@ export default function DummyPanel({
   const left = subtract(health, taken)
   const remaining = compare(left, ZERO) < 0 ? ZERO : left
   const fraction = Math.min(1, Math.max(0, toNumber(divide(remaining, health))))
+  const trail = useHealthTrail(fraction)
 
   return (
     <section className={`${styles.panel} ${styles.dummy}`} aria-label={title}>
@@ -69,6 +71,12 @@ export default function DummyPanel({
         aria-valuemax={100}
         aria-valuenow={Math.round(fraction * 100)}
       >
+        {/* 체력 막대 아래에 깔린 흰 막대: 체력이 줄면 그 자리에 남아 있다가 1초에 100% 속도로 따라 내려온다 */}
+        <div
+          className={styles.barTrail}
+          data-testid={`${testId}-trail`}
+          style={{ width: `${trail * 100}%` }}
+        />
         <div className={styles.barFill} style={{ width: `${fraction * 100}%` }} />
       </div>
       <p className={styles.dummyHealth} data-testid={`${testId}-health`}>

@@ -27,3 +27,17 @@ export function stepGauge(
   const next = gauge + gain
   return next >= 1 ? { gauge: next - 1, hit: true } : { gauge: next, hit: false }
 }
+
+/** 체력 막대 아래의 흰 막대가 줄어드는 속도: 초당 1.0(1초에 100%) */
+export const TRAIL_DRAIN_PER_SECOND = 1
+
+/**
+ * 체력이 줄 때 따라 내려오는 흰 막대의 비율(0~1)을 `dt` 초 진행한다. 체력 막대는 바로 줄고, 흰 막대는 `TRAIL_DRAIN_PER_SECOND` 씩
+ * 천천히 내려와서 체력 막대에 닿으면 멈춘다. 체력이 흰 막대와 같거나 더 높으면(레벨이 올라 체력이 가득 참 등) 바로 체력을 따라간다.
+ * `dt` 가 0 이하이거나 숫자가 아니면 내려오지 않는다. 입력은 바꾸지 않는다.
+ */
+export function stepTrail(trail: number, target: number, dt: number): number {
+  if (target >= trail) return target
+  if (!(dt > 0)) return trail
+  return Math.max(target, trail - dt * TRAIL_DRAIN_PER_SECOND)
+}
