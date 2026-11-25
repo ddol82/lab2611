@@ -1,4 +1,12 @@
-import { DARK_FEATHER_START, FADE_INNER, FADE_OUTER, HOLE_DARKNESS, HOLE_HALO } from './hole.ts'
+import {
+  DARK_FEATHER_START,
+  FADE_INNER,
+  FADE_OUTER,
+  HOLE_DARKNESS,
+  HOLE_GLOW,
+  HOLE_HALO,
+  holeQuadExtent,
+} from './hole.ts'
 import { LENS_EINSTEIN, MAX_MAGNIFICATION } from './lens.ts'
 import type { UpdateMode } from './metrics.ts'
 
@@ -108,8 +116,8 @@ uniform float uAspect; // 가로 ÷ 세로
 out vec2 vLocal;
 void main() {
   vec2 corner = vec2(float(gl_VertexID & 1), float((gl_VertexID >> 1) & 1)) * 2.0 - 1.0;
-  vec2 ndc = uHole.xy + corner * vec2(uHole.w / uAspect, uHole.w) * ${glsl(HOLE_HALO)};
-  vLocal = corner * ${glsl(HOLE_HALO)};
+  vec2 ndc = uHole.xy + corner * vec2(uHole.w / uAspect, uHole.w) * ${glsl(holeQuadExtent(HOLE_GLOW))};
+  vLocal = corner * ${glsl(holeQuadExtent(HOLE_GLOW))};
   gl_Position = vec4(ndc, 0.0, 1.0);
 }`
 
@@ -124,8 +132,8 @@ in vec2 vLocal;
 out vec4 outColor;
 void main() {
   float d = length(vLocal);
-  if (d >= ${glsl(HOLE_HALO)}) discard;
+  if (d >= ${glsl(holeQuadExtent(HOLE_GLOW))}) discard;
   float dark = (1.0 - smoothstep(${glsl(DARK_FEATHER_START)}, 1.0, d)) * ${glsl(HOLE_DARKNESS)};
   float ring = smoothstep(0.7, 1.0, d) * (1.0 - smoothstep(1.0, ${glsl(HOLE_HALO)}, d));
-  outColor = vec4(vec3(1.0, 0.6, 0.3) * ring * 0.14, dark);
+  outColor = vec4(vec3(1.0, 0.6, 0.3) * ring * ${glsl(HOLE_GLOW)}, dark);
 }`

@@ -21,6 +21,19 @@ export const FADE_INNER = 0.55
 export const FADE_OUTER = 1.1
 /** 블랙홀 둘레의 따뜻한 빛무리가 닿는 거리(구 반지름의 몇 배) */
 export const HOLE_HALO = 1.4
+/**
+ * 블랙홀 둘레 빛무리(갈색 고리)의 세기(0~1). 0 이면 고리를 그리지 않아서 블랙홀의 위치가 어두운 얼룩으로만 보인다.
+ * 이전에는 0.14 였다(고리를 다시 보려면 그 값으로 되돌린다).
+ */
+export const HOLE_GLOW = 0
+
+/**
+ * 블랙홀을 그리는 사각형의 크기(구 반지름의 몇 배). 빛무리가 없으면(`glow` 가 0) 어두운 구만 그리면 되므로 구 크기(1)까지만 그려서
+ * 픽셀 수를 아끼고, 빛무리가 있으면 빛무리가 닿는 곳(`HOLE_HALO`)까지 그린다.
+ */
+export function holeQuadExtent(glow: number): number {
+  return glow > 0 ? HOLE_HALO : 1
+}
 
 /** 블랙홀이 화면에서 차지하는 자리: 중심(클립 공간 → 화면 좌표 −1~1), 깊이 `w`, 세로·가로 반지름(화면 좌표) */
 export interface HoleScreen {

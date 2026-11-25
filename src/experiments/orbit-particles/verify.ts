@@ -18,7 +18,16 @@ import {
   zoomCamera,
   type Mat4,
 } from './camera.ts'
-import { FADE_INNER, FADE_OUTER, HOLE_DARKNESS, HOLE_HALO, holeRadius, holeScreen } from './hole.ts'
+import {
+  FADE_INNER,
+  FADE_OUTER,
+  HOLE_DARKNESS,
+  HOLE_GLOW,
+  HOLE_HALO,
+  holeQuadExtent,
+  holeRadius,
+  holeScreen,
+} from './hole.ts'
 import { LENS_EINSTEIN, MAX_MAGNIFICATION, lensImages } from './lens.ts'
 import {
   COUNT_STEPS,
@@ -681,6 +690,18 @@ check(
     assert(FADE_INNER > 0 && FADE_INNER < FADE_OUTER, `가려짐 구간 ${FADE_INNER} ~ ${FADE_OUTER}`)
     assert(FADE_OUTER <= HOLE_HALO, '가려짐은 빛무리 안에서 끝남')
     assert(HOLE_HALO > 1, '빛무리는 구 반지름보다 바깥까지')
+  },
+)
+
+check(
+  'hole: 빛무리(갈색 고리) 세기는 0~1 이고, 0 이면 그리는 사각형이 구 크기까지만, 있으면 빛무리가 닿는 곳까지',
+  () => {
+    assert(HOLE_GLOW >= 0 && HOLE_GLOW <= 1, `빛무리 세기 ${HOLE_GLOW}`)
+    equal(holeQuadExtent(0), 1, '빛무리가 없으면 구 반지름까지만')
+    equal(holeQuadExtent(0.14), HOLE_HALO, '빛무리가 있으면 빛무리가 닿는 곳까지')
+    equal(holeQuadExtent(1), HOLE_HALO)
+    const extent = holeQuadExtent(HOLE_GLOW)
+    assert(extent === 1 || extent === HOLE_HALO, '현재 설정의 크기')
   },
 )
 
