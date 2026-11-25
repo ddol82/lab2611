@@ -119,6 +119,25 @@ check(
   },
 )
 
+check(
+  'orbit: 기준 속도 — 중력 계수는 예전(10)의 0.4배 속도에 해당하는 1.6 이고, 속도 ×1.0 이면 시뮬레이션 시간이 실제 시간과 같음',
+  () => {
+    // 각속도는 √GM 에 비례하므로 속도를 0.4배로 하려면 GM 을 0.4² = 0.16배로 한다: 10 × 0.16 = 1.6
+    near(GRAVITY, 10 * 0.4 ** 2, 1e-12, '중력 계수')
+    near(
+      angularSpeed(INNER_RADIUS),
+      0.4 * Math.sqrt(10 / INNER_RADIUS ** 3),
+      1e-12,
+      '가장 안쪽 궤도의 각속도',
+    )
+    near(orbitalPeriod(INNER_RADIUS), 19.63, 0.01, '가장 안쪽 궤도의 주기(초)')
+    // 시간은 실제 시간 그대로 흐른다 (60프레임 = 1초)
+    let t = 0
+    for (let i = 0; i < 60; i++) t = advanceTime(t, 1000 / 60, DEFAULT_SPEED)
+    near(t, 1, 1e-9, '1초 뒤')
+  },
+)
+
 check('orbit: 주기 = 2π ÷ 각속도, 바깥 궤도일수록 길다', () => {
   near(orbitalPeriod(5), TAU / angularSpeed(5), 1e-12)
   assert(
