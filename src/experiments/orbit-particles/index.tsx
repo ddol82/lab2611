@@ -21,7 +21,16 @@ import {
   jsBufferBytes,
   type UpdateMode,
 } from './metrics.ts'
-import { DEFAULT_PRESET, PRESETS, type Preset } from './orbit.ts'
+import {
+  DEFAULT_PRESET,
+  DEFAULT_SPEED,
+  MAX_SPEED,
+  MIN_SPEED,
+  PRESETS,
+  SPEED_STEP,
+  advanceTime,
+  type Preset,
+} from './orbit.ts'
 import { OrbitRenderer } from './renderer.ts'
 import styles from './OrbitParticles.module.css'
 
@@ -105,14 +114,15 @@ export default function OrbitParticles() {
   const [preset, setPreset] = useState<Preset>(DEFAULT_PRESET)
   const [countIndex, setCountIndex] = useState(DEFAULT_COUNT_INDEX)
   const [brightness, setBrightness] = useState(1)
+  const [speed, setSpeed] = useState(DEFAULT_SPEED)
   const count = COUNT_STEPS[countIndex]
 
   const rendererRef = useRef<OrbitRenderer | null>(null)
   const camera = useRef<OrbitCamera>(DEFAULT_CAMERA)
   // 프레임 루프는 렌더가 아니라 이 ref 로 최신 설정을 읽는다
-  const settings = useRef({ mode, preset, count, brightness })
+  const settings = useRef({ mode, preset, count, brightness, speed })
   useEffect(() => {
-    settings.current = { mode, preset, count, brightness }
+    settings.current = { mode, preset, count, brightness, speed }
   })
   // 측정값: 최근 프레임들만 기억한다
   const stats = useRef({
@@ -161,6 +171,7 @@ export default function OrbitParticles() {
     changePreset(DEFAULT_PRESET)
     changeCount(DEFAULT_COUNT_INDEX)
     setBrightness(1)
+    setSpeed(DEFAULT_SPEED)
     camera.current = DEFAULT_CAMERA
   }
 
@@ -230,7 +241,7 @@ export default function OrbitParticles() {
       last = now
       const s = stats.current
       if (frameMs > 0 && frameMs < MAX_FRAME_MS) s.frame.push(frameMs)
-      simTime += (Math.min(frameMs, 100) / 1000) * timeScale
+      simTime = advanceTime(simTime, frameMs, settings.current.speed, timeScale)
 
       const { count: n, brightness: b } = settings.current
       timer.begin()
@@ -378,6 +389,40 @@ export default function OrbitParticles() {
                 onChange={(e) => changeCount(Number(e.target.value))}
               />
             </label>
+            <label className={styles.slider}>
+              <span className={styles.sliderHead}>
+                입자 밝기
+                <span className={styles.value} data-testid="value-brightness">
+                  ×{brightness.toFixed(1)}
+                </span>
+              </span>
+              <input
+                type="range"
+                min={0.2}
+                max={2}
+                step={0.1}
+                value={brightness}
+                data-testid="slider-brightness"
+                onChange={(e) => setBrightness(Number(e.target.value))}
+              />
+            </label>
+            <label className={styles.slider}>
+              <span className={styles.sliderHead}>
+                입자 속도
+                <span className={styles.value} data-testid="value-speed">
+                  ×{speed.toFixed(1)}
+                </span>
+              </span>
+              <input
+                type="range"
+                min={MIN_SPEED}
+                max={MAX_SPEED}
+                step={SPEED_STEP}
+                value={speed}
+                data-testid="slider-speed"
+                onChange={(e) => setSpeed(Number(e.target.value))}
+              />
+            </label>
             <div className={styles.modes} role="group" aria-label="위치 갱신 방식">
               <span>위치 갱신</span>
               <div className={styles.modeButtons}>
@@ -395,23 +440,6 @@ export default function OrbitParticles() {
                 ))}
               </div>
             </div>
-            <label className={styles.slider}>
-              <span className={styles.sliderHead}>
-                밝기
-                <span className={styles.value} data-testid="value-brightness">
-                  ×{brightness.toFixed(1)}
-                </span>
-              </span>
-              <input
-                type="range"
-                min={0.2}
-                max={2}
-                step={0.1}
-                value={brightness}
-                data-testid="slider-brightness"
-                onChange={(e) => setBrightness(Number(e.target.value))}
-              />
-            </label>
             <p className={styles.metricsTitle}>성능 (최근 {WINDOW}프레임)</p>
             <dl className={styles.metrics} data-testid="metrics">
               <div>

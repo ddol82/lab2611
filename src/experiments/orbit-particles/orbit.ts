@@ -31,6 +31,29 @@ export function colorRadiusRange(preset: Preset): [number, number] {
   return [preset === 'galaxy' ? GALAXY_INNER_RADIUS : INNER_RADIUS, OUTER_RADIUS]
 }
 
+/** 입자 속도 옵션(시뮬레이션 시간이 흐르는 배율)의 범위와 단계, 기본값 */
+export const MIN_SPEED = 0.1
+export const MAX_SPEED = 2
+export const SPEED_STEP = 0.1
+export const DEFAULT_SPEED = 1
+/** 한 프레임에서 시뮬레이션 시간으로 반영하는 최대 길이(초). 탭을 숨겼다 돌아온 긴 프레임에서 입자가 튀지 않게 한다 */
+export const MAX_FRAME_SECONDS = 0.1
+
+/**
+ * 한 프레임(`frameMs` 밀리초)이 지난 뒤의 시뮬레이션 시각(초). 프레임 시간(최대 `MAX_FRAME_SECONDS`)에 입자 속도 `speed` 와
+ * 추가 배율 `scale`(움직임 줄이기 설정 등)을 곱해서 더한다. 시각 자체가 아니라 흐르는 양에 곱하므로 속도를 바꿔도 시각이 튀지 않고
+ * 되돌아가지도 않는다. 프레임 시간이 0 이하이거나 숫자가 아니면 그대로다.
+ */
+export function advanceTime(
+  time: number,
+  frameMs: number,
+  speed: number,
+  scale: number = 1,
+): number {
+  if (!(frameMs > 0)) return time
+  return time + Math.min(frameMs / 1000, MAX_FRAME_SECONDS) * speed * scale
+}
+
 /** 입자 하나의 궤도 요소 개수: 반지름, 시작 각도, 기울기, 노드 */
 export const FLOATS_PER_ORBIT = 4
 /** 처음 값을 만드는 시드 */

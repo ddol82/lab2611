@@ -33,14 +33,20 @@ import {
 import {
   BULGE_FRACTION,
   DEFAULT_PRESET,
+  DEFAULT_SPEED,
   FLOATS_PER_ORBIT,
   GALAXY_INNER_RADIUS,
   GRAVITY,
   INNER_RADIUS,
   MAX_DISK_TILT,
+  MAX_FRAME_SECONDS,
+  MAX_SPEED,
   MAX_TILT,
+  MIN_SPEED,
   OUTER_RADIUS,
   PRESETS,
+  SPEED_STEP,
+  advanceTime,
   angularSpeed,
   colorRadiusRange,
   makeOrbits,
@@ -434,6 +440,52 @@ check('preset: 색을 정하는 반지름 범위 — 원반은 그대로(2.5~14)
   equal(galaxy[0], GALAXY_INNER_RADIUS)
   equal(galaxy[1], OUTER_RADIUS)
 })
+
+// ---- 입자 속도(시간 배율) ----
+check('speed: 속도 옵션은 ×0.1 ~ ×2.0, 단계 0.1, 기본 ×1.0', () => {
+  equal(MIN_SPEED, 0.1)
+  equal(MAX_SPEED, 2)
+  equal(SPEED_STEP, 0.1)
+  equal(DEFAULT_SPEED, 1)
+  assert(DEFAULT_SPEED >= MIN_SPEED && DEFAULT_SPEED <= MAX_SPEED, '기본값이 범위 안')
+})
+
+check('speed: advanceTime — 프레임 시간(ms)에 속도를 곱해 시뮬레이션 시각(초)을 늘림', () => {
+  near(advanceTime(10, 16, 1), 10.016, 1e-12, '×1')
+  near(advanceTime(10, 16, 2), 10.032, 1e-12, '×2')
+  near(advanceTime(10, 16, 0.1), 10.0016, 1e-12, '×0.1')
+  near(advanceTime(0, 16, 1, 0.25), 0.004, 1e-12, '움직임 줄이기 배율 0.25')
+  near(advanceTime(0, 16, 2, 0.25), 0.008, 1e-12, '속도와 움직임 줄이기 배율은 곱해짐')
+  equal(advanceTime(5, 0, 1), 5, '시간이 안 흐르면 그대로')
+})
+
+check(
+  'speed: advanceTime — 한 프레임이 아무리 길어도 MAX_FRAME_SECONDS 까지만 반영 (탭을 숨겼다 돌아올 때 튀지 않게)',
+  () => {
+    equal(MAX_FRAME_SECONDS, 0.1)
+    near(advanceTime(0, 5000, 1), 0.1, 1e-12, '5초 걸린 프레임')
+    near(advanceTime(0, 5000, 2), 0.2, 1e-12, '속도는 그 뒤에 곱해짐')
+    near(advanceTime(0, 100, 1), 0.1, 1e-12, '정확히 한계')
+  },
+)
+
+check(
+  'speed: advanceTime — 음수·숫자가 아닌 프레임 시간은 무시하고, 속도를 바꿔도 시각은 이어짐 (되돌아가지 않음)',
+  () => {
+    equal(advanceTime(3, -20, 1), 3, '음수')
+    equal(advanceTime(3, Number.NaN, 1), 3, 'NaN')
+    // 60프레임 동안 속도를 바꿔 가며 진행: 시각은 늘 앞으로만 간다
+    let t = 0
+    let previous = 0
+    for (let i = 0; i < 600; i++) {
+      t = advanceTime(t, 16.6667, i < 300 ? 0.1 : 2)
+      assert(t >= previous, '시각이 되돌아감')
+      previous = t
+    }
+    // 앞 300프레임은 ×0.1, 뒤 300프레임은 ×2 로 흘렀다
+    near(t, 300 * 0.0166667 * 0.1 + 300 * 0.0166667 * 2, 1e-6, '합계')
+  },
+)
 
 // ---- 카메라 ----
 function near4(m: Mat4, p: [number, number, number]): [number, number, number, number] {
