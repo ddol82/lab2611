@@ -1,0 +1,256 @@
+import { FOV_Y, type Mat4 } from './camera.ts'
+import type { UpdateMode } from './metrics.ts'
+import { GRAVITY, HOLE_RADIUS, makeOrbits, writePositions } from './orbit.ts'
+import { HOLE_FRAGMENT, HOLE_VERTEX, PARTICLE_FRAGMENT, particleVertexSource } from './shaders.ts'
+
+/** 한 프레임을 그릴 때 정하는 값 */
+export interface RenderParams {
+  /** 시뮬레이션 시각(초) */
+  time: number
+  viewProj: Mat4
+  /** 캔버스 안쪽 해상도(픽셀) */
+  width: number
+  height: number
+  /** 그릴 입자 수 (앞쪽 count 개) */
+  count: number
+  /** 입자 하나의 밝기(개수와 밝기 슬라이더를 곱한 값) */
+  intensity: number
+  /** 점 크기: gl_PointSize = pointScale ÷ (카메라와의 거리) */
+  pointScale: number
+}
+
+/** 한 프레임에 JS 가 쓴 시간(ms). GPU 가 쓴 시간은 `GpuTimer` 가 따로 잰다 */
+export interface FrameTimings {
+  /** CPU 갱신: 위치를 계산한 시간. GPU 갱신은 0 */
+  computeMs: number
+  /** CPU 갱신: 위치를 GPU 로 올린 시간(`bufferSubData` 호출). GPU 갱신은 0 */
+  uploadMs: number
+  /** 그리기 호출을 넣은 시간. 명령을 넣는 시간일 뿐이라 GPU 가 실제로 쓴 시간이 아니다 */
+  drawMs: number
+}
+
+function compile(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
+  const shader = gl.createShader(type)
+  if (shader === null) throw new Error('셰이더를 만들 수 없어요.')
+  gl.shaderSource(shader, source)
+  gl.compileShader(shader)
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+    throw new Error(gl.getShaderInfoLog(shader) ?? '셰이더 컴파일 실패')
+  }
+  return shader
+}
+
+interface Program {
+  program: WebGLProgram
+  shaders: WebGLShader[]
+  uniforms: Record<string, WebGLUniformLocation | null>
+}
+
+function link(
+  gl: WebGL2RenderingContext,
+  vertexSource: string,
+  fragmentSource: string,
+  uniformNames: string[],
+): Program {
+  const program = gl.createProgram()
+  const vs = compile(gl, gl.VERTEX_SHADER, vertexSource)
+  const fs = compile(gl, gl.FRAGMENT_SHADER, fragmentSource)
+  gl.attachShader(program, vs)
+  gl.attachShader(program, fs)
+  gl.linkProgram(program)
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    throw new Error(gl.getProgramInfoLog(program) ?? '프로그램 연결 실패')
+  }
+  const uniforms: Record<string, WebGLUniformLocation | null> = {}
+  for (const name of uniformNames) uniforms[name] = gl.getUniformLocation(program, name)
+  return { program, shaders: [vs, fs], uniforms }
+}
+
+/** 방식 하나가 쓰는 GPU·JS 자원 */
+interface ModeResources {
+  program: Program
+  vao: WebGLVertexArrayObject
+  buffers: WebGLBuffer[]
+  /** CPU 갱신: JS 쪽에 계속 들고 있는 궤도 요소와 위치 배열 */
+  orbits?: Float32Array
+  positions?: Float32Array
+  positionBuffer?: WebGLBuffer
+}
+
+const PARTICLE_UNIFORMS = ['uViewProj', 'uTime', 'uGM', 'uIntensity', 'uPointScale']
+
+/**
+ * 공전 파티클을 WebGL2 로 그린다. 위치를 어디서 갱신하느냐에 따라 두 방식이 있다(`setMode`):
+ * - GPU: 궤도 요소(입자당 4 float)를 한 번 올려 두고, 정점 셰이더가 시간으로 위치를 계산한다. 프레임마다 JS 가 하는 일은 uniform 몇 개와 그리기 한 번뿐이다.
+ * - CPU: JS 가 매 프레임 모든 위치를 계산해서(`writePositions`) `bufferSubData` 로 올린다.
+ * 버퍼는 최대 입자 수(`capacity`)만큼 한 번만 잡고, 입자 수를 바꾸면 앞쪽 N개만 그린다(버퍼를 다시 만들지 않는다).
+ * 방식을 바꾸면 쓰지 않는 쪽의 자원은 해제한다.
+ */
+export class OrbitRenderer {
+  readonly capacity: number
+  private readonly gl: WebGL2RenderingContext
+  private readonly hole: Program
+  private current: { mode: UpdateMode; resources: ModeResources } | null = null
+
+  constructor(gl: WebGL2RenderingContext, capacity: number) {
+    this.gl = gl
+    this.capacity = capacity
+    this.hole = link(gl, HOLE_VERTEX, HOLE_FRAGMENT, [
+      'uViewProj',
+      'uHoleRadius',
+      'uFocal',
+      'uAspect',
+    ])
+  }
+
+  get mode(): UpdateMode | null {
+    return this.current?.mode ?? null
+  }
+
+  /** 위치를 갱신하는 방식을 바꾼다. 이전 방식의 자원은 해제하고 새 방식의 자원을 만든다 */
+  setMode(mode: UpdateMode): void {
+    if (this.current?.mode === mode) return
+    this.releaseMode()
+    this.current = { mode, resources: mode === 'gpu' ? this.buildGpu() : this.buildCpu() }
+  }
+
+  private buildGpu(): ModeResources {
+    const { gl, capacity } = this
+    const program = link(gl, particleVertexSource('gpu'), PARTICLE_FRAGMENT, PARTICLE_UNIFORMS)
+    const vao = gl.createVertexArray()
+    const orbitBuffer = gl.createBuffer()
+    gl.bindVertexArray(vao)
+    gl.bindBuffer(gl.ARRAY_BUFFER, orbitBuffer)
+    // 궤도 요소는 한 번 올리고 JS 쪽에는 남기지 않는다(올린 뒤 이 배열은 버려진다)
+    gl.bufferData(gl.ARRAY_BUFFER, makeOrbits(capacity), gl.STATIC_DRAW)
+    const location = gl.getAttribLocation(program.program, 'aOrbit')
+    gl.enableVertexAttribArray(location)
+    gl.vertexAttribPointer(location, 4, gl.FLOAT, false, 16, 0)
+    gl.bindVertexArray(null)
+    return { program, vao, buffers: [orbitBuffer] }
+  }
+
+  private buildCpu(): ModeResources {
+    const { gl, capacity } = this
+    const program = link(gl, particleVertexSource('cpu'), PARTICLE_FRAGMENT, PARTICLE_UNIFORMS)
+    const vao = gl.createVertexArray()
+    const orbits = makeOrbits(capacity)
+    const positions = new Float32Array(capacity * 3)
+    const positionBuffer = gl.createBuffer()
+    const radiusBuffer = gl.createBuffer()
+    gl.bindVertexArray(vao)
+    gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer)
+    gl.bufferData(gl.ARRAY_BUFFER, positions.byteLength, gl.DYNAMIC_DRAW)
+    const posLocation = gl.getAttribLocation(program.program, 'aPos')
+    gl.enableVertexAttribArray(posLocation)
+    gl.vertexAttribPointer(posLocation, 3, gl.FLOAT, false, 12, 0)
+    // 색을 정할 반지름만 따로 한 번 올린다(궤도 요소 4개 중 첫 값)
+    const radii = new Float32Array(capacity)
+    for (let i = 0; i < capacity; i++) radii[i] = orbits[i * 4]
+    gl.bindBuffer(gl.ARRAY_BUFFER, radiusBuffer)
+    gl.bufferData(gl.ARRAY_BUFFER, radii, gl.STATIC_DRAW)
+    const radiusLocation = gl.getAttribLocation(program.program, 'aRadius')
+    gl.enableVertexAttribArray(radiusLocation)
+    gl.vertexAttribPointer(radiusLocation, 1, gl.FLOAT, false, 4, 0)
+    gl.bindVertexArray(null)
+    return {
+      program,
+      vao,
+      buffers: [positionBuffer, radiusBuffer],
+      orbits,
+      positions,
+      positionBuffer,
+    }
+  }
+
+  private releaseMode(): void {
+    const { gl } = this
+    const resources = this.current?.resources
+    if (!resources) return
+    for (const buffer of resources.buffers) gl.deleteBuffer(buffer)
+    gl.deleteVertexArray(resources.vao)
+    gl.deleteProgram(resources.program.program)
+    for (const shader of resources.program.shaders) gl.deleteShader(shader)
+    this.current = null
+  }
+
+  /** 한 프레임을 그린다. 방식에 따라 위치를 계산·업로드하고, 블랙홀과 입자를 그린다 */
+  render(params: RenderParams): FrameTimings {
+    const { gl } = this
+    const active = this.current
+    if (active === null) throw new Error('방식이 정해지지 않았어요. setMode 를 먼저 불러요.')
+    const { resources } = active
+    const count = Math.min(params.count, this.capacity)
+
+    let computeMs = 0
+    let uploadMs = 0
+    if (
+      active.mode === 'cpu' &&
+      resources.orbits &&
+      resources.positions &&
+      resources.positionBuffer
+    ) {
+      const t0 = performance.now()
+      writePositions(resources.positions, resources.orbits, count, params.time)
+      const t1 = performance.now()
+      gl.bindBuffer(gl.ARRAY_BUFFER, resources.positionBuffer)
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, resources.positions, 0, count * 3)
+      uploadMs = performance.now() - t1
+      computeMs = t1 - t0
+    }
+
+    const d0 = performance.now()
+    gl.viewport(0, 0, params.width, params.height)
+    // 깊이를 지우려면 깊이 쓰기가 켜져 있어야 한다(지난 프레임이 입자를 그리며 꺼 둔 채로 끝난다)
+    gl.depthMask(true)
+    gl.clearColor(0.03, 0.04, 0.06, 1)
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
+    gl.enable(gl.DEPTH_TEST)
+    gl.depthFunc(gl.LESS)
+    gl.enable(gl.BLEND)
+
+    // 블랙홀: 새까만 구와 빛무리를 곱해진 알파로 한 번에 그리고 깊이를 남긴다
+    gl.depthMask(true)
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+    gl.useProgram(this.hole.program)
+    gl.uniformMatrix4fv(this.hole.uniforms.uViewProj, false, params.viewProj)
+    gl.uniform1f(this.hole.uniforms.uHoleRadius, HOLE_RADIUS)
+    gl.uniform1f(this.hole.uniforms.uFocal, 1 / Math.tan(FOV_Y / 2))
+    gl.uniform1f(this.hole.uniforms.uAspect, params.width / params.height)
+    gl.bindVertexArray(null)
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+
+    // 입자: 깊이는 검사만 하고(구 뒤쪽은 가려짐) 쓰지 않으며, 스크린 혼합(1 − (1 − 바닥) × (1 − 입자))으로 겹쳐 그린다.
+    // 그리는 순서와 상관없고, 단순히 더하는 것과 달리 겹쳐도 1 에서 서서히 포화해서 빽빽한 곳이 하얗게 타 버리지 않는다
+    gl.depthMask(false)
+    gl.blendFunc(gl.ONE_MINUS_DST_COLOR, gl.ONE)
+    const { program } = resources
+    gl.useProgram(program.program)
+    gl.uniformMatrix4fv(program.uniforms.uViewProj, false, params.viewProj)
+    gl.uniform1f(program.uniforms.uTime, params.time)
+    gl.uniform1f(program.uniforms.uGM, GRAVITY)
+    gl.uniform1f(program.uniforms.uIntensity, params.intensity)
+    gl.uniform1f(program.uniforms.uPointScale, params.pointScale)
+    gl.bindVertexArray(resources.vao)
+    gl.drawArrays(gl.POINTS, 0, count)
+    gl.bindVertexArray(null)
+    const drawMs = performance.now() - d0 // 위쪽 CPU 갱신 시간은 포함하지 않는다
+    return { computeMs, uploadMs, drawMs }
+  }
+
+  /** 지금 화면(그린 직후의 캔버스)의 픽셀을 읽는다. 검사용 */
+  readPixels(width: number, height: number): Uint8Array {
+    const { gl } = this
+    const pixels = new Uint8Array(width * height * 4)
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+    return pixels
+  }
+
+  /** 만든 자원을 해제한다. 컨텍스트 자체는 해제하지 않는다(StrictMode 가 같은 canvas 를 다시 쓴다) */
+  dispose(): void {
+    const { gl } = this
+    this.releaseMode()
+    gl.deleteProgram(this.hole.program)
+    for (const shader of this.hole.shaders) gl.deleteShader(shader)
+  }
+}

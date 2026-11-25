@@ -1,0 +1,409 @@
+import { useEffect, useRef, useState } from 'react'
+import { useCanvas } from '@/hooks/useCanvas'
+import {
+  DEFAULT_CAMERA,
+  dragCamera,
+  viewProjection,
+  zoomCamera,
+  type OrbitCamera,
+} from './camera.ts'
+import { GpuTimer } from './gpuTimer.ts'
+import {
+  COUNT_STEPS,
+  DEFAULT_COUNT_INDEX,
+  RingStats,
+  countLabel,
+  formatBytes,
+  formatMs,
+  fpsFrom,
+  gpuBufferBytes,
+  intensityFor,
+  jsBufferBytes,
+  type UpdateMode,
+} from './metrics.ts'
+import { OrbitRenderer } from './renderer.ts'
+import styles from './OrbitParticles.module.css'
+
+/** 버퍼를 한 번에 잡는 입자 수 = 슬라이더의 가장 큰 단계 */
+const CAPACITY = COUNT_STEPS[COUNT_STEPS.length - 1]
+/** 처음 방식 */
+const DEFAULT_MODE: UpdateMode = 'gpu'
+/** 입자 하나의 크기(CSS px, 기본 카메라 거리에서) */
+const POINT_SIZE_PX = 1.6
+/** 측정값을 화면에 쓰는 간격(ms). 프레임마다 쓰지 않아 측정이 흔들리지 않는다 */
+const REFRESH_MS = 250
+/** 측정에 쓰는 최근 프레임 수 */
+const WINDOW = 120
+/** 이보다 긴 프레임(탭을 숨겼다 돌아온 경우 등)은 측정에서 뺀다(ms) */
+const MAX_FRAME_MS = 500
+/** 움직임을 줄이는 설정에서의 시간 배율 */
+const REDUCED_MOTION_SCALE = 0.25
+
+const MODE_LABEL: Record<UpdateMode, string> = { cpu: 'CPU 갱신', gpu: 'GPU 갱신' }
+
+/** Chrome 에서만 있는 JS 힙 크기(비표준) */
+function usedJsHeap(): number | null {
+  const memory = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory
+  return memory ? memory.usedJSHeapSize : null
+}
+
+/** 개발 서버에서만 쓰는 검사 도구: 두 방식이 같은 시각에 같은 화면을 그리는지 비교한다 */
+interface OrbitDebug {
+  compareModes(
+    count: number,
+    time: number,
+  ): { differing: number; maxDiff: number; litCpu: number; litGpu: number }
+}
+
+export default function OrbitParticles() {
+  const { canvasRef } = useCanvas()
+  const [open, setOpen] = useState(true)
+  const [mode, setMode] = useState<UpdateMode>(DEFAULT_MODE)
+  const [countIndex, setCountIndex] = useState(DEFAULT_COUNT_INDEX)
+  const [brightness, setBrightness] = useState(1)
+  const count = COUNT_STEPS[countIndex]
+
+  const rendererRef = useRef<OrbitRenderer | null>(null)
+  const camera = useRef<OrbitCamera>(DEFAULT_CAMERA)
+  // 프레임 루프는 렌더가 아니라 이 ref 로 최신 설정을 읽는다
+  const settings = useRef({ mode, count, brightness })
+  useEffect(() => {
+    settings.current = { mode, count, brightness }
+  })
+  // 측정값: 최근 프레임들만 기억한다
+  const stats = useRef({
+    frame: new RingStats(WINDOW),
+    compute: new RingStats(WINDOW),
+    upload: new RingStats(WINDOW),
+    draw: new RingStats(WINDOW),
+  })
+  const gpuMs = useRef<number | null>(null)
+  const gpuSupported = useRef(false)
+  // 측정값을 쓰는 자리(펼쳤을 때만 있음). 프레임마다 React 를 거치지 않고 글자만 바꾼다
+  const slots = useRef<Record<string, HTMLElement | null>>({})
+  const slot = (key: string) => (el: HTMLElement | null) => {
+    slots.current[key] = el
+  }
+
+  function clearStats() {
+    const s = stats.current
+    s.frame.clear()
+    s.compute.clear()
+    s.upload.clear()
+    s.draw.clear()
+  }
+
+  function changeMode(next: UpdateMode) {
+    if (next === mode) return
+    setMode(next)
+    rendererRef.current?.setMode(next)
+    clearStats()
+  }
+
+  function changeCount(index: number) {
+    setCountIndex(index)
+    clearStats()
+  }
+
+  function resetAll() {
+    changeMode(DEFAULT_MODE)
+    changeCount(DEFAULT_COUNT_INDEX)
+    setBrightness(1)
+    camera.current = DEFAULT_CAMERA
+  }
+
+  // 렌더러와 프레임 루프
+  useEffect(() => {
+    const canvas = canvasRef.current!
+    const gl = canvas.getContext('webgl2', {
+      antialias: false,
+      depth: true,
+      powerPreference: 'high-performance',
+    })
+    if (!gl) throw new Error('이 브라우저는 WebGL2 를 지원하지 않아요.')
+    const renderer = new OrbitRenderer(gl, CAPACITY)
+    renderer.setMode(settings.current.mode)
+    rendererRef.current = renderer
+    const timer = new GpuTimer(gl)
+    gpuSupported.current = timer.supported
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const timeScale = reduced ? REDUCED_MOTION_SCALE : 1
+
+    const params = (time: number, count: number, intensity: number) => ({
+      time,
+      viewProj: viewProjection(camera.current, canvas.width / canvas.height),
+      width: canvas.width,
+      height: canvas.height,
+      count,
+      intensity,
+      pointScale: POINT_SIZE_PX * DEFAULT_CAMERA.distance * (window.devicePixelRatio || 1),
+    })
+
+    /** 측정값을 화면에 쓴다 */
+    function refresh() {
+      const s = stats.current
+      const { mode: m, count: n } = settings.current
+      const frame = s.frame.summary()
+      const fps = frame ? fpsFrom(frame.mean) : 0
+      const write = (key: string, text: string) => {
+        const el = slots.current[key]
+        if (el && el.textContent !== text) el.textContent = text
+      }
+      write('summary1', `${countLabel(n)}개 · ${MODE_LABEL[m]}`)
+      write('summary2', frame ? `${fps.toFixed(0)} FPS · ${formatMs(frame.mean)}` : '측정 중')
+      write('fps', frame ? fps.toFixed(1) : '-')
+      write('frameMean', formatMs(frame ? frame.mean : null))
+      write('frameWorst', formatMs(frame ? frame.p95 : null))
+      const mean = (ring: RingStats) => ring.summary()?.mean ?? null
+      write('compute', m === 'cpu' ? formatMs(mean(s.compute)) : '0.00 ms (셰이더)')
+      write('upload', m === 'cpu' ? formatMs(mean(s.upload)) : '0.00 ms')
+      write('draw', formatMs(mean(s.draw)))
+      write('gpu', gpuSupported.current ? formatMs(gpuMs.current) : '지원 안 함')
+      write('heap', formatBytes(usedJsHeap()))
+      write('js', formatBytes(jsBufferBytes(m, CAPACITY)))
+      const gpuBytes = gpuBufferBytes(m, CAPACITY)
+      write(
+        'gpuBuffer',
+        `${formatBytes(gpuBytes)} (사용 ${formatBytes((gpuBytes * n) / CAPACITY)})`,
+      )
+      write('size', `${canvas.width}×${canvas.height}`)
+    }
+
+    let last = performance.now()
+    let lastRefresh = 0
+    let simTime = 0
+    let id = requestAnimationFrame(function frame(now) {
+      const frameMs = now - last
+      last = now
+      const s = stats.current
+      if (frameMs > 0 && frameMs < MAX_FRAME_MS) s.frame.push(frameMs)
+      simTime += (Math.min(frameMs, 100) / 1000) * timeScale
+
+      const { count: n, brightness: b } = settings.current
+      timer.begin()
+      const timings = renderer.render(params(simTime, n, intensityFor(n) * b))
+      timer.end()
+      timer.poll()
+      gpuMs.current = timer.last
+      s.compute.push(timings.computeMs)
+      s.upload.push(timings.uploadMs)
+      s.draw.push(timings.drawMs)
+
+      if (now - lastRefresh >= REFRESH_MS) {
+        lastRefresh = now
+        refresh()
+      }
+      id = requestAnimationFrame(frame)
+    })
+
+    // 휠로 확대: 페이지가 스크롤되지 않게 passive 가 아닌 리스너로 단다
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault()
+      camera.current = zoomCamera(camera.current, e.deltaY)
+    }
+    canvas.addEventListener('wheel', onWheel, { passive: false })
+
+    if (import.meta.env.DEV) {
+      const debug: OrbitDebug = {
+        compareModes(n, time) {
+          const original = renderer.mode ?? DEFAULT_MODE
+          const read = (m: UpdateMode) => {
+            renderer.setMode(m)
+            renderer.render(params(time, n, 1))
+            return renderer.readPixels(canvas.width, canvas.height)
+          }
+          const a = read('cpu')
+          const b = read('gpu')
+          renderer.setMode(original)
+          let differing = 0
+          let maxDiff = 0
+          let litCpu = 0
+          let litGpu = 0
+          for (let i = 0; i < a.length; i += 4) {
+            const diff = Math.max(
+              Math.abs(a[i] - b[i]),
+              Math.abs(a[i + 1] - b[i + 1]),
+              Math.abs(a[i + 2] - b[i + 2]),
+            )
+            if (a[i] + a[i + 1] + a[i + 2] > 60) litCpu += 1
+            if (b[i] + b[i + 1] + b[i + 2] > 60) litGpu += 1
+            if (diff > 0) differing += 1
+            maxDiff = Math.max(maxDiff, diff)
+          }
+          return { differing, maxDiff, litCpu, litGpu }
+        },
+      }
+      ;(window as unknown as { __orbitDebug?: OrbitDebug }).__orbitDebug = debug
+    }
+
+    // StrictMode 가 같은 canvas 를 다시 마운트하므로 loseContext 는 부르지 않고 우리가 만든 자원만 해제한다
+    return () => {
+      cancelAnimationFrame(id)
+      canvas.removeEventListener('wheel', onWheel)
+      rendererRef.current = null
+      timer.dispose()
+      renderer.dispose()
+    }
+  }, [canvasRef])
+
+  return (
+    <>
+      <canvas
+        ref={canvasRef}
+        onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+        onPointerMove={(e) => {
+          if ((e.buttons & 1) === 0) return
+          camera.current = dragCamera(camera.current, e.movementX, e.movementY)
+        }}
+      />
+      <div className={styles.controls}>
+        <button
+          type="button"
+          className={styles.toggle}
+          data-testid="controls-toggle"
+          aria-expanded={open}
+          aria-controls="orbit-controls-body"
+          onClick={() => setOpen((value) => !value)}
+        >
+          <span>옵션</span>
+          <span aria-hidden="true">{open ? '▾' : '▸'}</span>
+          {!open && (
+            // 접었을 때: 옵션 아래에 두 줄로 — 첫 줄은 개수·방식, 둘째 줄은 FPS·프레임 시간
+            <span className={styles.summary} data-testid="controls-summary">
+              <span className={styles.summaryLine} ref={slot('summary1')}>
+                {countLabel(count)}개 · {MODE_LABEL[mode]}
+              </span>
+              <span className={styles.summaryLine} ref={slot('summary2')}>
+                측정 중
+              </span>
+            </span>
+          )}
+        </button>
+        {open && (
+          <div id="orbit-controls-body" className={styles.body}>
+            <label className={styles.slider}>
+              <span className={styles.sliderHead}>
+                입자 수
+                <span className={styles.value} data-testid="value-count">
+                  {countLabel(count)}개 ({count.toLocaleString()})
+                </span>
+              </span>
+              <input
+                type="range"
+                min={0}
+                max={COUNT_STEPS.length - 1}
+                step={1}
+                value={countIndex}
+                data-testid="slider-count"
+                onChange={(e) => changeCount(Number(e.target.value))}
+              />
+            </label>
+            <div className={styles.modes} role="group" aria-label="위치 갱신 방식">
+              <span>위치 갱신</span>
+              <div className={styles.modeButtons}>
+                {(['cpu', 'gpu'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    className={`${styles.mode} ${m === mode ? styles.modeSelected : ''}`}
+                    aria-pressed={m === mode}
+                    data-testid={`mode-${m}`}
+                    onClick={() => changeMode(m)}
+                  >
+                    {MODE_LABEL[m]}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <label className={styles.slider}>
+              <span className={styles.sliderHead}>
+                밝기
+                <span className={styles.value} data-testid="value-brightness">
+                  ×{brightness.toFixed(1)}
+                </span>
+              </span>
+              <input
+                type="range"
+                min={0.2}
+                max={2}
+                step={0.1}
+                value={brightness}
+                data-testid="slider-brightness"
+                onChange={(e) => setBrightness(Number(e.target.value))}
+              />
+            </label>
+            <p className={styles.metricsTitle}>성능 (최근 {WINDOW}프레임)</p>
+            <dl className={styles.metrics} data-testid="metrics">
+              <div>
+                <dt>FPS</dt>
+                <dd ref={slot('fps')} data-testid="metric-fps">
+                  -
+                </dd>
+              </div>
+              <div>
+                <dt>프레임 시간 평균</dt>
+                <dd ref={slot('frameMean')}>-</dd>
+              </div>
+              <div>
+                <dt>프레임 시간 최악 5%</dt>
+                <dd ref={slot('frameWorst')}>-</dd>
+              </div>
+              <div>
+                <dt>연산 (JS, 위치 계산)</dt>
+                <dd ref={slot('compute')} data-testid="metric-compute">
+                  -
+                </dd>
+              </div>
+              <div>
+                <dt>업로드 (JS 호출)</dt>
+                <dd ref={slot('upload')} data-testid="metric-upload">
+                  -
+                </dd>
+              </div>
+              <div>
+                <dt>그리기 (JS 호출)</dt>
+                <dd ref={slot('draw')} data-testid="metric-draw">
+                  -
+                </dd>
+              </div>
+              <div>
+                <dt>GPU 시간</dt>
+                <dd ref={slot('gpu')} data-testid="metric-gpu">
+                  -
+                </dd>
+              </div>
+              <div>
+                <dt>JS 힙</dt>
+                <dd ref={slot('heap')}>-</dd>
+              </div>
+              <div>
+                <dt>JS 배열</dt>
+                <dd ref={slot('js')}>-</dd>
+              </div>
+              <div>
+                <dt>GPU 버퍼</dt>
+                <dd ref={slot('gpuBuffer')}>-</dd>
+              </div>
+              <div>
+                <dt>해상도</dt>
+                <dd ref={slot('size')}>-</dd>
+              </div>
+            </dl>
+            <p className={styles.note}>
+              JS 시간은 명령을 넣는 시간일 뿐이라 GPU 가 실제로 쓴 시간(GPU 시간)과 다릅니다.
+              메모리의 GPU 버퍼는 개수로 계산한 값이고, JS 힙은 Chrome 에서만 보입니다.
+            </p>
+            <button
+              type="button"
+              className={styles.button}
+              data-testid="params-reset"
+              onClick={resetAll}
+            >
+              기본값
+            </button>
+          </div>
+        )}
+      </div>
+    </>
+  )
+}
