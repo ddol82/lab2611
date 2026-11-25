@@ -21,6 +21,16 @@ import {
   jsBufferBytes,
   type UpdateMode,
 } from './metrics.ts'
+import {
+  DEFAULT_PRESET,
+  DEFAULT_SPEED,
+  MAX_SPEED,
+  MIN_SPEED,
+  PRESETS,
+  SPEED_STEP,
+  advanceTime,
+  type Preset,
+} from './orbit.ts'
 import { OrbitRenderer } from './renderer.ts'
 import styles from './OrbitParticles.module.css'
 
@@ -40,6 +50,48 @@ const MAX_FRAME_MS = 500
 const REDUCED_MOTION_SCALE = 0.25
 
 const MODE_LABEL: Record<UpdateMode, string> = { cpu: 'CPU 갱신', gpu: 'GPU 갱신' }
+/** 프리셋 이름: 1 은 처음 만든 원반 모양, 2 는 은하 모양 */
+const PRESET_LABEL: Record<Preset, string> = { disk: '1 · 원반', galaxy: '2 · 은하' }
+/** 프리셋 설명: 칸에 마우스를 올리면 보인다 */
+const PRESET_INFO: Record<Preset, string> = {
+  disk: '처음 만든 모양. 블랙홀 둘레를 도는 두꺼운 원반이고, 입자가 바깥으로 갈수록 위아래로 더 두꺼워져요. 가장 안쪽 궤도는 블랙홀에서 조금 떨어져 있어요.',
+  galaxy:
+    '입자의 4분의 1은 중심에 빽빽하게 모여 있다가 바깥으로 서서히 옅어지는 팽대부이고, 나머지는 바깥으로 갈수록 성기고 얇아지는 원반이에요. 블랙홀 가까이까지 입자가 차 있어서 중심이 밝아요. 나선팔은 아직 없어요.',
+}
+
+/** 프리셋 칸의 작은 그림: 원반은 가운데가 빈 타원, 은하는 가운데가 밝게 모인 타원 */
+function PresetIcon({ preset }: { preset: Preset }) {
+  return (
+    <svg className={styles.tileIcon} viewBox="0 0 32 32" aria-hidden="true">
+      <ellipse
+        cx="16"
+        cy="16"
+        rx="14"
+        ry="7"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        opacity="0.7"
+      />
+      {preset === 'disk' ? (
+        <ellipse
+          cx="16"
+          cy="16"
+          rx="6"
+          ry="3"
+          fill="#0b0d14"
+          stroke="currentColor"
+          strokeWidth="1.5"
+        />
+      ) : (
+        <>
+          <ellipse cx="16" cy="16" rx="9" ry="4.5" fill="currentColor" opacity="0.25" />
+          <circle cx="16" cy="16" r="3.2" fill="currentColor" />
+        </>
+      )}
+    </svg>
+  )
+}
 
 /** Chrome 에서만 있는 JS 힙 크기(비표준) */
 function usedJsHeap(): number | null {
@@ -52,23 +104,30 @@ interface OrbitDebug {
   compareModes(
     count: number,
     time: number,
+    lens?: boolean,
   ): { differing: number; maxDiff: number; litCpu: number; litGpu: number }
 }
 
 export default function OrbitParticles() {
   const { canvasRef } = useCanvas()
   const [open, setOpen] = useState(true)
+  // 성능 구역은 처음에 접어 둔다(패널이 길어져서). 접은 동안에도 FPS·프레임 시간 한 줄은 머리줄에 보인다
+  const [metricsOpen, setMetricsOpen] = useState(false)
   const [mode, setMode] = useState<UpdateMode>(DEFAULT_MODE)
+  const [preset, setPreset] = useState<Preset>(DEFAULT_PRESET)
   const [countIndex, setCountIndex] = useState(DEFAULT_COUNT_INDEX)
   const [brightness, setBrightness] = useState(1)
+  const [speed, setSpeed] = useState(DEFAULT_SPEED)
+  // 중력 렌즈: 처음엔 꺼 둔다(켜면 입자를 두 배로 그린다)
+  const [lens, setLens] = useState(false)
   const count = COUNT_STEPS[countIndex]
 
   const rendererRef = useRef<OrbitRenderer | null>(null)
   const camera = useRef<OrbitCamera>(DEFAULT_CAMERA)
   // 프레임 루프는 렌더가 아니라 이 ref 로 최신 설정을 읽는다
-  const settings = useRef({ mode, count, brightness })
+  const settings = useRef({ mode, preset, count, brightness, speed, lens })
   useEffect(() => {
-    settings.current = { mode, count, brightness }
+    settings.current = { mode, preset, count, brightness, speed, lens }
   })
   // 측정값: 최근 프레임들만 기억한다
   const stats = useRef({
@@ -93,10 +152,23 @@ export default function OrbitParticles() {
     s.draw.clear()
   }
 
+  function changeLens(next: boolean) {
+    if (next === lens) return
+    setLens(next)
+    clearStats()
+  }
+
   function changeMode(next: UpdateMode) {
     if (next === mode) return
     setMode(next)
     rendererRef.current?.setMode(next)
+    clearStats()
+  }
+
+  function changePreset(next: Preset) {
+    if (next === preset) return
+    setPreset(next)
+    rendererRef.current?.setPreset(next)
     clearStats()
   }
 
@@ -107,8 +179,11 @@ export default function OrbitParticles() {
 
   function resetAll() {
     changeMode(DEFAULT_MODE)
+    changeLens(false)
+    changePreset(DEFAULT_PRESET)
     changeCount(DEFAULT_COUNT_INDEX)
     setBrightness(1)
+    setSpeed(DEFAULT_SPEED)
     camera.current = DEFAULT_CAMERA
   }
 
@@ -117,11 +192,12 @@ export default function OrbitParticles() {
     const canvas = canvasRef.current!
     const gl = canvas.getContext('webgl2', {
       antialias: false,
-      depth: true,
+      depth: false,
       powerPreference: 'high-performance',
     })
     if (!gl) throw new Error('이 브라우저는 WebGL2 를 지원하지 않아요.')
     const renderer = new OrbitRenderer(gl, CAPACITY)
+    renderer.setPreset(settings.current.preset)
     renderer.setMode(settings.current.mode)
     rendererRef.current = renderer
     const timer = new GpuTimer(gl)
@@ -129,7 +205,7 @@ export default function OrbitParticles() {
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     const timeScale = reduced ? REDUCED_MOTION_SCALE : 1
 
-    const params = (time: number, count: number, intensity: number) => ({
+    const params = (time: number, count: number, intensity: number, lens: boolean) => ({
       time,
       viewProj: viewProjection(camera.current, canvas.width / canvas.height),
       width: canvas.width,
@@ -137,20 +213,23 @@ export default function OrbitParticles() {
       count,
       intensity,
       pointScale: POINT_SIZE_PX * DEFAULT_CAMERA.distance * (window.devicePixelRatio || 1),
+      lens,
     })
 
     /** 측정값을 화면에 쓴다 */
     function refresh() {
       const s = stats.current
-      const { mode: m, count: n } = settings.current
+      const { mode: m, preset: p, count: n } = settings.current
       const frame = s.frame.summary()
       const fps = frame ? fpsFrom(frame.mean) : 0
       const write = (key: string, text: string) => {
         const el = slots.current[key]
         if (el && el.textContent !== text) el.textContent = text
       }
-      write('summary1', `${countLabel(n)}개 · ${MODE_LABEL[m]}`)
-      write('summary2', frame ? `${fps.toFixed(0)} FPS · ${formatMs(frame.mean)}` : '측정 중')
+      write('summary1', `${PRESET_LABEL[p]} · ${countLabel(n)}개 · ${MODE_LABEL[m]}`)
+      const line = frame ? `${fps.toFixed(0)} FPS · ${formatMs(frame.mean)}` : '측정 중'
+      write('summary2', line)
+      write('perfSummary', line)
       write('fps', frame ? fps.toFixed(1) : '-')
       write('frameMean', formatMs(frame ? frame.mean : null))
       write('frameWorst', formatMs(frame ? frame.p95 : null))
@@ -167,6 +246,10 @@ export default function OrbitParticles() {
         `${formatBytes(gpuBytes)} (사용 ${formatBytes((gpuBytes * n) / CAPACITY)})`,
       )
       write('size', `${canvas.width}×${canvas.height}`)
+      write(
+        'points',
+        `${(settings.current.lens ? 2 * n : n).toLocaleString()}${settings.current.lens ? ' (렌즈: 상 둘)' : ''}`,
+      )
     }
 
     let last = performance.now()
@@ -177,11 +260,11 @@ export default function OrbitParticles() {
       last = now
       const s = stats.current
       if (frameMs > 0 && frameMs < MAX_FRAME_MS) s.frame.push(frameMs)
-      simTime += (Math.min(frameMs, 100) / 1000) * timeScale
+      simTime = advanceTime(simTime, frameMs, settings.current.speed, timeScale)
 
-      const { count: n, brightness: b } = settings.current
+      const { count: n, brightness: b, lens: l } = settings.current
       timer.begin()
-      const timings = renderer.render(params(simTime, n, intensityFor(n) * b))
+      const timings = renderer.render(params(simTime, n, intensityFor(n) * b, l))
       timer.end()
       timer.poll()
       gpuMs.current = timer.last
@@ -205,11 +288,11 @@ export default function OrbitParticles() {
 
     if (import.meta.env.DEV) {
       const debug: OrbitDebug = {
-        compareModes(n, time) {
+        compareModes(n, time, withLens = false) {
           const original = renderer.mode ?? DEFAULT_MODE
           const read = (m: UpdateMode) => {
             renderer.setMode(m)
-            renderer.render(params(time, n, 1))
+            renderer.render(params(time, n, 1, withLens))
             return renderer.readPixels(canvas.width, canvas.height)
           }
           const a = read('cpu')
@@ -256,83 +339,187 @@ export default function OrbitParticles() {
           camera.current = dragCamera(camera.current, e.movementX, e.movementY)
         }}
       />
-      <div className={styles.controls}>
-        <button
-          type="button"
-          className={styles.toggle}
-          data-testid="controls-toggle"
-          aria-expanded={open}
-          aria-controls="orbit-controls-body"
-          onClick={() => setOpen((value) => !value)}
-        >
-          <span>옵션</span>
-          <span aria-hidden="true">{open ? '▾' : '▸'}</span>
-          {!open && (
-            // 접었을 때: 옵션 아래에 두 줄로 — 첫 줄은 개수·방식, 둘째 줄은 FPS·프레임 시간
-            <span className={styles.summary} data-testid="controls-summary">
-              <span className={styles.summaryLine} ref={slot('summary1')}>
-                {countLabel(count)}개 · {MODE_LABEL[mode]}
-              </span>
-              <span className={styles.summaryLine} ref={slot('summary2')}>
-                측정 중
-              </span>
-            </span>
-          )}
-        </button>
-        {open && (
-          <div id="orbit-controls-body" className={styles.body}>
-            <label className={styles.slider}>
-              <span className={styles.sliderHead}>
-                입자 수
-                <span className={styles.value} data-testid="value-count">
-                  {countLabel(count)}개 ({count.toLocaleString()})
+      <div className={styles.dock}>
+        <div className={styles.controls}>
+          <button
+            type="button"
+            className={styles.toggle}
+            data-testid="controls-toggle"
+            aria-expanded={open}
+            aria-controls="orbit-controls-body"
+            onClick={() => {
+              // 옵션 패널을 닫았다 열면 성능 패널은 늘 접힌 상태로 돌아간다
+              setOpen((value) => !value)
+              setMetricsOpen(false)
+            }}
+          >
+            <span>옵션</span>
+            <span aria-hidden="true">{open ? '▾' : '▸'}</span>
+            {!open && (
+              // 접었을 때: 옵션 아래에 두 줄로 — 첫 줄은 프리셋·개수·방식, 둘째 줄은 FPS·프레임 시간
+              <span className={styles.summary} data-testid="controls-summary">
+                <span className={styles.summaryLine} ref={slot('summary1')}>
+                  {PRESET_LABEL[preset]} · {countLabel(count)}개 · {MODE_LABEL[mode]}
+                </span>
+                <span className={styles.summaryLine} ref={slot('summary2')}>
+                  측정 중
                 </span>
               </span>
-              <input
-                type="range"
-                min={0}
-                max={COUNT_STEPS.length - 1}
-                step={1}
-                value={countIndex}
-                data-testid="slider-count"
-                onChange={(e) => changeCount(Number(e.target.value))}
-              />
-            </label>
-            <div className={styles.modes} role="group" aria-label="위치 갱신 방식">
-              <span>위치 갱신</span>
-              <div className={styles.modeButtons}>
-                {(['cpu', 'gpu'] as const).map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    className={`${styles.mode} ${m === mode ? styles.modeSelected : ''}`}
-                    aria-pressed={m === mode}
-                    data-testid={`mode-${m}`}
-                    onClick={() => changeMode(m)}
-                  >
-                    {MODE_LABEL[m]}
-                  </button>
-                ))}
+            )}
+          </button>
+          {open && (
+            <div id="orbit-controls-body" className={styles.body}>
+              <div className={styles.presets} role="group" aria-label="프리셋 (장면 모양)">
+                <span className={styles.presetsTitle}>프리셋</span>
+                <div className={styles.presetTiles}>
+                  {PRESETS.map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      className={`${styles.tile} ${p === preset ? styles.tileSelected : ''}`}
+                      aria-label={PRESET_LABEL[p]}
+                      aria-pressed={p === preset}
+                      aria-describedby={`preset-tip-${p}`}
+                      data-testid={`preset-${p}`}
+                      onClick={() => changePreset(p)}
+                    >
+                      <PresetIcon preset={p} />
+                      <span className={styles.tileNumber} aria-hidden="true">
+                        {PRESETS.indexOf(p) + 1}
+                      </span>
+                      {/* 마우스를 올리거나 포커스가 가면 이 프리셋이 어떤 모양인지 설명한다 */}
+                      <span role="tooltip" id={`preset-tip-${p}`} className={styles.tip}>
+                        <strong>{PRESET_LABEL[p]}</strong>
+                        {PRESET_INFO[p]}
+                      </span>
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
-            <label className={styles.slider}>
-              <span className={styles.sliderHead}>
-                밝기
-                <span className={styles.value} data-testid="value-brightness">
-                  ×{brightness.toFixed(1)}
+              <label className={styles.slider}>
+                <span className={styles.sliderHead}>
+                  입자 수
+                  <span className={styles.value} data-testid="value-count">
+                    {countLabel(count)}개 ({count.toLocaleString()})
+                  </span>
                 </span>
-              </span>
-              <input
-                type="range"
-                min={0.2}
-                max={2}
-                step={0.1}
-                value={brightness}
-                data-testid="slider-brightness"
-                onChange={(e) => setBrightness(Number(e.target.value))}
-              />
-            </label>
-            <p className={styles.metricsTitle}>성능 (최근 {WINDOW}프레임)</p>
+                <input
+                  type="range"
+                  min={0}
+                  max={COUNT_STEPS.length - 1}
+                  step={1}
+                  value={countIndex}
+                  data-testid="slider-count"
+                  onChange={(e) => changeCount(Number(e.target.value))}
+                />
+              </label>
+              <label className={styles.slider}>
+                <span className={styles.sliderHead}>
+                  입자 밝기
+                  <span className={styles.value} data-testid="value-brightness">
+                    ×{brightness.toFixed(1)}
+                  </span>
+                </span>
+                <input
+                  type="range"
+                  min={0.2}
+                  max={2}
+                  step={0.1}
+                  value={brightness}
+                  data-testid="slider-brightness"
+                  onChange={(e) => setBrightness(Number(e.target.value))}
+                />
+              </label>
+              <label className={styles.slider}>
+                <span className={styles.sliderHead}>
+                  입자 속도
+                  <span className={styles.value} data-testid="value-speed">
+                    ×{speed.toFixed(1)}
+                  </span>
+                </span>
+                <input
+                  type="range"
+                  min={MIN_SPEED}
+                  max={MAX_SPEED}
+                  step={SPEED_STEP}
+                  value={speed}
+                  data-testid="slider-speed"
+                  onChange={(e) => setSpeed(Number(e.target.value))}
+                />
+              </label>
+              <div className={styles.modes} role="group" aria-label="위치 갱신 방식">
+                <span>위치 갱신</span>
+                <div className={styles.modeButtons}>
+                  {(['cpu', 'gpu'] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      className={`${styles.mode} ${m === mode ? styles.modeSelected : ''}`}
+                      aria-pressed={m === mode}
+                      data-testid={`mode-${m}`}
+                      onClick={() => changeMode(m)}
+                    >
+                      {MODE_LABEL[m]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className={styles.modes} role="group" aria-label="중력 렌즈">
+                <span>중력 렌즈</span>
+                <div className={styles.modeButtons}>
+                  {([false, true] as const).map((on) => (
+                    <button
+                      key={String(on)}
+                      type="button"
+                      className={`${styles.mode} ${on === lens ? styles.modeSelected : ''}`}
+                      aria-pressed={on === lens}
+                      data-testid={`lens-${on ? 'on' : 'off'}`}
+                      onClick={() => changeLens(on)}
+                    >
+                      {on ? '켜기' : '끄기'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className={styles.section}>
+                <button
+                  type="button"
+                  className={styles.sectionToggle}
+                  data-testid="metrics-toggle"
+                  aria-expanded={metricsOpen}
+                  aria-controls="orbit-metrics-panel"
+                  onClick={() => setMetricsOpen((value) => !value)}
+                >
+                  <span>성능</span>
+                  {/* 오른쪽에 성능 패널이 붙는다: 닫혀 있으면 ▸(열기), 열려 있으면 ◂(닫기) */}
+                  <span aria-hidden="true">{metricsOpen ? '◂' : '▸'}</span>
+                  {!metricsOpen && (
+                    // 접었을 때도 가장 중요한 숫자 하나는 보이게 한다
+                    <span
+                      className={styles.summaryLine}
+                      ref={slot('perfSummary')}
+                      data-testid="metrics-summary"
+                    >
+                      측정 중
+                    </span>
+                  )}
+                </button>
+              </div>
+              <button
+                type="button"
+                className={styles.button}
+                data-testid="params-reset"
+                onClick={resetAll}
+              >
+                기본값
+              </button>
+            </div>
+          )}
+        </div>
+        {open && metricsOpen && (
+          // 옵션 패널 오른쪽에 붙는 성능 패널. 옵션 패널을 닫으면 같이 사라지고, 다시 열면 접힌 채로 시작한다
+          <aside id="orbit-metrics-panel" className={styles.sidePanel} aria-label="성능">
+            <p className={styles.sideTitle}>성능 (최근 {WINDOW}프레임)</p>
             <dl className={styles.metrics} data-testid="metrics">
               <div>
                 <dt>FPS</dt>
@@ -388,20 +575,18 @@ export default function OrbitParticles() {
                 <dt>해상도</dt>
                 <dd ref={slot('size')}>-</dd>
               </div>
+              <div>
+                <dt>그리는 점 수</dt>
+                <dd ref={slot('points')} data-testid="metric-points">
+                  -
+                </dd>
+              </div>
             </dl>
             <p className={styles.note}>
               JS 시간은 명령을 넣는 시간일 뿐이라 GPU 가 실제로 쓴 시간(GPU 시간)과 다릅니다.
               메모리의 GPU 버퍼는 개수로 계산한 값이고, JS 힙은 Chrome 에서만 보입니다.
             </p>
-            <button
-              type="button"
-              className={styles.button}
-              data-testid="params-reset"
-              onClick={resetAll}
-            >
-              기본값
-            </button>
-          </div>
+          </aside>
         )}
       </div>
     </>

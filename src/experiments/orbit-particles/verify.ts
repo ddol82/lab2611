@@ -2,6 +2,7 @@
 // 테스트 도구 없이 Node 가 TypeScript 를 바로 실행한다. (node:* import 와 process 는 쓰지 않는다)
 // 셰이더(GLSL)와 WebGL 그리기는 브라우저에서만 돌아서 여기서는 검사하지 않고, 같은 수식의 JS 쪽(`orbit.ts`)을 검사한다.
 import {
+  FOV_Y,
   DEFAULT_CAMERA,
   MAX_DISTANCE,
   MAX_PITCH,
@@ -18,6 +19,17 @@ import {
   type Mat4,
 } from './camera.ts'
 import {
+  FADE_INNER,
+  FADE_OUTER,
+  HOLE_DARKNESS,
+  HOLE_GLOW,
+  HOLE_HALO,
+  holeQuadExtent,
+  holeRadius,
+  holeScreen,
+} from './hole.ts'
+import { LENS_EINSTEIN, MAX_MAGNIFICATION, lensImages } from './lens.ts'
+import {
   COUNT_STEPS,
   DEFAULT_COUNT_INDEX,
   RingStats,
@@ -31,12 +43,26 @@ import {
   percentile,
 } from './metrics.ts'
 import {
+  BULGE_FRACTION,
+  BULGE_OUTER_RADIUS,
+  BULGE_SCALE_RADIUS,
+  DEFAULT_PRESET,
+  DEFAULT_SPEED,
   FLOATS_PER_ORBIT,
+  GALAXY_INNER_RADIUS,
   GRAVITY,
   INNER_RADIUS,
+  MAX_DISK_TILT,
+  MAX_FRAME_SECONDS,
+  MAX_SPEED,
   MAX_TILT,
+  MIN_SPEED,
   OUTER_RADIUS,
+  PRESETS,
+  SPEED_STEP,
+  advanceTime,
   angularSpeed,
+  colorRadiusRange,
   makeOrbits,
   orbitPosition,
   orbitalPeriod,
@@ -104,6 +130,25 @@ check(
     }
     near(angularSpeed(8) / angularSpeed(2), 1 / 8, 1e-12, '4배')
     near(angularSpeed(3, 25), Math.sqrt(25 / 27), 1e-12, '중력 계수를 바꿔도 같은 식')
+  },
+)
+
+check(
+  'orbit: 기준 속도 — 중력 계수는 처음(10)의 0.4배, 다시 0.3배 속도에 해당하는 0.144 이고, 속도 ×1.0 이면 시뮬레이션 시간이 실제 시간과 같음',
+  () => {
+    // 각속도는 √GM 에 비례하므로 속도를 0.4배, 다시 0.3배(처음의 0.12배)로 하려면 GM 을 (0.4 × 0.3)² = 0.0144배로 한다: 10 × 0.0144 = 0.144
+    near(GRAVITY, 10 * (0.4 * 0.3) ** 2, 1e-12, '중력 계수')
+    near(
+      angularSpeed(INNER_RADIUS),
+      0.4 * 0.3 * Math.sqrt(10 / INNER_RADIUS ** 3),
+      1e-12,
+      '가장 안쪽 궤도의 각속도',
+    )
+    near(orbitalPeriod(INNER_RADIUS), 65.45, 0.01, '가장 안쪽 궤도의 주기(초)')
+    // 시간은 실제 시간 그대로 흐른다 (60프레임 = 1초)
+    let t = 0
+    for (let i = 0; i < 60; i++) t = advanceTime(t, 1000 / 60, DEFAULT_SPEED)
+    near(t, 1, 1e-9, '1초 뒤')
   },
 )
 
@@ -281,6 +326,248 @@ check('orbit: 시간이 흐르면 안쪽 입자가 바깥 입자보다 더 많�
   assert(inner > outer * 7, `안쪽 ${inner} rad, 바깥 ${outer} rad`)
 })
 
+// ---- 프리셋(원반, 은하) ----
+check('preset: 프리셋은 원반(1)과 은하(2)이고 기본은 원반, 안 정하면 원반과 같은 입자', () => {
+  equal(JSON.stringify(PRESETS), JSON.stringify(['disk', 'galaxy']))
+  equal(DEFAULT_PRESET, 'disk')
+  const implicit = makeOrbits(2000)
+  const explicit = makeOrbits(2000, undefined, 'disk')
+  for (let i = 0; i < implicit.length; i++) equal(explicit[i], implicit[i], `값 ${i}`)
+})
+
+check(
+  'preset: 은하도 같은 시드는 같은 값이고 앞쪽 N개는 개수가 달라도 똑같음, 원반과는 다름',
+  () => {
+    const small = makeOrbits(1000, undefined, 'galaxy')
+    const big = makeOrbits(6000, undefined, 'galaxy')
+    equal(small.length, 1000 * FLOATS_PER_ORBIT)
+    for (let i = 0; i < small.length; i++) equal(small[i], big[i], `값 ${i}`)
+    const again = makeOrbits(1000, undefined, 'galaxy')
+    for (let i = 0; i < small.length; i++) equal(again[i], small[i], `재현 ${i}`)
+    const disk = makeOrbits(1000, undefined, 'disk')
+    let different = 0
+    for (let i = 0; i < small.length; i++) if (disk[i] !== small[i]) different += 1
+    assert(different > small.length / 2, '원반과 값이 다름')
+    equal(makeOrbits(0, undefined, 'galaxy').length, 0)
+  },
+)
+
+check(
+  'preset: 은하 입자의 값은 모두 유한하고 범위 안 (반지름, 각도, 기울기 −원반 상한 ~ π)',
+  () => {
+    const orbits = makeOrbits(100_000, undefined, 'galaxy')
+    let minR = Infinity
+    let maxR = 0
+    for (let i = 0; i < 100_000; i++) {
+      const [r, theta0, tilt, node] = [
+        orbits[i * 4],
+        orbits[i * 4 + 1],
+        orbits[i * 4 + 2],
+        orbits[i * 4 + 3],
+      ]
+      assert(
+        Number.isFinite(r) &&
+          Number.isFinite(theta0) &&
+          Number.isFinite(tilt) &&
+          Number.isFinite(node),
+        `입자 ${i}`,
+      )
+      minR = Math.min(minR, r)
+      maxR = Math.max(maxR, r)
+      assert(theta0 >= 0 && theta0 < TAU + 1e-6, `시작 각도 ${theta0}`)
+      assert(tilt >= -MAX_DISK_TILT - 1e-6 && tilt <= Math.PI + 1e-6, `기울기 ${tilt}`)
+      assert(node >= 0 && node < TAU + 1e-6, `노드 ${node}`)
+    }
+    assert(minR >= GALAXY_INNER_RADIUS - 1e-6, `가장 안쪽 ${minR}`)
+    assert(maxR <= OUTER_RADIUS + 1e-6, `가장 바깥쪽 ${maxR}`)
+    assert(minR < GALAXY_INNER_RADIUS + 0.2, '안쪽 끝까지 입자가 있음 (안쪽에 빈 띠가 없음)')
+    assert(GALAXY_INNER_RADIUS < INNER_RADIUS, '은하는 원반보다 더 안쪽까지 채움')
+  },
+)
+
+check('preset: 은하의 중심 팽대부 — 궤도면이 사방을 향하는 입자가 BULGE_FRACTION 만큼 있음', () => {
+  const orbits = makeOrbits(200_000, undefined, 'galaxy')
+  // 궤도면이 거의 수직(기울기가 π/2 근처)인 입자는 팽대부에만 있다(원반의 기울기는 0.3 이하).
+  // 팽대부 궤도면은 cos(기울기) 가 −1~1 에서 고르므로 |cos| < sin(0.6) 일 확률은 sin(0.6)
+  const band = Math.sin(0.6)
+  let vertical = 0
+  for (let i = 0; i < 200_000; i++) {
+    if (Math.abs(orbits[i * 4 + 2] - Math.PI / 2) < 0.6) vertical += 1
+  }
+  const share = vertical / 200_000
+  near(share, BULGE_FRACTION * band, 0.01, '수직에 가까운 궤도 비율')
+  assert(BULGE_FRACTION > 0 && BULGE_FRACTION < 0.6, '팽대부 비율')
+})
+
+check(
+  'preset: 은하의 팽대부 반지름 분포 — 중심에 몰리고 바깥으로 서서히 옅어지는 헌퀴스트 곡선(잘린 범위)을 따름',
+  () => {
+    const a = BULGE_SCALE_RADIUS
+    // 헌퀴스트 분포: 반지름 r 안의 질량 비율 = (r ÷ (r + a))². 안쪽 GALAXY_INNER_RADIUS, 바깥쪽 BULGE_OUTER_RADIUS 로 잘라서 다시 규격화한다
+    const mass = (r: number) => (r / (r + a)) ** 2
+    const low = mass(GALAXY_INNER_RADIUS)
+    const high = mass(BULGE_OUTER_RADIUS)
+    const cdf = (r: number) => (mass(r) - low) / (high - low)
+    const quantile = (p: number) => {
+      let lo = GALAXY_INNER_RADIUS
+      let hi = BULGE_OUTER_RADIUS
+      for (let i = 0; i < 60; i++) {
+        const mid = (lo + hi) / 2
+        if (cdf(mid) < p) lo = mid
+        else hi = mid
+      }
+      return lo
+    }
+    const orbits = makeOrbits(400_000, undefined, 'galaxy')
+    // 궤도면이 거의 수직인 입자(기울기가 π/2 근처)는 팽대부에만 있다
+    const radii: number[] = []
+    for (let i = 0; i < 400_000; i++) {
+      if (Math.abs(orbits[i * 4 + 2] - Math.PI / 2) < 0.6) radii.push(orbits[i * 4])
+    }
+    assert(radii.length > 30_000, `팽대부 입자 ${radii.length}`)
+    for (const p of [0.25, 0.5, 0.75, 0.95]) {
+      const q = quantile(p)
+      const share = radii.filter((r) => r < q).length / radii.length
+      near(share, p, 0.012, `반지름 ${q.toFixed(2)} 안의 비율`)
+    }
+    // 예전처럼 어느 반지름에서 딱 끊기지 않는다: 가장 바깥쪽 가까이까지 입자가 있고, 끝에서 갑자기 사라지지 않는다
+    const max = Math.max(...radii)
+    assert(
+      max > BULGE_OUTER_RADIUS - 0.5 && max <= BULGE_OUTER_RADIUS + 1e-6,
+      `가장 먼 팽대부 입자 ${max}`,
+    )
+    assert(BULGE_OUTER_RADIUS > 6, '팽대부가 예전(반지름 6)보다 넓게 퍼짐')
+    // 중심이 훨씬 빽빽하다: 반지름 둘의 부피 밀도 비(안쪽/바깥쪽)가 예전(∝ 1/r², 1.4 대 6 에서 약 18배)보다 큼
+    const density = (lo: number, hi: number) =>
+      radii.filter((r) => r >= lo && r < hi).length / ((4 / 3) * Math.PI * (hi ** 3 - lo ** 3))
+    assert(
+      density(1.4, 2) / density(5, 7) > 40,
+      `중심 대 바깥 밀도 ${density(1.4, 2) / density(5, 7)}`,
+    )
+  },
+)
+
+check('preset: 은하는 중심이 가장 빽빽하고 바깥으로 갈수록 면적당 밀도가 줄어듦', () => {
+  const orbits = makeOrbits(300_000, undefined, 'galaxy')
+  const bands: [number, number][] = [
+    [1.4, 2.4],
+    [3, 4],
+    [6, 7],
+    [10, 11],
+  ]
+  const counts = bands.map(() => 0)
+  for (let i = 0; i < 300_000; i++) {
+    const r = orbits[i * 4]
+    bands.forEach(([lo, hi], k) => {
+      if (r >= lo && r < hi) counts[k] += 1
+    })
+  }
+  const density = bands.map(([lo, hi], k) => counts[k] / (Math.PI * (hi * hi - lo * lo)))
+  for (let k = 1; k < density.length; k++) {
+    assert(density[k] < density[k - 1], `밀도 ${density.map((d) => d.toFixed(0)).join(' > ')}`)
+  }
+  assert(density[0] > density[3] * 20, '중심이 바깥보다 훨씬 빽빽함')
+})
+
+check('preset: 은하의 원반은 바깥으로 갈수록 얇고, 원반 프리셋은 반대로 바깥이 더 두꺼움', () => {
+  /** 원반 입자(기울기 0.3 이하)의 위아래 폭 r × |sin 기울기| 의 평균을 반지름 범위별로 */
+  function thickness(preset: 'disk' | 'galaxy', lo: number, hi: number): number {
+    const orbits = makeOrbits(200_000, undefined, preset)
+    let sum = 0
+    let n = 0
+    for (let i = 0; i < 200_000; i++) {
+      const r = orbits[i * 4]
+      const tilt = orbits[i * 4 + 2]
+      if (r < lo || r >= hi) continue
+      if (Math.abs(tilt) > 0.3) continue
+      sum += r * Math.abs(Math.sin(tilt))
+      n += 1
+    }
+    return sum / n
+  }
+  const galaxyInner = thickness('galaxy', 2.5, 4)
+  const galaxyOuter = thickness('galaxy', 10, 14)
+  assert(galaxyOuter < galaxyInner * 1.3, `은하 안쪽 ${galaxyInner} 바깥 ${galaxyOuter}`)
+  const diskInner = thickness('disk', 2.5, 4)
+  const diskOuter = thickness('disk', 10, 14)
+  assert(diskOuter > diskInner * 2, `원반 안쪽 ${diskInner} 바깥 ${diskOuter}`)
+})
+
+check(
+  'preset: 기울기가 0~π 어느 값이어도 위치는 반지름을 지키고 한 궤도면 위에 있음 (임의 500개)',
+  () => {
+    const rng = mulberry32(8)
+    const out = new Float64Array(3)
+    for (let i = 0; i < 500; i++) {
+      const r = 1.4 + rng() * 12
+      const tilt = rng() * Math.PI
+      const node = rng() * TAU
+      orbitPosition(out, 0, r, rng() * TAU, tilt, node, rng() * 300)
+      near(Math.hypot(out[0], out[1], out[2]), r, 1e-9, '거리')
+      const dot =
+        out[0] * Math.sin(tilt) * Math.sin(node) +
+        out[1] * Math.cos(tilt) +
+        out[2] * Math.sin(tilt) * Math.cos(node)
+      near(dot, 0, 1e-9, '궤도면 위')
+    }
+  },
+)
+
+check('preset: 색을 정하는 반지름 범위 — 원반은 그대로(2.5~14), 은하는 더 안쪽(1.4~14)부터', () => {
+  const disk = colorRadiusRange('disk')
+  equal(disk[0], INNER_RADIUS)
+  equal(disk[1], OUTER_RADIUS)
+  const galaxy = colorRadiusRange('galaxy')
+  equal(galaxy[0], GALAXY_INNER_RADIUS)
+  equal(galaxy[1], OUTER_RADIUS)
+})
+
+// ---- 입자 속도(시간 배율) ----
+check('speed: 속도 옵션은 ×0.1 ~ ×4.0, 단계 0.1, 기본 ×1.0', () => {
+  equal(MIN_SPEED, 0.1)
+  equal(MAX_SPEED, 4)
+  equal(SPEED_STEP, 0.1)
+  equal(DEFAULT_SPEED, 1)
+  assert(DEFAULT_SPEED >= MIN_SPEED && DEFAULT_SPEED <= MAX_SPEED, '기본값이 범위 안')
+})
+
+check('speed: advanceTime — 프레임 시간(ms)에 속도를 곱해 시뮬레이션 시각(초)을 늘림', () => {
+  near(advanceTime(10, 16, 1), 10.016, 1e-12, '×1')
+  near(advanceTime(10, 16, 2), 10.032, 1e-12, '×2')
+  near(advanceTime(10, 16, 0.1), 10.0016, 1e-12, '×0.1')
+  near(advanceTime(0, 16, 1, 0.25), 0.004, 1e-12, '움직임 줄이기 배율 0.25')
+  near(advanceTime(0, 16, 2, 0.25), 0.008, 1e-12, '속도와 움직임 줄이기 배율은 곱해짐')
+  equal(advanceTime(5, 0, 1), 5, '시간이 안 흐르면 그대로')
+})
+
+check(
+  'speed: advanceTime — 한 프레임이 아무리 길어도 MAX_FRAME_SECONDS 까지만 반영 (탭을 숨겼다 돌아올 때 튀지 않게)',
+  () => {
+    equal(MAX_FRAME_SECONDS, 0.1)
+    near(advanceTime(0, 5000, 1), 0.1, 1e-12, '5초 걸린 프레임')
+    near(advanceTime(0, 5000, 2), 0.2, 1e-12, '속도는 그 뒤에 곱해짐')
+    near(advanceTime(0, 100, 1), 0.1, 1e-12, '정확히 한계')
+  },
+)
+
+check(
+  'speed: advanceTime — 음수·숫자가 아닌 프레임 시간은 무시하고, 속도를 바꿔도 시각은 이어짐 (되돌아가지 않음)',
+  () => {
+    equal(advanceTime(3, -20, 1), 3, '음수')
+    equal(advanceTime(3, Number.NaN, 1), 3, 'NaN')
+    // 60프레임 동안 속도를 바꿔 가며 진행: 시각은 늘 앞으로만 간다
+    let t = 0
+    let previous = 0
+    for (let i = 0; i < 600; i++) {
+      t = advanceTime(t, 16.6667, i < 300 ? 0.1 : 2)
+      assert(t >= previous, '시각이 되돌아감')
+      previous = t
+    }
+    // 앞 300프레임은 ×0.1, 뒤 300프레임은 ×2 로 흘렀다
+    near(t, 300 * 0.0166667 * 0.1 + 300 * 0.0166667 * 2, 1e-6, '합계')
+  },
+)
+
 // ---- 카메라 ----
 function near4(m: Mat4, p: [number, number, number]): [number, number, number, number] {
   return transformPoint(m, p)
@@ -378,6 +665,154 @@ check('camera: 보는 곳(원점)은 화면 한가운데로 투영되고 깊이�
     assert(p[2] / p[3] > -1 && p[2] / p[3] < 1, `깊이 ${p[2] / p[3]}`)
   }
 })
+
+// ---- 블랙홀 ----
+check(
+  'hole: 블랙홀 반지름 — 프리셋마다 있고, 가장 안쪽 궤도 안쪽에 있으며, 은하(중심의 초대질량)는 원반보다 작거나 같음',
+  () => {
+    const disk = holeRadius('disk')
+    const galaxy = holeRadius('galaxy')
+    assert(disk > 0 && galaxy > 0, '양수')
+    assert(disk < INNER_RADIUS, `원반 블랙홀 ${disk} 는 가장 안쪽 궤도 ${INNER_RADIUS} 안쪽`)
+    assert(
+      galaxy < GALAXY_INNER_RADIUS,
+      `은하 블랙홀 ${galaxy} 는 가장 안쪽 궤도 ${GALAXY_INNER_RADIUS} 안쪽`,
+    )
+    assert(galaxy <= disk, '은하의 블랙홀은 원반의 것보다 크지 않음')
+    for (const preset of PRESETS) assert(Number.isFinite(holeRadius(preset)), `${preset}`)
+  },
+)
+
+check(
+  'hole: 흐림 값의 순서 — 어두워지는 정도 0~1, 가려짐은 안쪽에서 바깥쪽으로 서서히 풀리고, 빛무리는 구보다 바깥',
+  () => {
+    assert(HOLE_DARKNESS > 0 && HOLE_DARKNESS <= 1, `어두운 정도 ${HOLE_DARKNESS}`)
+    assert(FADE_INNER > 0 && FADE_INNER < FADE_OUTER, `가려짐 구간 ${FADE_INNER} ~ ${FADE_OUTER}`)
+    assert(FADE_OUTER <= HOLE_HALO, '가려짐은 빛무리 안에서 끝남')
+    assert(HOLE_HALO > 1, '빛무리는 구 반지름보다 바깥까지')
+  },
+)
+
+check(
+  'hole: 빛무리(갈색 고리) 세기는 0~1 이고, 0 이면 그리는 사각형이 구 크기까지만, 있으면 빛무리가 닿는 곳까지',
+  () => {
+    assert(HOLE_GLOW >= 0 && HOLE_GLOW <= 1, `빛무리 세기 ${HOLE_GLOW}`)
+    equal(holeQuadExtent(0), 1, '빛무리가 없으면 구 반지름까지만')
+    equal(holeQuadExtent(0.14), HOLE_HALO, '빛무리가 있으면 빛무리가 닿는 곳까지')
+    equal(holeQuadExtent(1), HOLE_HALO)
+    const extent = holeQuadExtent(HOLE_GLOW)
+    assert(extent === 1 || extent === HOLE_HALO, '현재 설정의 크기')
+  },
+)
+
+check(
+  'hole: holeScreen — 블랙홀은 늘 화면 한가운데이고, 깊이는 카메라 거리, 화면 속 반지름은 거리에 반비례',
+  () => {
+    const focal = 1 / Math.tan(FOV_Y / 2)
+    const radius = holeRadius('disk')
+    const aspect = 16 / 9
+    for (const cam of [
+      DEFAULT_CAMERA,
+      { yaw: 1.2, pitch: -0.4, distance: 12 },
+      { yaw: -2, pitch: 0.9, distance: 60 },
+    ]) {
+      const hole = holeScreen(viewProjection(cam, aspect), radius, aspect)
+      near(hole.x, 0, 1e-5, 'x')
+      near(hole.y, 0, 1e-5, 'y')
+      near(hole.w, cam.distance, 1e-3, '깊이')
+      near(hole.ry, (radius * focal) / cam.distance, 1e-5, '세로 반지름')
+      near(hole.rx, hole.ry / aspect, 1e-9, '가로 반지름은 화면 비율만큼 작음')
+    }
+    const near_ = holeScreen(
+      viewProjection({ ...DEFAULT_CAMERA, distance: 15 }, aspect),
+      radius,
+      aspect,
+    )
+    const far_ = holeScreen(
+      viewProjection({ ...DEFAULT_CAMERA, distance: 30 }, aspect),
+      radius,
+      aspect,
+    )
+    near(near_.ry / far_.ry, 2, 1e-4, '거리가 절반이면 반지름은 두 배')
+  },
+)
+
+// ---- 중력 렌즈 (점 질량 렌즈) ----
+// 블랙홀 뒤쪽 입자는 화면에서 두 개의 상으로 보인다: 원래 자리 바깥쪽으로 밀린 상과, 중심 반대편 안쪽에 맺히는 상.
+// 거리는 모두 "아인슈타인 반지름 E" 를 기준으로 한 화면 속 거리다.
+check('lens: 렌즈 방정식 — 두 상 모두 β = θ − E²/θ 를 만족하고, 두 상의 곱은 −E²', () => {
+  for (const beta of [0.01, 0.3, 1, 2.5, 8, 40]) {
+    for (const einstein of [0.5, 1, 1.8, 4]) {
+      const { primary, secondary } = lensImages(beta, einstein)
+      near(primary - einstein ** 2 / primary, beta, 1e-9, `주 상 β=${beta} E=${einstein}`)
+      near(secondary - einstein ** 2 / secondary, beta, 1e-9, `부 상 β=${beta} E=${einstein}`)
+      near(primary * secondary, -(einstein ** 2), 1e-9, '곱')
+      assert(primary > 0 && secondary < 0, '주 상은 원래 쪽, 부 상은 반대편')
+      assert(
+        primary >= einstein - 1e-12 && -secondary <= einstein + 1e-12,
+        '주 상은 바깥, 부 상은 아인슈타인 고리 안쪽',
+      )
+    }
+  }
+})
+
+check(
+  'lens: 정확히 뒤(β = 0)에 있는 입자는 아인슈타인 고리(±E)에 맺힘, E 가 0 이면 렌즈 없음',
+  () => {
+    const ring = lensImages(0, 1.8)
+    near(ring.primary, 1.8, 1e-12, '고리 바깥')
+    near(ring.secondary, -1.8, 1e-12, '고리 반대편')
+    assert(
+      ring.magnificationPrimary === MAX_MAGNIFICATION,
+      '정확히 뒤는 무한대라서 최대 배율로 막음',
+    )
+    const none = lensImages(2, 0)
+    near(none.primary, 2, 1e-12, '렌즈가 없으면 제자리')
+    near(none.secondary, 0, 1e-12)
+    near(none.magnificationPrimary, 1, 1e-12, '배율 1')
+    near(none.magnificationSecondary, 0, 1e-12, '부 상은 안 보임')
+  },
+)
+
+check('lens: 배율 — 주 상 − 부 상 = 1 이고, 주 상은 1 이상, 배율은 가까울수록 커짐', () => {
+  let previous = Infinity
+  for (const beta of [0.2, 0.5, 1, 2, 4, 8]) {
+    const { magnificationPrimary: p, magnificationSecondary: q } = lensImages(beta, 1)
+    near(p - q, 1, 1e-9, `β=${beta}`)
+    assert(p >= 1 && q >= 0, `β=${beta}: ${p}, ${q}`)
+    assert(p < previous, `β=${beta}: 멀수록 배율이 줄어야 함`)
+    previous = p
+  }
+  // 아주 멀면 거의 원래대로: 주 상은 제자리 근처(β + E²/β), 배율은 1 에 가까움, 부 상은 거의 안 보임
+  const far = lensImages(50, 1)
+  near(far.primary, 50 + 1 / 50, 1e-3, '멀리')
+  near(far.magnificationPrimary, 1, 1e-3)
+  assert(far.magnificationSecondary < 1e-3, '부 상')
+})
+
+check(
+  'lens: 배율은 MAX_MAGNIFICATION 을 넘지 않고, 주 상은 β 가 커질수록 바깥으로, 부 상은 중심 쪽으로',
+  () => {
+    assert(MAX_MAGNIFICATION > 1, '최대 배율')
+    for (const beta of [0, 1e-9, 1e-4, 0.01]) {
+      const { magnificationPrimary, magnificationSecondary } = lensImages(beta, 1)
+      assert(
+        magnificationPrimary <= MAX_MAGNIFICATION && magnificationSecondary <= MAX_MAGNIFICATION,
+        `β=${beta}`,
+      )
+    }
+    let primary = -Infinity
+    let secondary = -Infinity
+    for (const beta of [0, 0.5, 1, 2, 5, 10]) {
+      const images = lensImages(beta, 1.5)
+      assert(images.primary > primary, '주 상은 늘어남')
+      assert(images.secondary > secondary, '부 상은 중심(0) 쪽으로 다가옴')
+      primary = images.primary
+      secondary = images.secondary
+    }
+    assert(LENS_EINSTEIN > 1, '아인슈타인 반지름은 블랙홀 반지름보다 커서 고리가 구 바깥에 보임')
+  },
+)
 
 // ---- 측정과 표시 ----
 check('metrics: 개수 단계는 1천·1만·5만·10만·50만·100만이고 기본은 10만', () => {

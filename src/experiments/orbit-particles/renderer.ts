@@ -1,6 +1,14 @@
-import { FOV_Y, type Mat4 } from './camera.ts'
+import type { Mat4 } from './camera.ts'
+import { holeRadius, holeScreen } from './hole.ts'
 import type { UpdateMode } from './metrics.ts'
-import { GRAVITY, HOLE_RADIUS, makeOrbits, writePositions } from './orbit.ts'
+import {
+  DEFAULT_PRESET,
+  GRAVITY,
+  colorRadiusRange,
+  makeOrbits,
+  writePositions,
+  type Preset,
+} from './orbit.ts'
 import { HOLE_FRAGMENT, HOLE_VERTEX, PARTICLE_FRAGMENT, particleVertexSource } from './shaders.ts'
 
 /** 한 프레임을 그릴 때 정하는 값 */
@@ -17,6 +25,8 @@ export interface RenderParams {
   intensity: number
   /** 점 크기: gl_PointSize = pointScale ÷ (카메라와의 거리) */
   pointScale: number
+  /** 중력 렌즈: 켜면 입자를 인스턴스 둘(주 상, 부 상)로 그린다 */
+  lens: boolean
 }
 
 /** 한 프레임에 JS 가 쓴 시간(ms). GPU 가 쓴 시간은 `GpuTimer` 가 따로 잰다 */
@@ -77,7 +87,18 @@ interface ModeResources {
   positionBuffer?: WebGLBuffer
 }
 
-const PARTICLE_UNIFORMS = ['uViewProj', 'uTime', 'uGM', 'uIntensity', 'uPointScale']
+const PARTICLE_UNIFORMS = [
+  'uViewProj',
+  'uTime',
+  'uGM',
+  'uIntensity',
+  'uPointScale',
+  'uRadiusRange',
+  'uHole',
+  'uAspect',
+  'uHoleRadius',
+  'uLens',
+]
 
 /**
  * 공전 파티클을 WebGL2 로 그린다. 위치를 어디서 갱신하느냐에 따라 두 방식이 있다(`setMode`):
@@ -91,25 +112,35 @@ export class OrbitRenderer {
   private readonly gl: WebGL2RenderingContext
   private readonly hole: Program
   private current: { mode: UpdateMode; resources: ModeResources } | null = null
+  private currentPreset: Preset = DEFAULT_PRESET
 
   constructor(gl: WebGL2RenderingContext, capacity: number) {
     this.gl = gl
     this.capacity = capacity
-    this.hole = link(gl, HOLE_VERTEX, HOLE_FRAGMENT, [
-      'uViewProj',
-      'uHoleRadius',
-      'uFocal',
-      'uAspect',
-    ])
+    this.hole = link(gl, HOLE_VERTEX, HOLE_FRAGMENT, ['uHole', 'uAspect'])
   }
 
   get mode(): UpdateMode | null {
     return this.current?.mode ?? null
   }
 
+  get preset(): Preset {
+    return this.currentPreset
+  }
+
   /** 위치를 갱신하는 방식을 바꾼다. 이전 방식의 자원은 해제하고 새 방식의 자원을 만든다 */
   setMode(mode: UpdateMode): void {
     if (this.current?.mode === mode) return
+    this.releaseMode()
+    this.current = { mode, resources: mode === 'gpu' ? this.buildGpu() : this.buildCpu() }
+  }
+
+  /** 프리셋(장면의 모양)을 바꾼다. 입자의 궤도 요소가 달라지므로 지금 방식의 자원을 새 프리셋의 궤도로 다시 만든다 */
+  setPreset(preset: Preset): void {
+    if (this.currentPreset === preset) return
+    this.currentPreset = preset
+    const mode = this.current?.mode
+    if (mode === undefined) return
     this.releaseMode()
     this.current = { mode, resources: mode === 'gpu' ? this.buildGpu() : this.buildCpu() }
   }
@@ -122,7 +153,11 @@ export class OrbitRenderer {
     gl.bindVertexArray(vao)
     gl.bindBuffer(gl.ARRAY_BUFFER, orbitBuffer)
     // 궤도 요소는 한 번 올리고 JS 쪽에는 남기지 않는다(올린 뒤 이 배열은 버려진다)
-    gl.bufferData(gl.ARRAY_BUFFER, makeOrbits(capacity), gl.STATIC_DRAW)
+    gl.bufferData(
+      gl.ARRAY_BUFFER,
+      makeOrbits(capacity, undefined, this.currentPreset),
+      gl.STATIC_DRAW,
+    )
     const location = gl.getAttribLocation(program.program, 'aOrbit')
     gl.enableVertexAttribArray(location)
     gl.vertexAttribPointer(location, 4, gl.FLOAT, false, 16, 0)
@@ -134,7 +169,7 @@ export class OrbitRenderer {
     const { gl, capacity } = this
     const program = link(gl, particleVertexSource('cpu'), PARTICLE_FRAGMENT, PARTICLE_UNIFORMS)
     const vao = gl.createVertexArray()
-    const orbits = makeOrbits(capacity)
+    const orbits = makeOrbits(capacity, undefined, this.currentPreset)
     const positions = new Float32Array(capacity * 3)
     const positionBuffer = gl.createBuffer()
     const radiusBuffer = gl.createBuffer()
@@ -201,28 +236,25 @@ export class OrbitRenderer {
 
     const d0 = performance.now()
     gl.viewport(0, 0, params.width, params.height)
-    // 깊이를 지우려면 깊이 쓰기가 켜져 있어야 한다(지난 프레임이 입자를 그리며 꺼 둔 채로 끝난다)
-    gl.depthMask(true)
     gl.clearColor(0.03, 0.04, 0.06, 1)
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
-    gl.enable(gl.DEPTH_TEST)
-    gl.depthFunc(gl.LESS)
+    gl.clear(gl.COLOR_BUFFER_BIT)
     gl.enable(gl.BLEND)
 
-    // 블랙홀: 새까만 구와 빛무리를 곱해진 알파로 한 번에 그리고 깊이를 남긴다
-    gl.depthMask(true)
+    // 블랙홀의 화면 속 자리(중심, 깊이, 반지름)를 한 번 구해서 블랙홀과 입자 양쪽에 넘긴다
+    const aspect = params.width / params.height
+    const radius = holeRadius(this.currentPreset)
+    const hole = holeScreen(params.viewProj, radius, aspect)
+
+    // 블랙홀: 중심이 어둡고 가장자리가 흐린 어두움 + 따뜻한 빛무리를 곱해진 알파로 한 번에 그린다(깊이 버퍼는 쓰지 않는다)
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
     gl.useProgram(this.hole.program)
-    gl.uniformMatrix4fv(this.hole.uniforms.uViewProj, false, params.viewProj)
-    gl.uniform1f(this.hole.uniforms.uHoleRadius, HOLE_RADIUS)
-    gl.uniform1f(this.hole.uniforms.uFocal, 1 / Math.tan(FOV_Y / 2))
-    gl.uniform1f(this.hole.uniforms.uAspect, params.width / params.height)
+    gl.uniform4f(this.hole.uniforms.uHole, hole.x, hole.y, hole.w, hole.ry)
+    gl.uniform1f(this.hole.uniforms.uAspect, aspect)
     gl.bindVertexArray(null)
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
 
-    // 입자: 깊이는 검사만 하고(구 뒤쪽은 가려짐) 쓰지 않으며, 스크린 혼합(1 − (1 − 바닥) × (1 − 입자))으로 겹쳐 그린다.
-    // 그리는 순서와 상관없고, 단순히 더하는 것과 달리 겹쳐도 1 에서 서서히 포화해서 빽빽한 곳이 하얗게 타 버리지 않는다
-    gl.depthMask(false)
+    // 입자: 스크린 혼합(1 − (1 − 바닥) × (1 − 입자))으로 겹쳐 그린다. 그리는 순서와 상관없고, 단순히 더하는 것과 달리 겹쳐도
+    // 1 에서 서서히 포화해서 빽빽한 곳이 하얗게 타 버리지 않는다. 블랙홀 뒤쪽 입자가 가려지는 것은 정점 셰이더가 서서히 어둡게 해서 한다
     gl.blendFunc(gl.ONE_MINUS_DST_COLOR, gl.ONE)
     const { program } = resources
     gl.useProgram(program.program)
@@ -231,8 +263,15 @@ export class OrbitRenderer {
     gl.uniform1f(program.uniforms.uGM, GRAVITY)
     gl.uniform1f(program.uniforms.uIntensity, params.intensity)
     gl.uniform1f(program.uniforms.uPointScale, params.pointScale)
+    const [colorInner, colorOuter] = colorRadiusRange(this.currentPreset)
+    gl.uniform2f(program.uniforms.uRadiusRange, colorInner, colorOuter)
+    gl.uniform4f(program.uniforms.uHole, hole.x, hole.y, hole.w, hole.ry)
+    gl.uniform1f(program.uniforms.uAspect, aspect)
+    gl.uniform1f(program.uniforms.uHoleRadius, radius)
+    gl.uniform1f(program.uniforms.uLens, params.lens ? 1 : 0)
     gl.bindVertexArray(resources.vao)
-    gl.drawArrays(gl.POINTS, 0, count)
+    // 렌즈를 켜면 입자 하나를 두 상으로 그리므로 점이 두 배다
+    gl.drawArraysInstanced(gl.POINTS, 0, count, params.lens ? 2 : 1)
     gl.bindVertexArray(null)
     const drawMs = performance.now() - d0 // 위쪽 CPU 갱신 시간은 포함하지 않는다
     return { computeMs, uploadMs, drawMs }
