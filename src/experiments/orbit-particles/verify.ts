@@ -1,0 +1,484 @@
+// 공전 파티클 최적화 검증 스크립트. `npm run verify:orbit-particles` 로 실행한다.
+// 테스트 도구 없이 Node 가 TypeScript 를 바로 실행한다. (node:* import 와 process 는 쓰지 않는다)
+// 셰이더(GLSL)와 WebGL 그리기는 브라우저에서만 돌아서 여기서는 검사하지 않고, 같은 수식의 JS 쪽(`orbit.ts`)을 검사한다.
+import {
+  DEFAULT_CAMERA,
+  MAX_DISTANCE,
+  MAX_PITCH,
+  MIN_DISTANCE,
+  dragCamera,
+  eyePosition,
+  identity,
+  lookAt,
+  multiply,
+  perspective,
+  transformPoint,
+  viewProjection,
+  zoomCamera,
+  type Mat4,
+} from './camera.ts'
+import {
+  COUNT_STEPS,
+  DEFAULT_COUNT_INDEX,
+  RingStats,
+  countLabel,
+  formatBytes,
+  formatMs,
+  fpsFrom,
+  gpuBufferBytes,
+  intensityFor,
+  jsBufferBytes,
+  percentile,
+} from './metrics.ts'
+import {
+  FLOATS_PER_ORBIT,
+  GRAVITY,
+  INNER_RADIUS,
+  MAX_TILT,
+  OUTER_RADIUS,
+  angularSpeed,
+  makeOrbits,
+  orbitPosition,
+  orbitalPeriod,
+  writePositions,
+} from './orbit.ts'
+
+const results: { name: string; error?: string }[] = []
+
+function check(name: string, fn: () => void) {
+  try {
+    fn()
+    results.push({ name })
+    console.log(`✓ ${name}`)
+  } catch (e) {
+    const error = e instanceof Error ? e.message : String(e)
+    results.push({ name, error })
+    console.log(`✗ ${name}\n    ${error}`)
+  }
+}
+
+function assert(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new Error(message)
+}
+
+function equal<T>(actual: T, expected: T, label = '') {
+  if (actual !== expected) {
+    throw new Error(
+      `${label} 기대 ${JSON.stringify(expected)}, 실제 ${JSON.stringify(actual)}`.trim(),
+    )
+  }
+}
+
+function near(actual: number, expected: number, tolerance: number, label = '') {
+  if (!(Math.abs(actual - expected) <= tolerance)) {
+    throw new Error(`${label} 기대 ${expected} ± ${tolerance}, 실제 ${actual}`.trim())
+  }
+}
+
+/** 고정 난수: 같은 시드는 같은 수열 */
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0
+    let t = a
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+const TAU = Math.PI * 2
+
+function report() {
+  const failed = results.filter((r) => r.error)
+  console.log(`\n${results.length - failed.length}/${results.length} 통과`)
+  if (failed.length > 0) throw new Error(`${failed.length}개 검사가 실패했습니다`)
+}
+
+// ---- 궤도 ----
+check(
+  'orbit: 케플러 제3법칙 — 각속도² × 반지름³ 이 늘 같고(= 중력 계수), 반지름이 4배면 각속도는 1/8',
+  () => {
+    for (const r of [INNER_RADIUS, 4, 7.3, OUTER_RADIUS]) {
+      near(angularSpeed(r) ** 2 * r ** 3, GRAVITY, 1e-9, `r=${r}`)
+    }
+    near(angularSpeed(8) / angularSpeed(2), 1 / 8, 1e-12, '4배')
+    near(angularSpeed(3, 25), Math.sqrt(25 / 27), 1e-12, '중력 계수를 바꿔도 같은 식')
+  },
+)
+
+check('orbit: 주기 = 2π ÷ 각속도, 바깥 궤도일수록 길다', () => {
+  near(orbitalPeriod(5), TAU / angularSpeed(5), 1e-12)
+  assert(
+    orbitalPeriod(3) < orbitalPeriod(6) && orbitalPeriod(6) < orbitalPeriod(12),
+    '주기가 반지름과 함께 늘어남',
+  )
+  near(orbitalPeriod(8) / orbitalPeriod(2), 8, 1e-9, '반지름 4배 → 주기 8배')
+})
+
+check('orbit: 기울기 0, 노드 0 이면 XZ 평면에서 +X 쪽에서 +Z 쪽으로 돈다', () => {
+  const out = new Float64Array(3)
+  orbitPosition(out, 0, 5, 0, 0, 0, 0)
+  near(out[0], 5, 1e-12, '시작 x')
+  near(out[1], 0, 1e-12, '시작 y')
+  near(out[2], 0, 1e-12, '시작 z')
+  const quarter = TAU / 4 / angularSpeed(5) // 4분의 1 주기
+  orbitPosition(out, 0, 5, 0, 0, 0, quarter)
+  near(out[0], 0, 1e-9, '1/4 주기 x')
+  near(out[2], 5, 1e-9, '1/4 주기 z')
+})
+
+check('orbit: 시작 각도가 위치에 더해지고, 한 주기 뒤에는 제자리로 돌아옴', () => {
+  const a = new Float64Array(3)
+  const b = new Float64Array(3)
+  orbitPosition(a, 0, 6, 1.1, 0.07, 2.3, 0)
+  orbitPosition(b, 0, 6, 1.1, 0.07, 2.3, orbitalPeriod(6))
+  for (let k = 0; k < 3; k++) near(b[k], a[k], 1e-9, `축 ${k}`)
+  const c = new Float64Array(3)
+  orbitPosition(c, 0, 6, 0.5, 0, 0, 0) // 시작 각도 0.5, 기울기 0, 노드 0
+  near(c[0], 6 * Math.cos(0.5), 1e-12, '시작 각도 0.5')
+  near(c[2], 6 * Math.sin(0.5), 1e-12)
+})
+
+check(
+  'orbit: 중심에서의 거리는 늘 반지름이고, 위치는 기울기·노드가 정한 한 평면 위에 있음 (임의 500개)',
+  () => {
+    const rng = mulberry32(1)
+    const out = new Float64Array(3)
+    for (let i = 0; i < 500; i++) {
+      const r = INNER_RADIUS + rng() * (OUTER_RADIUS - INNER_RADIUS)
+      const theta0 = rng() * TAU
+      const tilt = (rng() * 2 - 1) * MAX_TILT
+      const node = rng() * TAU
+      const t = rng() * 500
+      orbitPosition(out, 0, r, theta0, tilt, node, t)
+      near(Math.hypot(out[0], out[1], out[2]), r, 1e-9, '거리')
+      // 궤도면의 법선: (sin i · sin Ω, cos i, sin i · cos Ω)
+      const dot =
+        out[0] * Math.sin(tilt) * Math.sin(node) +
+        out[1] * Math.cos(tilt) +
+        out[2] * Math.sin(tilt) * Math.cos(node)
+      near(dot, 0, 1e-9, '궤도면 위')
+    }
+  },
+)
+
+check('orbit: 기울기가 크면 위아래로 벌어지고(|y| ≤ r·sin 기울기), 기울기 0 이면 y 는 0', () => {
+  const out = new Float64Array(3)
+  let maxY = 0
+  for (let k = 0; k < 360; k++) {
+    orbitPosition(out, 0, 10, k * 0.0174533, 0.1, 0.7, 0)
+    maxY = Math.max(maxY, Math.abs(out[1]))
+    assert(Math.abs(out[1]) <= 10 * Math.sin(0.1) + 1e-9, 'y 한계')
+  }
+  near(maxY, 10 * Math.sin(0.1), 1e-3, '꼭대기까지 올라감')
+  orbitPosition(out, 0, 10, 1.3, 0, 2.2, 3.3)
+  near(out[1], 0, 1e-12, '기울기 0')
+})
+
+check('orbit: 모두 같은 방향으로 돈다 (각운동량의 평면 법선 성분 부호가 같음, 임의 300개)', () => {
+  const rng = mulberry32(2)
+  const p = new Float64Array(3)
+  const q = new Float64Array(3)
+  for (let i = 0; i < 300; i++) {
+    const r = INNER_RADIUS + rng() * (OUTER_RADIUS - INNER_RADIUS)
+    const theta0 = rng() * TAU
+    const tilt = (rng() * 2 - 1) * MAX_TILT
+    const node = rng() * TAU
+    orbitPosition(p, 0, r, theta0, tilt, node, 1)
+    orbitPosition(q, 0, r, theta0, tilt, node, 1.01)
+    const cross = [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]]
+    const normal = [
+      Math.sin(tilt) * Math.sin(node),
+      Math.cos(tilt),
+      Math.sin(tilt) * Math.cos(node),
+    ]
+    const along = cross[0] * normal[0] + cross[1] * normal[1] + cross[2] * normal[2]
+    assert(along < 0, `궤도 ${i}: 각운동량이 법선과 같은 쪽 (${along})`)
+  }
+})
+
+check('orbit: 입력 배열의 offset 자리에만 쓴다', () => {
+  const out = new Float32Array(9).fill(-7)
+  orbitPosition(out, 3, 4, 0, 0, 0, 0)
+  equal(out[0], -7)
+  equal(out[2], -7)
+  near(out[3], 4, 1e-6)
+  equal(out[6], -7)
+})
+
+check(
+  'orbit: makeOrbits — 같은 시드는 같은 값, 앞쪽 N개는 개수가 달라도 똑같음 (개수 슬라이더가 부분집합을 보여 줌)',
+  () => {
+    const small = makeOrbits(1000)
+    const big = makeOrbits(5000)
+    equal(small.length, 1000 * FLOATS_PER_ORBIT)
+    equal(big.length, 5000 * FLOATS_PER_ORBIT)
+    for (let i = 0; i < small.length; i++) equal(small[i], big[i], `값 ${i}`)
+    const again = makeOrbits(1000)
+    for (let i = 0; i < small.length; i++) equal(again[i], small[i], `재현 ${i}`)
+    const other = makeOrbits(1000, 99)
+    let different = 0
+    for (let i = 0; i < small.length; i++) if (other[i] !== small[i]) different += 1
+    assert(different > small.length / 2, '시드가 다르면 값이 다름')
+    equal(makeOrbits(0).length, 0)
+  },
+)
+
+check('orbit: makeOrbits — 값의 범위와 분포 (반지름은 안쪽이 더 빽빽하고, 반지름 범위 안)', () => {
+  const orbits = makeOrbits(100_000)
+  let inner = 0
+  let minR = Infinity
+  let maxR = 0
+  const mid = Math.sqrt(INNER_RADIUS * OUTER_RADIUS) // 로그 척도의 가운데
+  for (let i = 0; i < 100_000; i++) {
+    const r = orbits[i * 4]
+    const theta0 = orbits[i * 4 + 1]
+    const tilt = orbits[i * 4 + 2]
+    const node = orbits[i * 4 + 3]
+    minR = Math.min(minR, r)
+    maxR = Math.max(maxR, r)
+    if (r < mid) inner += 1
+    assert(theta0 >= 0 && theta0 < TAU + 1e-6, `시작 각도 ${theta0}`)
+    assert(Math.abs(tilt) <= MAX_TILT + 1e-6, `기울기 ${tilt}`)
+    assert(node >= 0 && node < TAU + 1e-6, `노드 ${node}`)
+  }
+  assert(minR >= INNER_RADIUS - 1e-6 && maxR <= OUTER_RADIUS + 1e-6, `반지름 ${minR}~${maxR}`)
+  assert(inner / 100_000 > 0.45 && inner / 100_000 < 0.55, `안쪽 절반 비율 ${inner / 100_000}`)
+  assert(maxR > OUTER_RADIUS - 0.5 && minR < INNER_RADIUS + 0.1, '범위 끝까지 퍼져 있음')
+})
+
+check('orbit: writePositions 는 하나씩 구한 위치와 같고, 앞쪽 count 개만 씀', () => {
+  const orbits = makeOrbits(2000)
+  const out = new Float32Array(3 * 2000).fill(123)
+  writePositions(out, orbits, 1500, 42.5)
+  const single = new Float64Array(3)
+  for (const i of [0, 1, 500, 1499]) {
+    orbitPosition(
+      single,
+      0,
+      orbits[i * 4],
+      orbits[i * 4 + 1],
+      orbits[i * 4 + 2],
+      orbits[i * 4 + 3],
+      42.5,
+    )
+    for (let k = 0; k < 3; k++) near(out[i * 3 + k], single[k], 2e-5, `입자 ${i} 축 ${k}`)
+  }
+  equal(out[1500 * 3], 123, 'count 뒤는 그대로')
+  equal(out[2000 * 3 - 1], 123)
+})
+
+check('orbit: 시간이 흐르면 안쪽 입자가 바깥 입자보다 더 많이 돈다', () => {
+  const a = new Float64Array(3)
+  const b = new Float64Array(3)
+  orbitPosition(a, 0, 3, 0, 0, 0, 0)
+  orbitPosition(b, 0, 3, 0, 0, 0, 1)
+  const inner = Math.acos((a[0] * b[0] + a[2] * b[2]) / 9)
+  orbitPosition(a, 0, 12, 0, 0, 0, 0)
+  orbitPosition(b, 0, 12, 0, 0, 0, 1)
+  const outer = Math.acos((a[0] * b[0] + a[2] * b[2]) / 144)
+  assert(inner > outer * 7, `안쪽 ${inner} rad, 바깥 ${outer} rad`)
+})
+
+// ---- 카메라 ----
+function near4(m: Mat4, p: [number, number, number]): [number, number, number, number] {
+  return transformPoint(m, p)
+}
+
+check('camera: 단위 행렬과 곱하기', () => {
+  const m = perspective(1, 1.5, 0.1, 100)
+  const left = multiply(identity(), m)
+  const right = multiply(m, identity())
+  for (let i = 0; i < 16; i++) {
+    near(left[i], m[i], 1e-7, `왼쪽 ${i}`)
+    near(right[i], m[i], 1e-7, `오른쪽 ${i}`)
+  }
+})
+
+check('camera: 원근 투영 — 가까운 면은 z/w = −1, 먼 면은 +1, 화면 위쪽 끝은 y/w = 1', () => {
+  const near_ = 0.5
+  const far_ = 80
+  const fovY = Math.PI / 3
+  const m = perspective(fovY, 2, near_, far_)
+  const a = near4(m, [0, 0, -near_])
+  near(a[2] / a[3], -1, 1e-5, '가까운 면')
+  const b = near4(m, [0, 0, -far_])
+  near(b[2] / b[3], 1, 1e-4, '먼 면')
+  const top = near4(m, [0, near_ * Math.tan(fovY / 2), -near_])
+  near(top[1] / top[3], 1, 1e-5, '위쪽 끝')
+  const side = near4(m, [near_ * Math.tan(fovY / 2) * 2, 0, -near_])
+  near(side[0] / side[3], 1, 1e-5, '가로는 화면 비율만큼 넓음')
+})
+
+check('camera: lookAt — 눈의 자리는 원점이 되고, 보는 쪽은 −z 가 됨', () => {
+  const view = lookAt([3, 4, 5], [0, 0, 0], [0, 1, 0])
+  const eye = near4(view, [3, 4, 5])
+  near(eye[0], 0, 1e-6)
+  near(eye[1], 0, 1e-6)
+  near(eye[2], 0, 1e-6)
+  const target = near4(view, [0, 0, 0])
+  near(target[0], 0, 1e-6, '목표는 정면')
+  near(target[1], 0, 1e-6)
+  near(target[2], -Math.hypot(3, 4, 5), 1e-5, '거리만큼 앞(−z)')
+  // 위쪽 방향: 목표 위로 올린 점은 화면에서 위쪽(+y)으로 보인다
+  const up = near4(view, [0, 1, 0])
+  assert(up[1] > 0.5, `위쪽 ${up[1]}`)
+})
+
+check('camera: 궤도 카메라의 눈 — yaw 0 pitch 0 이면 +z 쪽 거리만큼, pitch 가 양수면 위로', () => {
+  const eye = eyePosition({ yaw: 0, pitch: 0, distance: 20 })
+  near(eye[0], 0, 1e-9)
+  near(eye[1], 0, 1e-9)
+  near(eye[2], 20, 1e-9)
+  const above = eyePosition({ yaw: 0, pitch: 0.5, distance: 20 })
+  assert(above[1] > 0, '위로')
+  near(Math.hypot(above[0], above[1], above[2]), 20, 1e-9, '거리 유지')
+  const right = eyePosition({ yaw: Math.PI / 2, pitch: 0, distance: 10 })
+  near(right[0], 10, 1e-9, 'yaw 90° 는 +x 쪽')
+  near(right[2], 0, 1e-9)
+})
+
+check('camera: 드래그는 yaw·pitch 를 바꾸고 pitch 는 위아래 끝에서 멈춤', () => {
+  const rotated = dragCamera(DEFAULT_CAMERA, 100, 0)
+  assert(rotated.yaw !== DEFAULT_CAMERA.yaw, 'yaw 가 바뀜')
+  equal(rotated.pitch, DEFAULT_CAMERA.pitch, '가로로만 끌면 pitch 그대로')
+  equal(rotated.distance, DEFAULT_CAMERA.distance)
+  const up = dragCamera(DEFAULT_CAMERA, 0, -100000)
+  const down = dragCamera(DEFAULT_CAMERA, 0, 100000)
+  near(Math.abs(up.pitch), MAX_PITCH, 1e-12, '위 끝')
+  near(Math.abs(down.pitch), MAX_PITCH, 1e-12, '아래 끝')
+  assert(up.pitch !== down.pitch, '위와 아래는 반대쪽 끝')
+  equal(DEFAULT_CAMERA.yaw, DEFAULT_CAMERA.yaw, '입력은 안 바뀜')
+  const original = { ...DEFAULT_CAMERA }
+  dragCamera(DEFAULT_CAMERA, 50, 50)
+  equal(JSON.stringify(DEFAULT_CAMERA), JSON.stringify(original), '입력은 안 바뀜')
+})
+
+check('camera: 휠로 거리를 늘리고 줄이며 최소·최대 거리에서 멈춤', () => {
+  const closer = zoomCamera(DEFAULT_CAMERA, -100)
+  const farther = zoomCamera(DEFAULT_CAMERA, 100)
+  assert(closer.distance < DEFAULT_CAMERA.distance, '가까워짐')
+  assert(farther.distance > DEFAULT_CAMERA.distance, '멀어짐')
+  equal(zoomCamera(DEFAULT_CAMERA, -1e9).distance, MIN_DISTANCE, '최소')
+  equal(zoomCamera(DEFAULT_CAMERA, 1e9).distance, MAX_DISTANCE, '최대')
+  assert(MIN_DISTANCE > 0 && MIN_DISTANCE < MAX_DISTANCE, '거리 범위')
+})
+
+check('camera: 보는 곳(원점)은 화면 한가운데로 투영되고 깊이는 −1~1 안', () => {
+  for (const cam of [
+    DEFAULT_CAMERA,
+    { yaw: 1.2, pitch: -0.4, distance: 9 },
+    { yaw: -2, pitch: 0.9, distance: 60 },
+  ]) {
+    const vp = viewProjection(cam, 16 / 9)
+    const p = near4(vp, [0, 0, 0])
+    near(p[0] / p[3], 0, 1e-5, 'x')
+    near(p[1] / p[3], 0, 1e-5, 'y')
+    assert(p[2] / p[3] > -1 && p[2] / p[3] < 1, `깊이 ${p[2] / p[3]}`)
+  }
+})
+
+// ---- 측정과 표시 ----
+check('metrics: 개수 단계는 1천·1만·5만·10만·50만·100만이고 기본은 10만', () => {
+  equal(JSON.stringify(COUNT_STEPS), JSON.stringify([1000, 10000, 50000, 100000, 500000, 1000000]))
+  equal(COUNT_STEPS[DEFAULT_COUNT_INDEX], 100000)
+  equal(
+    JSON.stringify(COUNT_STEPS.map(countLabel)),
+    JSON.stringify(['1천', '1만', '5만', '10만', '50만', '100만']),
+  )
+})
+
+check('metrics: percentile — 정렬된 값에서 순위 보간', () => {
+  const values = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+  equal(percentile(values, 0), 1)
+  equal(percentile(values, 1), 10)
+  near(percentile(values, 0.5), 5.5, 1e-12, '중앙값')
+  near(percentile(values, 0.95), 9.55, 1e-12, '95%')
+  equal(percentile([7], 0.95), 7, '하나뿐')
+  assert(Number.isNaN(percentile([], 0.5)), '비면 NaN')
+})
+
+check('metrics: RingStats — 최근 값만 남기고 평균·95%·최대를 구함', () => {
+  const stats = new RingStats(5)
+  assert(stats.summary() === null, '비어 있으면 null')
+  for (const v of [10, 20, 30]) stats.push(v)
+  let s = stats.summary()
+  assert(s !== null, '값이 있음')
+  equal(s.count, 3)
+  near(s.mean, 20, 1e-12)
+  equal(s.max, 30)
+  for (const v of [40, 50, 60, 70]) stats.push(v) // 10, 20 이 밀려남 → 30~70
+  s = stats.summary()
+  assert(s !== null, '값이 있음')
+  equal(s.count, 5)
+  near(s.mean, 50, 1e-12, '최근 5개의 평균')
+  equal(s.max, 70)
+  near(s.p95, 68, 1e-9, '95%')
+  stats.clear()
+  assert(stats.summary() === null, '비움')
+})
+
+check('metrics: RingStats — 안 쓴 칸이 섞이지 않고 값을 바꾸지 않음 (임의 200개)', () => {
+  const rng = mulberry32(5)
+  const stats = new RingStats(30)
+  const all: number[] = []
+  for (let i = 0; i < 200; i++) {
+    const v = rng() * 40
+    all.push(v)
+    stats.push(v)
+    const last = all.slice(-30)
+    const expectedMean = last.reduce((a, b) => a + b, 0) / last.length
+    const s = stats.summary()
+    assert(s !== null, '값이 있음')
+    near(s.mean, expectedMean, 1e-9, `평균 ${i}`)
+    near(s.max, Math.max(...last), 1e-12, `최대 ${i}`)
+  }
+})
+
+check('metrics: FPS 는 1000 ÷ 평균 프레임 시간(ms)', () => {
+  near(fpsFrom(16.6667), 60, 0.01)
+  near(fpsFrom(33.3333), 30, 0.01)
+  equal(fpsFrom(0), 0, '0 이면 0')
+})
+
+check('metrics: 시간과 용량 글자', () => {
+  equal(formatMs(null), '-')
+  equal(formatMs(0), '0.00 ms')
+  equal(formatMs(1.234), '1.23 ms')
+  equal(formatMs(16.666), '16.67 ms')
+  equal(formatMs(123.456), '123.5 ms', '100ms 이상은 소수 한 자리')
+  equal(formatBytes(0), '0 B')
+  equal(formatBytes(900), '900 B')
+  equal(formatBytes(1024), '1.0 KB')
+  equal(formatBytes(16_000_000), '15.3 MB')
+  equal(formatBytes(2 * 1024 ** 3), '2.0 GB')
+  equal(formatBytes(null), '-')
+})
+
+check(
+  'metrics: 버퍼 크기 — 한 입자에 16바이트(GPU 쪽), CPU 갱신은 JS 쪽에 위치·궤도 배열이 더 있음',
+  () => {
+    const capacity = 1_000_000
+    equal(gpuBufferBytes('gpu', capacity), 16_000_000, 'GPU 갱신: 궤도 요소 4 float')
+    equal(gpuBufferBytes('cpu', capacity), 16_000_000, 'CPU 갱신: 위치 3 float + 반지름 1 float')
+    equal(jsBufferBytes('gpu', capacity), 0, 'GPU 갱신은 올린 뒤 JS 쪽에 안 둠')
+    equal(jsBufferBytes('cpu', capacity), 28_000_000, 'CPU 갱신: 궤도 4 + 위치 3 float')
+  },
+)
+
+check('metrics: 입자 하나의 밝기는 개수가 늘수록 줄고(전체 밝기가 폭발하지 않게), 0~1 안', () => {
+  let previous = Infinity
+  for (const count of COUNT_STEPS) {
+    const v = intensityFor(count)
+    assert(v > 0 && v <= 1, `${count}개 밝기 ${v}`)
+    assert(v <= previous, `${count}개: 개수가 늘면 같거나 줄어야 함`)
+    previous = v
+  }
+  assert(
+    intensityFor(COUNT_STEPS[5]) < intensityFor(COUNT_STEPS[2]) / 2,
+    '100만 개는 5만 개의 절반보다 어두움',
+  )
+})
+
+report()

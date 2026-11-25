@@ -1,0 +1,112 @@
+/** 입자 수 슬라이더의 단계(슬라이더는 이 배열의 번호를 고른다) */
+export const COUNT_STEPS = [1000, 10000, 50000, 100000, 500000, 1000000] as const
+/** 처음 고른 단계(10만 개) */
+export const DEFAULT_COUNT_INDEX = 3
+
+/** 입자 수를 짧은 글자로: 1천, 1만, 5만, 10만, 50만, 100만 */
+export function countLabel(count: number): string {
+  if (count >= 10000) return `${count / 10000}만`
+  if (count >= 1000) return `${count / 1000}천`
+  return String(count)
+}
+
+/** 위치를 어디서 갱신하는가: CPU(JS 가 매 프레임 계산해서 올림) / GPU(정점 셰이더가 시간으로 계산) */
+export type UpdateMode = 'cpu' | 'gpu'
+
+/** GPU 쪽 버퍼가 입자 `capacity` 개에 차지하는 바이트. 두 방식 모두 입자당 4 float: GPU 갱신은 궤도 요소 4개, CPU 갱신은 위치 3개 + 반지름 1개 */
+export function gpuBufferBytes(_mode: UpdateMode, capacity: number): number {
+  return capacity * 4 * 4
+}
+
+/** JS 쪽 타입 배열이 차지하는 바이트. CPU 갱신은 궤도 요소 4개 + 위치 3개 float 를 계속 들고 있고, GPU 갱신은 GPU 에 올린 뒤 JS 쪽에 두지 않는다 */
+export function jsBufferBytes(mode: UpdateMode, capacity: number): number {
+  return mode === 'cpu' ? capacity * 7 * 4 : 0
+}
+
+/**
+ * 입자 한 개의 밝기 배율(0~1). 입자는 겹쳐 그려서 개수가 늘수록 전체가 하얗게 되므로,
+ * 개수의 제곱근에 반비례해 낮춘다. 개수와 상관없이 비슷한 밝기로 보이고 눈이 편하다.
+ */
+export function intensityFor(count: number): number {
+  return Math.min(1, Math.max(0.02, 0.75 * Math.sqrt(10000 / Math.max(1, count))))
+}
+
+/** 오름차순으로 정렬된 값에서 p(0~1) 번째 값. 순위 사이는 선형으로 잇는다. 비어 있으면 NaN */
+export function percentile(sortedAscending: readonly number[], p: number): number {
+  const n = sortedAscending.length
+  if (n === 0) return Number.NaN
+  const position = Math.min(1, Math.max(0, p)) * (n - 1)
+  const low = Math.floor(position)
+  const high = Math.ceil(position)
+  const fraction = position - low
+  return sortedAscending[low] + (sortedAscending[high] - sortedAscending[low]) * fraction
+}
+
+export interface Summary {
+  count: number
+  mean: number
+  /** 95% 번째 값: 가장 느린 5% 프레임의 경계 */
+  p95: number
+  max: number
+}
+
+/** 최근 `capacity` 개의 값만 기억하는 고리 버퍼. 새 값을 넣을 때 객체를 만들지 않는다 */
+export class RingStats {
+  private readonly values: Float64Array
+  private next = 0
+  private size = 0
+
+  constructor(capacity: number) {
+    this.values = new Float64Array(capacity)
+  }
+
+  push(value: number): void {
+    this.values[this.next] = value
+    this.next = (this.next + 1) % this.values.length
+    if (this.size < this.values.length) this.size += 1
+  }
+
+  clear(): void {
+    this.next = 0
+    this.size = 0
+  }
+
+  /** 기억하고 있는 값의 평균·95%·최대. 값이 없으면 null (읽을 때만 정렬해서 값을 새로 만든다) */
+  summary(): Summary | null {
+    if (this.size === 0) return null
+    const sorted = Array.from(this.values.subarray(0, this.size)).sort((a, b) => a - b)
+    let sum = 0
+    for (const v of sorted) sum += v
+    return {
+      count: this.size,
+      mean: sum / this.size,
+      p95: percentile(sorted, 0.95),
+      max: sorted[sorted.length - 1],
+    }
+  }
+}
+
+/** 평균 프레임 시간(ms)에서 FPS. 0 이하면 0 */
+export function fpsFrom(meanFrameMs: number): number {
+  return meanFrameMs > 0 ? 1000 / meanFrameMs : 0
+}
+
+/** 시간(ms)을 글자로: 소수 둘째 자리까지(100ms 이상은 첫째 자리까지). 값이 없으면 `-` */
+export function formatMs(ms: number | null): string {
+  if (ms === null || Number.isNaN(ms)) return '-'
+  return ms >= 100 ? `${ms.toFixed(1)} ms` : `${ms.toFixed(2)} ms`
+}
+
+/** 용량을 글자로: B, KB, MB, GB (1024 단위). 값이 없으면 `-` */
+export function formatBytes(bytes: number | null): string {
+  if (bytes === null || Number.isNaN(bytes)) return '-'
+  if (bytes < 1024) return `${Math.round(bytes)} B`
+  const units = ['KB', 'MB', 'GB', 'TB']
+  let value = bytes
+  let unit = -1
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024
+    unit += 1
+  }
+  return `${value.toFixed(1)} ${units[unit]}`
+}
