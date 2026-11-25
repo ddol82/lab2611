@@ -125,17 +125,17 @@ check(
 )
 
 check(
-  'orbit: 기준 속도 — 중력 계수는 예전(10)의 0.4배 속도에 해당하는 1.6 이고, 속도 ×1.0 이면 시뮬레이션 시간이 실제 시간과 같음',
+  'orbit: 기준 속도 — 중력 계수는 처음(10)의 0.4배, 다시 0.3배 속도에 해당하는 0.144 이고, 속도 ×1.0 이면 시뮬레이션 시간이 실제 시간과 같음',
   () => {
-    // 각속도는 √GM 에 비례하므로 속도를 0.4배로 하려면 GM 을 0.4² = 0.16배로 한다: 10 × 0.16 = 1.6
-    near(GRAVITY, 10 * 0.4 ** 2, 1e-12, '중력 계수')
+    // 각속도는 √GM 에 비례하므로 속도를 0.4배, 다시 0.3배(처음의 0.12배)로 하려면 GM 을 (0.4 × 0.3)² = 0.0144배로 한다: 10 × 0.0144 = 0.144
+    near(GRAVITY, 10 * (0.4 * 0.3) ** 2, 1e-12, '중력 계수')
     near(
       angularSpeed(INNER_RADIUS),
-      0.4 * Math.sqrt(10 / INNER_RADIUS ** 3),
+      0.4 * 0.3 * Math.sqrt(10 / INNER_RADIUS ** 3),
       1e-12,
       '가장 안쪽 궤도의 각속도',
     )
-    near(orbitalPeriod(INNER_RADIUS), 19.63, 0.01, '가장 안쪽 궤도의 주기(초)')
+    near(orbitalPeriod(INNER_RADIUS), 65.45, 0.01, '가장 안쪽 궤도의 주기(초)')
     // 시간은 실제 시간 그대로 흐른다 (60프레임 = 1초)
     let t = 0
     for (let i = 0; i < 60; i++) t = advanceTime(t, 1000 / 60, DEFAULT_SPEED)
@@ -514,9 +514,9 @@ check('preset: 색을 정하는 반지름 범위 — 원반은 그대로(2.5~14)
 })
 
 // ---- 입자 속도(시간 배율) ----
-check('speed: 속도 옵션은 ×0.1 ~ ×2.0, 단계 0.1, 기본 ×1.0', () => {
+check('speed: 속도 옵션은 ×0.1 ~ ×4.0, 단계 0.1, 기본 ×1.0', () => {
   equal(MIN_SPEED, 0.1)
-  equal(MAX_SPEED, 2)
+  equal(MAX_SPEED, 4)
   equal(SPEED_STEP, 0.1)
   equal(DEFAULT_SPEED, 1)
   assert(DEFAULT_SPEED >= MIN_SPEED && DEFAULT_SPEED <= MAX_SPEED, '기본값이 범위 안')
