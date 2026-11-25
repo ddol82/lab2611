@@ -1,8 +1,9 @@
 .root {
+  --pad-y: 16px;
   position: absolute;
   inset: 0;
   overflow: auto;
-  padding: 16px 20px;
+  padding: var(--pad-y) 20px;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -43,10 +44,90 @@
   color: #ffb86b;
 }
 
-.balance {
-  margin: 0;
+/*
+ * 맨 위 한 줄(재화·전투력): 두 접이식 패널이 720px 안에 반반씩 놓이고, 스크롤해도 위에 붙어 있다.
+ * 각 패널의 자리는 접힌 머리줄만큼만 차지하고, 펼친 본문(.foldBody)은 그 아래에 떠서 다른 칸을 아래로 밀지 않고 위에 겹친다.
+ * 머리줄은 아래로 지나가는 내용이 비치지 않게 배경이 꽉 차 있다.
+ */
+.topRow {
+  position: sticky;
+  /* 위쪽 여백(.root 의 padding)만큼 올려서, 붙었을 때 화면 맨 위에 딱 닿아 위로 지나가는 내용이 여백에 비치지 않게 한다 */
+  top: calc(-1 * var(--pad-y));
+  z-index: 2;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  max-width: 720px;
+}
+
+/* 접이식 패널 하나. 펼친 본문이 이 상자를 기준으로 뜬다 */
+.fold {
+  position: relative;
+  min-width: 0;
+}
+
+/* 머리줄 전체가 접기·펴기 버튼: `제목: {큰 수}` 왼쪽, 화살표는 오른쪽 끝 */
+.foldToggle {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 16px;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* 펼치면 본문과 한 상자처럼 이어 붙인다 */
+.foldToggleOpen {
+  border-bottom-color: var(--panel);
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.foldToggle:hover .foldArrow {
+  color: var(--accent);
+}
+
+.foldToggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.foldLabel {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.foldArrow {
+  margin-left: auto;
+  color: var(--muted);
+}
+
+/* 펼친 본문: 머리줄 아래에 떠서 다른 칸 위에 겹친다. 내용이 늘어도 화면을 넘지 않게 안에서 스크롤한다 */
+.foldBody {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  max-height: 70vh;
+  overflow-y: auto;
+  padding: 0 16px 16px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-top: none;
+  border-radius: 0 0 10px 10px;
+  box-shadow: 0 10px 20px rgba(0, 0, 0, 0.45);
+}
+
+.foldValue {
   font:
-    700 2rem ui-monospace,
+    700 1.4rem ui-monospace,
     SFMono-Regular,
     Menlo,
     Consolas,
@@ -54,8 +135,12 @@
   overflow-wrap: anywhere;
 }
 
+/* 재화의 내부 값: 가수와 배수를 두 줄로 */
 .internal {
-  margin: 4px 0 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 0 12px;
   font-size: 0.8rem;
   color: var(--muted);
   overflow-wrap: anywhere;
@@ -63,13 +148,20 @@
 
 .walletForm {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* 숫자 칸과 단위 칸은 한 줄에 반반씩 */
+.inputs {
+  display: flex;
   gap: 8px;
 }
 
 .field {
   display: flex;
+  flex: 1;
+  min-width: 0;
   flex-direction: column;
   gap: 4px;
 }
@@ -80,7 +172,8 @@
 }
 
 .input {
-  width: 9em;
+  width: 100%;
+  min-width: 0;
   padding: 8px 10px;
   background: var(--bg);
   color: var(--text);
@@ -99,10 +192,35 @@
   outline-offset: 1px;
 }
 
-.unitHint {
-  align-self: center;
-  font-size: 0.8rem;
+/* 예상 값: 입력한 숫자와 단위를 합친 큰 수 */
+.expected {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  font:
+    700 1rem ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Consolas,
+    monospace;
+}
+
+.expectedLabel {
+  font:
+    600 0.8rem system-ui,
+    sans-serif;
   color: var(--muted);
+}
+
+/* [설정] [더하기] 는 한 줄에 반반씩 */
+.walletButtons {
+  display: flex;
+  gap: 8px;
+}
+
+.walletButtons .button {
+  flex: 1;
 }
 
 .button {
@@ -124,12 +242,6 @@
   cursor: not-allowed;
 }
 
-.error {
-  margin: 10px 0 0;
-  font-size: 0.85rem;
-  color: #ff8a8a;
-}
-
 .stats {
   list-style: none;
   margin: 0;
@@ -144,6 +256,7 @@
 }
 
 .statRow {
+  position: relative;
   display: grid;
   /* 레벨 칸은 `레벨 100000/100000 (최대)` 가 한 줄에 들어가도록 넓게 잡는다 */
   grid-template-columns: minmax(9em, 1.2fr) minmax(12em, 1fr) auto minmax(8em, 1.4fr);
@@ -153,6 +266,71 @@
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 10px;
+}
+
+/*
+ * 티어 띠: 티어를 쓰는 스탯의 칸 왼쪽 6px. 티어 II 부터 나타나고(티어 I 은 띠 없음) 티어마다 정해진 색으로 칠해진다
+ * (색은 인라인 style 로 들어온다). 칸의 왼쪽 안쪽 여백(14px) 안에 들어가서 글자 위치는 다른 스탯 칸과 같다.
+ */
+.tier {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 6px;
+  border-radius: 9px 0 0 9px;
+}
+
+/*
+ * 이름 위의 별 한 줄(티어): 금색 고정. 별이 있을 때만 줄이 생기고(티어 I 은 줄이 없어서 이름이 다른 칸처럼 가운데에 놓인다),
+ * 별 줄이 더해진 만큼 칸이 커지지 않게 별이 있는 칸(.statRowStarred)은 위아래 안쪽 여백을 줄이고
+ * 별 줄은 높이 11px 의 작은 글자로 둔다(칸 높이는 다른 스탯 칸과 같다).
+ */
+.statRowStarred {
+  padding-top: 4px;
+  padding-bottom: 5px;
+}
+
+.stars {
+  display: block;
+  height: 11px;
+  font-size: 0.7rem;
+  font-weight: 400;
+  line-height: 11px;
+  letter-spacing: 0.12em;
+  color: #f5c451;
+}
+
+/* 강화하면 칸이 잠깐(0.225초) 밝아졌다 원래대로 돌아온다 */
+.statFlash {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: rgba(255, 255, 255, 0.14);
+  pointer-events: none;
+  animation: statFlash 0.225s ease-out forwards;
+}
+
+/* 최대 레벨에 닿는 강화: 하얗게 밝아졌다가 돌아온다. 완전한 흰색은 눈부셔서 반투명(0.5)으로, 시간은 일반 강화의 2배(0.45초) */
+.statFlashFull {
+  background: rgba(255, 255, 255, 0.5);
+  animation-duration: 0.45s;
+}
+
+@keyframes statFlash {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/* 움직임을 줄이는 설정이면 연출을 하지 않는다 */
+@media (prefers-reduced-motion: reduce) {
+  .statFlash {
+    display: none;
+  }
 }
 
 .statName {
@@ -262,36 +440,6 @@
   border-color: var(--accent);
 }
 
-/* 현재 능력치 요약 */
-.summary {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(10em, 1fr));
-  gap: 8px 16px;
-  font:
-    600 0.95rem ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    Consolas,
-    monospace;
-}
-
-.summary li {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  overflow-wrap: anywhere;
-}
-
-.summaryName {
-  font:
-    400 0.75rem system-ui,
-    sans-serif;
-  color: var(--muted);
-}
-
 /* 더미 패널 */
 .dummy {
   display: flex;
@@ -312,6 +460,7 @@
 }
 
 .bar {
+  position: relative;
   height: 14px;
   background: var(--bg);
   border: 1px solid var(--border);
@@ -319,7 +468,17 @@
   overflow: hidden;
 }
 
+/* 체력 막대 아래에 깔리는 흰 막대: 체력이 줄면 그 자리에 남아 있다가 1초에 100% 속도로 따라 내려온다 */
+.barTrail {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  background: #fff;
+}
+
 .barFill {
+  position: relative; /* 흰 막대(절대 위치) 위에 그려지게 */
   height: 100%;
   background: var(--accent);
 }
@@ -335,24 +494,60 @@
   overflow-wrap: anywhere;
 }
 
-.hitButton {
+.hitArea {
+  position: relative;
+  overflow: hidden;
   padding: 18px 12px;
-  font-size: 1.1rem;
+  text-align: center;
+  font-size: 1rem;
   font-weight: 700;
-  background: var(--accent);
-  color: #0b0d14;
+  background: var(--bg);
+  color: var(--text);
   border: 1px solid var(--accent);
   border-radius: 10px;
-  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
-.hitButton:active {
-  transform: translateY(1px);
+/* 공격 게이지: 올려 둔 동안 차고, 가득 차면 한 타를 친다. 나가면 1초에 100% 속도로 빠진다 */
+.hitGauge {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  background: var(--accent);
+  opacity: 0.5;
+  pointer-events: none;
 }
 
-.hitButton:focus-visible {
-  outline: 2px solid var(--text);
-  outline-offset: 2px;
+/* 한 타를 칠 때마다 게이지(강조색 50%)보다 약간 밝은 색(강조색 70%)이 영역을 덮었다가 0.5초에 걸쳐 투명해진다 */
+.hitFlash {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--accent) 70%, var(--bg));
+  pointer-events: none;
+  animation: hitFlash 0.5s linear forwards;
+}
+
+@keyframes hitFlash {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/* 움직임을 줄이는 설정이면 연출을 하지 않는다 */
+@media (prefers-reduced-motion: reduce) {
+  .hitFlash {
+    display: none;
+  }
+}
+
+.hitLabel {
+  position: relative;
+  pointer-events: none;
 }
 
 .record {
@@ -388,4 +583,35 @@
 .crit {
   color: #ff6b8a;
   font-weight: 700;
+}
+
+/* 전투력 패널의 펼친 본문: 능력치를 한 줄씩, 이름은 왼쪽 값은 오른쪽 */
+.powerStats {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font:
+    600 0.95rem ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Consolas,
+    monospace;
+}
+
+.powerStats li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+
+.powerName {
+  font:
+    400 0.8rem system-ui,
+    sans-serif;
+  color: var(--muted);
 }

@@ -1,7 +1,10 @@
 import { useState, type FormEvent } from 'react'
 import type { Big } from '@/experiments/big-number/bigNumber'
 import BigText from '@/experiments/big-number/BigText'
-import { parseAmount, readUnit } from '@/experiments/big-number/parseInput'
+import FoldPanel from '@/experiments/big-number/FoldPanel'
+import { formatInternalParts } from '@/experiments/big-number/format'
+import { MANTISSA_MAX_LENGTH, parseAmount } from '@/experiments/big-number/parseInput'
+import { UNIT_LETTERS } from '@/experiments/big-number/units'
 import styles from './BigNumber.module.css'
 
 interface Props {
@@ -12,81 +15,86 @@ interface Props {
   onAdd(value: Big): void
 }
 
-/** 재화 표시와, 숫자 칸·단위 칸으로 재화를 설정하거나 더하는 입력 */
+/**
+ * 재화 패널(접이식 `FoldPanel`). 머리줄은 `재화: {큰 수}`, 펴면 내부 값과 숫자 칸·단위 칸으로 재화를 설정하거나 더하는 입력이 나온다.
+ * 입력 중인 글자는 접어도 남는다(상태를 이 컴포넌트가 들고 있다)
+ */
 export default function Wallet({ balance, onSet, onAdd }: Props) {
   const [mantissaText, setMantissaText] = useState('')
   const [unitText, setUnitText] = useState('')
-  const [error, setError] = useState<string | null>(null)
+  const internal = formatInternalParts(balance)
 
-  // 단위 칸 옆에 읽은 지수를 미리 보여 준다. 비었거나 잘못된 글자면 보여 주지 않는다
-  const unitExponent = unitText.trim() === '' ? null : readUnit(unitText)
+  // 입력할 때마다 읽어서, 읽을 수 있는 값일 때만 [설정]·[더하기]를 켠다 (틀렸다는 안내 문구는 없다: 칸의 placeholder 가 예시)
+  const parsed = parseAmount(mantissaText, unitText)
 
-  /** 입력을 읽어서 성공하면 commit 으로 넘기고, 틀렸으면 오류 문구만 보이고 재화는 그대로 둔다 */
-  function submit(commit: (value: Big) => void) {
-    const parsed = parseAmount(mantissaText, unitText)
-    if (!parsed.ok) {
-      setError(parsed.error)
-      return
-    }
-    setError(null)
-    commit(parsed.value)
+  /** 읽은 값을 commit 으로 넘긴다. 값을 못 읽으면 아무것도 안 한다 */
+  function apply(commit: (value: Big) => void) {
+    if (parsed.ok) commit(parsed.value)
   }
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    submit(onSet)
+    apply(onSet)
   }
 
   return (
-    <section className={styles.panel} aria-label="재화">
-      <h2 className={styles.panelTitle}>재화</h2>
-      <p className={styles.balance} data-testid="balance">
-        <BigText value={balance} />
-      </p>
+    <FoldPanel
+      title="재화"
+      value={<BigText value={balance} />}
+      toggleTestId="wallet-toggle"
+      valueTestId="balance"
+      bodyId="wallet-body"
+    >
       <p className={styles.internal} data-testid="balance-internal">
-        내부 값: 가수 {balance.mantissa} × 1000^{balance.exponent}
+        <span>가수: {internal.mantissa}</span>
+        <span>배수: {internal.multiple}</span>
       </p>
       <form className={styles.walletForm} onSubmit={handleSubmit}>
-        <label className={styles.field}>
-          <span className={styles.fieldLabel}>숫자</span>
-          <input
-            className={styles.input}
-            value={mantissaText}
-            onChange={(event) => setMantissaText(event.target.value)}
-            placeholder="4.2"
-            inputMode="decimal"
-            autoComplete="off"
-            spellCheck={false}
-          />
-        </label>
-        <label className={styles.field}>
-          <span className={styles.fieldLabel}>단위</span>
-          <input
-            className={styles.input}
-            value={unitText}
-            onChange={(event) => setUnitText(event.target.value)}
-            placeholder="B"
-            autoComplete="off"
-            spellCheck={false}
-          />
-        </label>
-        {unitExponent !== null && (
-          <span className={styles.unitHint} data-testid="unit-hint">
-            = 지수 {unitExponent}
-          </span>
-        )}
-        <button type="submit" className={styles.button}>
-          설정
-        </button>
-        <button type="button" className={styles.button} onClick={() => submit(onAdd)}>
-          더하기
-        </button>
-      </form>
-      {error !== null && (
-        <p className={styles.error} role="alert">
-          {error}
+        <div className={styles.inputs}>
+          <label className={styles.field}>
+            <span className={styles.fieldLabel}>숫자</span>
+            <input
+              className={styles.input}
+              value={mantissaText}
+              onChange={(event) => setMantissaText(event.target.value)}
+              placeholder="4.2"
+              maxLength={MANTISSA_MAX_LENGTH}
+              inputMode="decimal"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </label>
+          <label className={styles.field}>
+            <span className={styles.fieldLabel}>단위</span>
+            <input
+              className={styles.input}
+              value={unitText}
+              onChange={(event) => setUnitText(event.target.value)}
+              placeholder="B"
+              maxLength={UNIT_LETTERS}
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </label>
+        </div>
+        <p className={styles.expected} data-testid="amount-expected">
+          <span className={styles.expectedLabel}>예상 값:</span>
+          <span>{parsed.ok ? <BigText value={parsed.value} /> : '-'}</span>
         </p>
-      )}
-    </section>
+        <div className={styles.walletButtons}>
+          <button type="submit" className={styles.button} disabled={!parsed.ok}>
+            설정
+          </button>
+          <button
+            type="button"
+            className={styles.button}
+            disabled={!parsed.ok}
+            onClick={() => apply(onAdd)}
+          >
+            더하기
+          </button>
+        </div>
+      </form>
+    </FoldPanel>
   )
 }

@@ -1,9 +1,18 @@
-import { useCallback, useEffect, useRef, type KeyboardEvent, type PointerEvent } from 'react'
-import { isLimit, type Big } from '@/experiments/big-number/bigNumber'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+} from 'react'
+import type { Big } from '@/experiments/big-number/bigNumber'
 import type { StatSpec } from '@/experiments/big-number/config'
 import BigText from '@/experiments/big-number/BigText'
 import { isHoldBroken, nextRepeatDelay } from '@/experiments/big-number/holdRepeat'
-import { costOf, levelCap, planPurchase, stepCost } from '@/experiments/big-number/upgrade'
+import { tierInfo, tierOf } from '@/experiments/big-number/tiers'
+import { levelCap, previewPurchase, segmentOf } from '@/experiments/big-number/upgrade'
+import { fxAfter, type Fx } from '@/experiments/big-number/upgradeFx'
 import styles from './BigNumber.module.css'
 
 interface Props {
@@ -28,12 +37,29 @@ export default function StatRow({ stat, level, balance, amount, onBuy }: Props) 
   useEffect(() => stop, [stop]) // 사라질 때 반복을 멈춘다
 
   const cap = levelCap(stat)
+  // 지금 구간: 티어가 있는 스탯은 티어마다 이름(앞말)·효과·레벨 범위가 다르다. 티어 끝에 닿으면 다음 티어로 넘어간다
+  const segment = segmentOf(stat, level)
+
+  // 강화 연출: 레벨이 오르면 칸이 잠깐 밝아졌다 돌아오고, 티어(구간) 끝이나 최대 레벨에 닿는 순간에는 완전히 하얘졌다 돌아온다(시간은 2배).
+  // 레벨이 바뀐 것을 렌더 중에 알아채서(이전 레벨을 상태로 들고 있다가 비교) 연출 횟수를 올린다. 횟수는 오버레이의 key 가 되어 연출을 다시 시작한다
+  const [prevLevel, setPrevLevel] = useState(level)
+  const [fx, setFx] = useState<Fx>({ flash: 0, full: false })
+  if (level !== prevLevel) {
+    setPrevLevel(level)
+    setFx(fxAfter(fx, prevLevel, level, segmentOf(stat, prevLevel).end))
+  }
   const maxed = level >= cap
-  // 최대 레벨 바로 앞에서는 남은 단계까지만 오른다
-  const effective = maxed ? 0 : Math.min(amount, cap - level)
-  const cost = maxed ? null : costOf(stat, level, effective)
-  const blocked = maxed || isLimit(stepCost(stat, level))
-  const affordable = !blocked && planPurchase(stat, level, amount, balance).ok
+  // 티어를 쓰는 스탯: 티어 표(`tiers.ts`)의 한 줄이 이름 위의 별 줄과 왼쪽 띠를 정한다
+  const tier = stat.tiers !== undefined ? tierInfo(tierOf(stat, level)) : null
+  // 별이 있을 때만 별 줄을 둔다: 티어 I 은 줄 없이 이름이 다른 칸처럼 가운데에 놓인다
+  const starred = tier !== null && tier.stars !== ''
+  // 버튼에 보일 것: 재화로 살 수 있는 만큼(배율보다 작을 수 있음 — 재화가 모자라거나 티어 끝이 가까울 때)과 그 비용.
+  // 1단계도 못 사면 1단계와 그 비용을 흐리게 보여 준다. 최대 레벨이면 null(버튼 막힘)이고 글자는 -
+  const preview = previewPurchase(stat, level, amount, balance)
+  const blocked = preview === null
+  const count = preview === null ? 0 : preview.count
+  const label = preview === null ? '-' : `+${count}`
+  const dimmed = preview !== null && !preview.affordable
 
   function handlePointerDown(event: PointerEvent<HTMLButtonElement>) {
     if (event.button !== 0) return
@@ -80,23 +106,52 @@ export default function StatRow({ stat, level, balance, amount, onBuy }: Props) 
   }
 
   return (
-    <li className={styles.statRow}>
+    <li className={starred ? `${styles.statRow} ${styles.statRowStarred}` : styles.statRow}>
+      {tier?.band != null && (
+        // 왼쪽 6px 티어 띠: 티어 II 부터 나타나고(티어 I 은 띠 없음) 티어마다 정해진 색으로 칠해진다
+        <span
+          className={styles.tier}
+          data-testid={`tier-${stat.id}`}
+          data-tier={tier.numeral}
+          style={{ background: tier.band }}
+          aria-hidden="true"
+        />
+      )}
+      {fx.flash > 0 && (
+        <span
+          key={fx.flash}
+          className={fx.full ? `${styles.statFlash} ${styles.statFlashFull}` : styles.statFlash}
+          aria-hidden="true"
+        />
+      )}
       <span className={styles.statName}>
-        {stat.name}
+        {starred && (
+          <span
+            className={styles.stars}
+            data-testid={`stars-${stat.id}`}
+            role="img"
+            aria-label={`티어 ${tier.numeral}`}
+          >
+            {tier.stars}
+          </span>
+        )}
+        {segment.name}
         <span className={styles.statEffect} data-testid={`effect-${stat.id}`}>
-          {stat.effect}
+          {segment.effect}
         </span>
       </span>
       <span className={styles.statLevel} data-testid={`level-${stat.id}`}>
-        레벨 {level}
-        {stat.maxLevel === undefined ? '' : `/${stat.maxLevel}`}
+        레벨 {level - segment.start}
+        {segment.maxLevel === undefined ? '' : `/${segment.maxLevel}`}
         {maxed ? ' (최대)' : ''}
       </span>
       <button
         type="button"
-        className={`${styles.upgrade} ${affordable || blocked ? '' : styles.dim}`}
+        className={`${styles.upgrade} ${dimmed ? styles.dim : ''}`}
         disabled={blocked}
-        aria-label={`${stat.name} ${amount}단계 강화`}
+        aria-label={
+          preview === null ? `${segment.name} 최대 레벨` : `${segment.name} ${count}단계 강화`
+        }
         data-testid={`upgrade-${stat.id}`}
         onPointerDown={handlePointerDown}
         onPointerUp={stop}
@@ -105,14 +160,14 @@ export default function StatRow({ stat, level, balance, amount, onBuy }: Props) 
         onLostPointerCapture={stop}
         onKeyDown={handleKeyDown}
       >
-        +{amount}
+        {label}
       </button>
       <span className={styles.statCost} data-testid={`cost-${stat.id}`}>
-        {cost === null ? (
+        {preview === null ? (
           '최대'
         ) : (
           <>
-            비용 <BigText value={cost} />
+            비용 <BigText value={preview.cost} />
           </>
         )}
       </span>

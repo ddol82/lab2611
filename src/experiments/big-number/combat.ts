@@ -1,5 +1,6 @@
 import { fromNumber, multiply, power, type Big } from './bigNumber.ts'
-import { STATS } from './config.ts'
+import { STATS, type StatSpec } from './config.ts'
+import { bonusOf } from './upgrade.ts'
 
 /** 스탯 레벨을 id 로 묶은 것. 키는 `STATS` 의 id 와 같다 */
 export interface Levels {
@@ -9,6 +10,7 @@ export interface Levels {
   critDamage: number
   infinite: number
   ultimate: number
+  attackSpeed: number
 }
 
 /** 스탯 레벨을 `STATS` 와 같은 순서로 담은 배열을 id 로 묶는다 */
@@ -21,10 +23,36 @@ export function levelsOf(levels: readonly number[]): Levels {
     critDamage: at('critDamage'),
     infinite: at('infinite'),
     ultimate: at('ultimate'),
+    attackSpeed: at('attackSpeed'),
   }
 }
 
 export const BASE_ATTACK = 10
+
+/** id 로 `STATS` 의 스탯을 찾는다. 없으면 설정 오류라 바로 던진다 */
+function statById(id: string): StatSpec {
+  const found = STATS.find((stat) => stat.id === id)
+  if (found === undefined) throw new Error(`STATS 에 '${id}' 이 없음`)
+  return found
+}
+
+const ATTACK_STAT = statById('attack')
+const ATTACK_SPEED_STAT = statById('attackSpeed')
+
+/** 공격속도 계수의 처음 값 (공격속도 강화 레벨 0) */
+export const ATTACK_SPEED_BASE = 1
+/** 공격 간격(초) = 이 값 ÷ (이 값 + 공격속도 계수) */
+export const ATTACK_INTERVAL_NUMERATOR = 4000
+
+/** 공격속도 계수 = 처음 값 + 공격속도 강화가 티어마다 올린 계수의 합 */
+export function attackSpeedCoefOf(l: Levels): number {
+  return ATTACK_SPEED_BASE + bonusOf(ATTACK_SPEED_STAT, l.attackSpeed)
+}
+
+/** 공격 한 번에서 다음 공격까지의 간격(초): 4000 ÷ (4000 + 공격속도 계수). 계수가 클수록 짧다 */
+export function attackIntervalSeconds(coef: number): number {
+  return ATTACK_INTERVAL_NUMERATOR / (ATTACK_INTERVAL_NUMERATOR + coef)
+}
 
 /** 무한 공격력 한 레벨마다 공격력에 곱해지는 비율 */
 export const INFINITE_GROWTH = 1.003
@@ -33,11 +61,12 @@ export const ULTIMATE_GROWTH = 1.1
 
 /**
  * 공격력 = (10 + 강화 + 무한) × (1 + (증폭 + 무한) ÷ 100) × 1.003^무한 × 1.1^궁극.
+ * 강화는 티어마다 올린 레벨 × 티어의 공격력(초급 +1, 중급 +2, 상급 +3, 숙련 +5, …, 초월 +144)을 더한 값이다(`bonusOf`).
  * 무한 공격력은 +1, +1%(증폭과 더해짐), ×1.003 이 한 레벨에 한꺼번에 들어간다.
  * 앞의 두 항은 정수에서 한 번만 나누고, 거듭제곱은 반복해서 곱하지 않고 공식 한 번으로 구한다.
  */
 export function attackOf(l: Levels): Big {
-  const flat = fromNumber(BASE_ATTACK + l.attack + l.infinite)
+  const flat = fromNumber(BASE_ATTACK + bonusOf(ATTACK_STAT, l.attack) + l.infinite)
   const amplify = fromNumber((100 + l.amplify + l.infinite) / 100)
   const infinite = power(fromNumber(INFINITE_GROWTH), l.infinite)
   const ultimate = power(fromNumber(ULTIMATE_GROWTH), l.ultimate)
