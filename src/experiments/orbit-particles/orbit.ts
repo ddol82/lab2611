@@ -20,8 +20,13 @@ export const DEFAULT_PRESET: Preset = 'disk'
 export const GALAXY_INNER_RADIUS = 1.4
 /** 은하의 중심 팽대부: 입자 중 이 비율이 구 모양으로 모인다 */
 export const BULGE_FRACTION = 0.25
-/** 팽대부의 가장 바깥 반지름 */
-export const BULGE_OUTER_RADIUS = 6
+/**
+ * 팽대부의 크기 척도: 헌퀴스트 분포의 `a`. 팽대부 입자의 밀도는 ∝ 1/(r·(r + a)³) 이라서 중심(r ≪ a)에서는 1/r 로 뾰족하게 몰리고
+ * 바깥(r ≫ a)에서는 r⁻⁴ 로 빠르게 옅어진다. 작을수록 중심에 더 몰린다.
+ */
+export const BULGE_SCALE_RADIUS = 1
+/** 팽대부가 닿는 가장 바깥 반지름. 끝(반지름 8)의 밀도는 중심 가까이의 0.3% 쯤이라 끊긴 자리가 눈에 띄지 않고, 희미한 꼬리가 여기까지 이어진다 */
+export const BULGE_OUTER_RADIUS = 8
 /** 은하 원반의 크기 척도: 반지름이 이 값쯤일 때 입자가 가장 많고, 그 바깥으로는 지수적으로 줄어든다(면적당 밀도 ∝ e^(−r/h)) */
 export const DISK_SCALE_LENGTH = 3.2
 /** 은하 원반의 두께: 위아래 폭(r × 기울기)의 최대. 반지름에 상관없이 비슷해서 바깥으로 갈수록 얇다(기울기 ∝ 1/r) */
@@ -129,7 +134,9 @@ function diskOrbit(rng: () => number, orbits: Float32Array, base: number): void 
 
 /**
  * 은하 프리셋: BULGE_FRACTION 은 중심 팽대부, 나머지는 원반이다.
- * - 팽대부: 반지름은 GALAXY_INNER_RADIUS ~ BULGE_OUTER_RADIUS 에서 고르게(구 안의 밀도 ∝ 1/r²), 궤도면은 사방을 향한다
+ * - 팽대부: 반지름은 헌퀴스트 분포(밀도 ∝ 1/(r·(r + a)³), a = BULGE_SCALE_RADIUS)를 GALAXY_INNER_RADIUS ~ BULGE_OUTER_RADIUS 로 잘라서 따른다:
+ *   누적 질량이 (r ÷ (r + a))² 이므로 반지름은 a·√u ÷ (1 − √u) 로 뽑고(u 는 0~1), 범위 밖이면 다시 뽑는다. 중심에 몰리고 바깥으로 서서히 옅어져서
+ *   한 반지름에서 딱 끊기는 구 모양이 보이지 않는다. 궤도면은 사방을 향한다
  *   (법선이 구 위에서 고르게: cos(기울기) 가 −1~1 에서 고름, 노드는 0~2π). 그래서 중심에 둥근 덩어리가 생긴다.
  * - 원반: 면적당 밀도 ∝ e^(−r/DISK_SCALE_LENGTH). 이 분포에서 반지름은 지수 분포 둘의 합(−h·ln(u₁u₂))이라서 그렇게 뽑고,
  *   범위(GALAXY_INNER_RADIUS ~ OUTER_RADIUS) 밖이면 다시 뽑는다. 기울기는 ±min(MAX_DISK_TILT, DISK_THICKNESS ÷ r) 에서 고르게 → 바깥으로 갈수록 얇다.
@@ -139,7 +146,10 @@ function galaxyOrbit(rng: () => number, orbits: Float32Array, base: number): voi
   let r: number
   let tilt: number
   if (rng() < BULGE_FRACTION) {
-    r = GALAXY_INNER_RADIUS + (BULGE_OUTER_RADIUS - GALAXY_INNER_RADIUS) * rng()
+    do {
+      const root = Math.sqrt(rng())
+      r = (BULGE_SCALE_RADIUS * root) / (1 - root)
+    } while (r < GALAXY_INNER_RADIUS || r > BULGE_OUTER_RADIUS)
     tilt = Math.acos(1 - 2 * rng())
   } else {
     do {

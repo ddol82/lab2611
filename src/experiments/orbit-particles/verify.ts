@@ -32,6 +32,8 @@ import {
 } from './metrics.ts'
 import {
   BULGE_FRACTION,
+  BULGE_OUTER_RADIUS,
+  BULGE_SCALE_RADIUS,
   DEFAULT_PRESET,
   DEFAULT_SPEED,
   FLOATS_PER_ORBIT,
@@ -384,6 +386,54 @@ check('preset: 은하의 중심 팽대부 — 궤도면이 사방을 향하는 �
   near(share, BULGE_FRACTION * band, 0.01, '수직에 가까운 궤도 비율')
   assert(BULGE_FRACTION > 0 && BULGE_FRACTION < 0.6, '팽대부 비율')
 })
+
+check(
+  'preset: 은하의 팽대부 반지름 분포 — 중심에 몰리고 바깥으로 서서히 옅어지는 헌퀴스트 곡선(잘린 범위)을 따름',
+  () => {
+    const a = BULGE_SCALE_RADIUS
+    // 헌퀴스트 분포: 반지름 r 안의 질량 비율 = (r ÷ (r + a))². 안쪽 GALAXY_INNER_RADIUS, 바깥쪽 BULGE_OUTER_RADIUS 로 잘라서 다시 규격화한다
+    const mass = (r: number) => (r / (r + a)) ** 2
+    const low = mass(GALAXY_INNER_RADIUS)
+    const high = mass(BULGE_OUTER_RADIUS)
+    const cdf = (r: number) => (mass(r) - low) / (high - low)
+    const quantile = (p: number) => {
+      let lo = GALAXY_INNER_RADIUS
+      let hi = BULGE_OUTER_RADIUS
+      for (let i = 0; i < 60; i++) {
+        const mid = (lo + hi) / 2
+        if (cdf(mid) < p) lo = mid
+        else hi = mid
+      }
+      return lo
+    }
+    const orbits = makeOrbits(400_000, undefined, 'galaxy')
+    // 궤도면이 거의 수직인 입자(기울기가 π/2 근처)는 팽대부에만 있다
+    const radii: number[] = []
+    for (let i = 0; i < 400_000; i++) {
+      if (Math.abs(orbits[i * 4 + 2] - Math.PI / 2) < 0.6) radii.push(orbits[i * 4])
+    }
+    assert(radii.length > 30_000, `팽대부 입자 ${radii.length}`)
+    for (const p of [0.25, 0.5, 0.75, 0.95]) {
+      const q = quantile(p)
+      const share = radii.filter((r) => r < q).length / radii.length
+      near(share, p, 0.012, `반지름 ${q.toFixed(2)} 안의 비율`)
+    }
+    // 예전처럼 어느 반지름에서 딱 끊기지 않는다: 가장 바깥쪽 가까이까지 입자가 있고, 끝에서 갑자기 사라지지 않는다
+    const max = Math.max(...radii)
+    assert(
+      max > BULGE_OUTER_RADIUS - 0.5 && max <= BULGE_OUTER_RADIUS + 1e-6,
+      `가장 먼 팽대부 입자 ${max}`,
+    )
+    assert(BULGE_OUTER_RADIUS > 6, '팽대부가 예전(반지름 6)보다 넓게 퍼짐')
+    // 중심이 훨씬 빽빽하다: 반지름 둘의 부피 밀도 비(안쪽/바깥쪽)가 예전(∝ 1/r², 1.4 대 6 에서 약 18배)보다 큼
+    const density = (lo: number, hi: number) =>
+      radii.filter((r) => r >= lo && r < hi).length / ((4 / 3) * Math.PI * (hi ** 3 - lo ** 3))
+    assert(
+      density(1.4, 2) / density(5, 7) > 40,
+      `중심 대 바깥 밀도 ${density(1.4, 2) / density(5, 7)}`,
+    )
+  },
+)
 
 check('preset: 은하는 중심이 가장 빽빽하고 바깥으로 갈수록 면적당 밀도가 줄어듦', () => {
   const orbits = makeOrbits(300_000, undefined, 'galaxy')
