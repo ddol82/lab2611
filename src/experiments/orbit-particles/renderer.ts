@@ -1,6 +1,14 @@
 import { FOV_Y, type Mat4 } from './camera.ts'
 import type { UpdateMode } from './metrics.ts'
-import { GRAVITY, HOLE_RADIUS, makeOrbits, writePositions } from './orbit.ts'
+import {
+  DEFAULT_PRESET,
+  GRAVITY,
+  HOLE_RADIUS,
+  colorRadiusRange,
+  makeOrbits,
+  writePositions,
+  type Preset,
+} from './orbit.ts'
 import { HOLE_FRAGMENT, HOLE_VERTEX, PARTICLE_FRAGMENT, particleVertexSource } from './shaders.ts'
 
 /** 한 프레임을 그릴 때 정하는 값 */
@@ -77,7 +85,7 @@ interface ModeResources {
   positionBuffer?: WebGLBuffer
 }
 
-const PARTICLE_UNIFORMS = ['uViewProj', 'uTime', 'uGM', 'uIntensity', 'uPointScale']
+const PARTICLE_UNIFORMS = ['uViewProj', 'uTime', 'uGM', 'uIntensity', 'uPointScale', 'uRadiusRange']
 
 /**
  * 공전 파티클을 WebGL2 로 그린다. 위치를 어디서 갱신하느냐에 따라 두 방식이 있다(`setMode`):
@@ -91,6 +99,7 @@ export class OrbitRenderer {
   private readonly gl: WebGL2RenderingContext
   private readonly hole: Program
   private current: { mode: UpdateMode; resources: ModeResources } | null = null
+  private currentPreset: Preset = DEFAULT_PRESET
 
   constructor(gl: WebGL2RenderingContext, capacity: number) {
     this.gl = gl
@@ -107,9 +116,23 @@ export class OrbitRenderer {
     return this.current?.mode ?? null
   }
 
+  get preset(): Preset {
+    return this.currentPreset
+  }
+
   /** 위치를 갱신하는 방식을 바꾼다. 이전 방식의 자원은 해제하고 새 방식의 자원을 만든다 */
   setMode(mode: UpdateMode): void {
     if (this.current?.mode === mode) return
+    this.releaseMode()
+    this.current = { mode, resources: mode === 'gpu' ? this.buildGpu() : this.buildCpu() }
+  }
+
+  /** 프리셋(장면의 모양)을 바꾼다. 입자의 궤도 요소가 달라지므로 지금 방식의 자원을 새 프리셋의 궤도로 다시 만든다 */
+  setPreset(preset: Preset): void {
+    if (this.currentPreset === preset) return
+    this.currentPreset = preset
+    const mode = this.current?.mode
+    if (mode === undefined) return
     this.releaseMode()
     this.current = { mode, resources: mode === 'gpu' ? this.buildGpu() : this.buildCpu() }
   }
@@ -122,7 +145,11 @@ export class OrbitRenderer {
     gl.bindVertexArray(vao)
     gl.bindBuffer(gl.ARRAY_BUFFER, orbitBuffer)
     // 궤도 요소는 한 번 올리고 JS 쪽에는 남기지 않는다(올린 뒤 이 배열은 버려진다)
-    gl.bufferData(gl.ARRAY_BUFFER, makeOrbits(capacity), gl.STATIC_DRAW)
+    gl.bufferData(
+      gl.ARRAY_BUFFER,
+      makeOrbits(capacity, undefined, this.currentPreset),
+      gl.STATIC_DRAW,
+    )
     const location = gl.getAttribLocation(program.program, 'aOrbit')
     gl.enableVertexAttribArray(location)
     gl.vertexAttribPointer(location, 4, gl.FLOAT, false, 16, 0)
@@ -134,7 +161,7 @@ export class OrbitRenderer {
     const { gl, capacity } = this
     const program = link(gl, particleVertexSource('cpu'), PARTICLE_FRAGMENT, PARTICLE_UNIFORMS)
     const vao = gl.createVertexArray()
-    const orbits = makeOrbits(capacity)
+    const orbits = makeOrbits(capacity, undefined, this.currentPreset)
     const positions = new Float32Array(capacity * 3)
     const positionBuffer = gl.createBuffer()
     const radiusBuffer = gl.createBuffer()
@@ -231,6 +258,8 @@ export class OrbitRenderer {
     gl.uniform1f(program.uniforms.uGM, GRAVITY)
     gl.uniform1f(program.uniforms.uIntensity, params.intensity)
     gl.uniform1f(program.uniforms.uPointScale, params.pointScale)
+    const [colorInner, colorOuter] = colorRadiusRange(this.currentPreset)
+    gl.uniform2f(program.uniforms.uRadiusRange, colorInner, colorOuter)
     gl.bindVertexArray(resources.vao)
     gl.drawArrays(gl.POINTS, 0, count)
     gl.bindVertexArray(null)

@@ -8,6 +8,29 @@ export const INNER_RADIUS = 2.5
 export const OUTER_RADIUS = 14
 /** 궤도 기울기의 최대(라디안, ±). 작을수록 얇은 원반 */
 export const MAX_TILT = 0.12
+/** 프리셋(장면의 모양): 1 원반(처음 만든 모양), 2 은하(중심 팽대부 + 바깥으로 얇아지는 원반) */
+export const PRESETS = ['disk', 'galaxy'] as const
+export type Preset = (typeof PRESETS)[number]
+export const DEFAULT_PRESET: Preset = 'disk'
+
+/** 은하 프리셋의 가장 안쪽 궤도 반지름. 원반(2.5)보다 더 안쪽까지 채워서 블랙홀 둘레에 빈 띠가 없다 */
+export const GALAXY_INNER_RADIUS = 1.4
+/** 은하의 중심 팽대부: 입자 중 이 비율이 구 모양으로 모인다 */
+export const BULGE_FRACTION = 0.25
+/** 팽대부의 가장 바깥 반지름 */
+export const BULGE_OUTER_RADIUS = 6
+/** 은하 원반의 크기 척도: 반지름이 이 값쯤일 때 입자가 가장 많고, 그 바깥으로는 지수적으로 줄어든다(면적당 밀도 ∝ e^(−r/h)) */
+export const DISK_SCALE_LENGTH = 3.2
+/** 은하 원반의 두께: 위아래 폭(r × 기울기)의 최대. 반지름에 상관없이 비슷해서 바깥으로 갈수록 얇다(기울기 ∝ 1/r) */
+export const DISK_THICKNESS = 0.5
+/** 은하 원반 기울기의 상한(라디안). 안쪽에서 기울기가 너무 커지지 않게 막는다 */
+export const MAX_DISK_TILT = 0.3
+
+/** 프리셋에서 입자 색을 정하는 반지름 범위(안쪽, 바깥쪽): 안쪽은 따뜻한 색, 바깥쪽은 푸른색. 가장 안쪽 궤도부터 가장 바깥 궤도까지 */
+export function colorRadiusRange(preset: Preset): [number, number] {
+  return [preset === 'galaxy' ? GALAXY_INNER_RADIUS : INNER_RADIUS, OUTER_RADIUS]
+}
+
 /** 입자 하나의 궤도 요소 개수: 반지름, 시작 각도, 기울기, 노드 */
 export const FLOATS_PER_ORBIT = 4
 /** 처음 값을 만드는 시드 */
@@ -69,24 +92,55 @@ function mulberry32(seed: number): () => number {
   }
 }
 
+/** 원반 프리셋: 반지름은 로그 척도로 고르게(밀도 ∝ 1/r), 기울기는 ±MAX_TILT 에서 고르게 */
+function diskOrbit(rng: () => number, orbits: Float32Array, base: number): void {
+  const ratio = OUTER_RADIUS / INNER_RADIUS
+  orbits[base] = INNER_RADIUS * ratio ** rng()
+  orbits[base + 1] = rng() * TAU
+  orbits[base + 2] = (rng() * 2 - 1) * MAX_TILT
+  orbits[base + 3] = rng() * TAU
+}
+
+/**
+ * 은하 프리셋: BULGE_FRACTION 은 중심 팽대부, 나머지는 원반이다.
+ * - 팽대부: 반지름은 GALAXY_INNER_RADIUS ~ BULGE_OUTER_RADIUS 에서 고르게(구 안의 밀도 ∝ 1/r²), 궤도면은 사방을 향한다
+ *   (법선이 구 위에서 고르게: cos(기울기) 가 −1~1 에서 고름, 노드는 0~2π). 그래서 중심에 둥근 덩어리가 생긴다.
+ * - 원반: 면적당 밀도 ∝ e^(−r/DISK_SCALE_LENGTH). 이 분포에서 반지름은 지수 분포 둘의 합(−h·ln(u₁u₂))이라서 그렇게 뽑고,
+ *   범위(GALAXY_INNER_RADIUS ~ OUTER_RADIUS) 밖이면 다시 뽑는다. 기울기는 ±min(MAX_DISK_TILT, DISK_THICKNESS ÷ r) 에서 고르게 → 바깥으로 갈수록 얇다.
+ * 입자마다 난수를 차례로 쓰므로(다시 뽑는 횟수도 같은 순서로 정해져서) 앞쪽 N개가 개수와 상관없이 같은 성질은 그대로다.
+ */
+function galaxyOrbit(rng: () => number, orbits: Float32Array, base: number): void {
+  let r: number
+  let tilt: number
+  if (rng() < BULGE_FRACTION) {
+    r = GALAXY_INNER_RADIUS + (BULGE_OUTER_RADIUS - GALAXY_INNER_RADIUS) * rng()
+    tilt = Math.acos(1 - 2 * rng())
+  } else {
+    do {
+      r = -DISK_SCALE_LENGTH * Math.log((1 - rng()) * (1 - rng()))
+    } while (r < GALAXY_INNER_RADIUS || r > OUTER_RADIUS)
+    tilt = (rng() * 2 - 1) * Math.min(MAX_DISK_TILT, DISK_THICKNESS / r)
+  }
+  orbits[base] = r
+  orbits[base + 1] = rng() * TAU
+  orbits[base + 2] = tilt
+  orbits[base + 3] = rng() * TAU
+}
+
 /**
  * 입자 `count` 개의 궤도 요소 `[반지름, 시작 각도, 기울기, 노드]` 를 한 줄로 이어 붙인 배열을 만든다.
- * 입자를 차례로 하나씩 만들기 때문에 같은 시드면 앞쪽 N개가 개수와 상관없이 똑같다(개수 슬라이더를 올리면 입자가 더해질 뿐 바뀌지 않는다).
- * - 반지름: 로그 척도로 고르게(밀도 ∝ 1/r) → 안쪽이 더 빽빽하다. 범위는 INNER_RADIUS ~ OUTER_RADIUS.
- * - 시작 각도와 노드: 0 ~ 2π 에서 고르게.
- * - 기울기: ±MAX_TILT 에서 고르게 (얇은 원반).
+ * 입자를 차례로 하나씩 만들기 때문에 같은 시드·프리셋이면 앞쪽 N개가 개수와 상관없이 똑같다(개수 슬라이더를 올리면 입자가 더해질 뿐 바뀌지 않는다).
+ * 프리셋마다 분포가 다르다(`diskOrbit`, `galaxyOrbit`). 프리셋을 생략하면 원반이고, 처음 만든 값과 같다.
  */
-export function makeOrbits(count: number, seed: number = ORBIT_SEED): Float32Array {
+export function makeOrbits(
+  count: number,
+  seed: number = ORBIT_SEED,
+  preset: Preset = DEFAULT_PRESET,
+): Float32Array {
   const orbits = new Float32Array(count * FLOATS_PER_ORBIT)
   const rng = mulberry32(seed)
-  const ratio = OUTER_RADIUS / INNER_RADIUS
-  for (let i = 0; i < count; i++) {
-    const base = i * FLOATS_PER_ORBIT
-    orbits[base] = INNER_RADIUS * ratio ** rng()
-    orbits[base + 1] = rng() * TAU
-    orbits[base + 2] = (rng() * 2 - 1) * MAX_TILT
-    orbits[base + 3] = rng() * TAU
-  }
+  const make = preset === 'galaxy' ? galaxyOrbit : diskOrbit
+  for (let i = 0; i < count; i++) make(rng, orbits, i * FLOATS_PER_ORBIT)
   return orbits
 }
 

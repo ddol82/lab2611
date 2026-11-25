@@ -31,12 +31,18 @@ import {
   percentile,
 } from './metrics.ts'
 import {
+  BULGE_FRACTION,
+  DEFAULT_PRESET,
   FLOATS_PER_ORBIT,
+  GALAXY_INNER_RADIUS,
   GRAVITY,
   INNER_RADIUS,
+  MAX_DISK_TILT,
   MAX_TILT,
   OUTER_RADIUS,
+  PRESETS,
   angularSpeed,
+  colorRadiusRange,
   makeOrbits,
   orbitPosition,
   orbitalPeriod,
@@ -279,6 +285,154 @@ check('orbit: 시간이 흐르면 안쪽 입자가 바깥 입자보다 더 많�
   orbitPosition(b, 0, 12, 0, 0, 0, 1)
   const outer = Math.acos((a[0] * b[0] + a[2] * b[2]) / 144)
   assert(inner > outer * 7, `안쪽 ${inner} rad, 바깥 ${outer} rad`)
+})
+
+// ---- 프리셋(원반, 은하) ----
+check('preset: 프리셋은 원반(1)과 은하(2)이고 기본은 원반, 안 정하면 원반과 같은 입자', () => {
+  equal(JSON.stringify(PRESETS), JSON.stringify(['disk', 'galaxy']))
+  equal(DEFAULT_PRESET, 'disk')
+  const implicit = makeOrbits(2000)
+  const explicit = makeOrbits(2000, undefined, 'disk')
+  for (let i = 0; i < implicit.length; i++) equal(explicit[i], implicit[i], `값 ${i}`)
+})
+
+check(
+  'preset: 은하도 같은 시드는 같은 값이고 앞쪽 N개는 개수가 달라도 똑같음, 원반과는 다름',
+  () => {
+    const small = makeOrbits(1000, undefined, 'galaxy')
+    const big = makeOrbits(6000, undefined, 'galaxy')
+    equal(small.length, 1000 * FLOATS_PER_ORBIT)
+    for (let i = 0; i < small.length; i++) equal(small[i], big[i], `값 ${i}`)
+    const again = makeOrbits(1000, undefined, 'galaxy')
+    for (let i = 0; i < small.length; i++) equal(again[i], small[i], `재현 ${i}`)
+    const disk = makeOrbits(1000, undefined, 'disk')
+    let different = 0
+    for (let i = 0; i < small.length; i++) if (disk[i] !== small[i]) different += 1
+    assert(different > small.length / 2, '원반과 값이 다름')
+    equal(makeOrbits(0, undefined, 'galaxy').length, 0)
+  },
+)
+
+check(
+  'preset: 은하 입자의 값은 모두 유한하고 범위 안 (반지름, 각도, 기울기 −원반 상한 ~ π)',
+  () => {
+    const orbits = makeOrbits(100_000, undefined, 'galaxy')
+    let minR = Infinity
+    let maxR = 0
+    for (let i = 0; i < 100_000; i++) {
+      const [r, theta0, tilt, node] = [
+        orbits[i * 4],
+        orbits[i * 4 + 1],
+        orbits[i * 4 + 2],
+        orbits[i * 4 + 3],
+      ]
+      assert(
+        Number.isFinite(r) &&
+          Number.isFinite(theta0) &&
+          Number.isFinite(tilt) &&
+          Number.isFinite(node),
+        `입자 ${i}`,
+      )
+      minR = Math.min(minR, r)
+      maxR = Math.max(maxR, r)
+      assert(theta0 >= 0 && theta0 < TAU + 1e-6, `시작 각도 ${theta0}`)
+      assert(tilt >= -MAX_DISK_TILT - 1e-6 && tilt <= Math.PI + 1e-6, `기울기 ${tilt}`)
+      assert(node >= 0 && node < TAU + 1e-6, `노드 ${node}`)
+    }
+    assert(minR >= GALAXY_INNER_RADIUS - 1e-6, `가장 안쪽 ${minR}`)
+    assert(maxR <= OUTER_RADIUS + 1e-6, `가장 바깥쪽 ${maxR}`)
+    assert(minR < GALAXY_INNER_RADIUS + 0.2, '안쪽 끝까지 입자가 있음 (안쪽에 빈 띠가 없음)')
+    assert(GALAXY_INNER_RADIUS < INNER_RADIUS, '은하는 원반보다 더 안쪽까지 채움')
+  },
+)
+
+check('preset: 은하의 중심 팽대부 — 궤도면이 사방을 향하는 입자가 BULGE_FRACTION 만큼 있음', () => {
+  const orbits = makeOrbits(200_000, undefined, 'galaxy')
+  // 궤도면이 거의 수직(기울기가 π/2 근처)인 입자는 팽대부에만 있다(원반의 기울기는 0.3 이하).
+  // 팽대부 궤도면은 cos(기울기) 가 −1~1 에서 고르므로 |cos| < sin(0.6) 일 확률은 sin(0.6)
+  const band = Math.sin(0.6)
+  let vertical = 0
+  for (let i = 0; i < 200_000; i++) {
+    if (Math.abs(orbits[i * 4 + 2] - Math.PI / 2) < 0.6) vertical += 1
+  }
+  const share = vertical / 200_000
+  near(share, BULGE_FRACTION * band, 0.01, '수직에 가까운 궤도 비율')
+  assert(BULGE_FRACTION > 0 && BULGE_FRACTION < 0.6, '팽대부 비율')
+})
+
+check('preset: 은하는 중심이 가장 빽빽하고 바깥으로 갈수록 면적당 밀도가 줄어듦', () => {
+  const orbits = makeOrbits(300_000, undefined, 'galaxy')
+  const bands: [number, number][] = [
+    [1.4, 2.4],
+    [3, 4],
+    [6, 7],
+    [10, 11],
+  ]
+  const counts = bands.map(() => 0)
+  for (let i = 0; i < 300_000; i++) {
+    const r = orbits[i * 4]
+    bands.forEach(([lo, hi], k) => {
+      if (r >= lo && r < hi) counts[k] += 1
+    })
+  }
+  const density = bands.map(([lo, hi], k) => counts[k] / (Math.PI * (hi * hi - lo * lo)))
+  for (let k = 1; k < density.length; k++) {
+    assert(density[k] < density[k - 1], `밀도 ${density.map((d) => d.toFixed(0)).join(' > ')}`)
+  }
+  assert(density[0] > density[3] * 20, '중심이 바깥보다 훨씬 빽빽함')
+})
+
+check('preset: 은하의 원반은 바깥으로 갈수록 얇고, 원반 프리셋은 반대로 바깥이 더 두꺼움', () => {
+  /** 원반 입자(기울기 0.3 이하)의 위아래 폭 r × |sin 기울기| 의 평균을 반지름 범위별로 */
+  function thickness(preset: 'disk' | 'galaxy', lo: number, hi: number): number {
+    const orbits = makeOrbits(200_000, undefined, preset)
+    let sum = 0
+    let n = 0
+    for (let i = 0; i < 200_000; i++) {
+      const r = orbits[i * 4]
+      const tilt = orbits[i * 4 + 2]
+      if (r < lo || r >= hi) continue
+      if (Math.abs(tilt) > 0.3) continue
+      sum += r * Math.abs(Math.sin(tilt))
+      n += 1
+    }
+    return sum / n
+  }
+  const galaxyInner = thickness('galaxy', 2.5, 4)
+  const galaxyOuter = thickness('galaxy', 10, 14)
+  assert(galaxyOuter < galaxyInner * 1.3, `은하 안쪽 ${galaxyInner} 바깥 ${galaxyOuter}`)
+  const diskInner = thickness('disk', 2.5, 4)
+  const diskOuter = thickness('disk', 10, 14)
+  assert(diskOuter > diskInner * 2, `원반 안쪽 ${diskInner} 바깥 ${diskOuter}`)
+})
+
+check(
+  'preset: 기울기가 0~π 어느 값이어도 위치는 반지름을 지키고 한 궤도면 위에 있음 (임의 500개)',
+  () => {
+    const rng = mulberry32(8)
+    const out = new Float64Array(3)
+    for (let i = 0; i < 500; i++) {
+      const r = 1.4 + rng() * 12
+      const tilt = rng() * Math.PI
+      const node = rng() * TAU
+      orbitPosition(out, 0, r, rng() * TAU, tilt, node, rng() * 300)
+      near(Math.hypot(out[0], out[1], out[2]), r, 1e-9, '거리')
+      const dot =
+        out[0] * Math.sin(tilt) * Math.sin(node) +
+        out[1] * Math.cos(tilt) +
+        out[2] * Math.sin(tilt) * Math.cos(node)
+      near(dot, 0, 1e-9, '궤도면 위')
+    }
+  },
+)
+
+check('preset: 색을 정하는 반지름 범위 — 원반은 그대로(2.5~14), 은하는 더 안쪽(1.4~14)부터', () => {
+  const disk = colorRadiusRange('disk')
+  equal(disk[0], INNER_RADIUS)
+  equal(disk[1], OUTER_RADIUS)
+  const galaxy = colorRadiusRange('galaxy')
+  equal(galaxy[0], GALAXY_INNER_RADIUS)
+  equal(galaxy[1], OUTER_RADIUS)
 })
 
 // ---- 카메라 ----

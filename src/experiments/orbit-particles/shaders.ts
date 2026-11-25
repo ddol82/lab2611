@@ -1,4 +1,4 @@
-import { HOLE_RADIUS, INNER_RADIUS, OUTER_RADIUS } from './orbit.ts'
+import { HOLE_RADIUS } from './orbit.ts'
 import type { UpdateMode } from './metrics.ts'
 
 /** GLSL 의 실수 글자 (`10` 이 아니라 `10.000000`) */
@@ -21,6 +21,7 @@ uniform float uTime;
 uniform float uGM;
 uniform float uIntensity;
 uniform float uPointScale;
+uniform vec2 uRadiusRange; // 색을 정하는 반지름 범위(안쪽, 바깥쪽): 프리셋마다 다르다
 #ifdef GPU_UPDATE
 in vec4 aOrbit; // 반지름, 시작 각도, 기울기, 노드
 #else
@@ -48,7 +49,7 @@ void main() {
   vec4 clip = uViewProj * vec4(p, 1.0);
   gl_Position = clip;
   gl_PointSize = clamp(uPointScale / clip.w, 1.0, 8.0);
-  float k = clamp(log(r / ${glsl(INNER_RADIUS)}) / log(${glsl(OUTER_RADIUS / INNER_RADIUS)}), 0.0, 1.0);
+  float k = clamp(log(r / uRadiusRange.x) / log(uRadiusRange.y / uRadiusRange.x), 0.0, 1.0);
   vec3 warm = vec3(1.0, 0.62, 0.30);
   vec3 cool = vec3(0.36, 0.56, 1.0);
   vColor = mix(warm, cool, smoothstep(0.0, 1.0, k)) * uIntensity;

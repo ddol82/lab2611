@@ -21,6 +21,7 @@ import {
   jsBufferBytes,
   type UpdateMode,
 } from './metrics.ts'
+import { DEFAULT_PRESET, PRESETS, type Preset } from './orbit.ts'
 import { OrbitRenderer } from './renderer.ts'
 import styles from './OrbitParticles.module.css'
 
@@ -40,6 +41,48 @@ const MAX_FRAME_MS = 500
 const REDUCED_MOTION_SCALE = 0.25
 
 const MODE_LABEL: Record<UpdateMode, string> = { cpu: 'CPU 갱신', gpu: 'GPU 갱신' }
+/** 프리셋 이름: 1 은 처음 만든 원반 모양, 2 는 은하 모양 */
+const PRESET_LABEL: Record<Preset, string> = { disk: '1 · 원반', galaxy: '2 · 은하' }
+/** 프리셋 설명: 칸에 마우스를 올리면 보인다 */
+const PRESET_INFO: Record<Preset, string> = {
+  disk: '처음 만든 모양. 블랙홀 둘레를 도는 두꺼운 원반이고, 입자가 바깥으로 갈수록 위아래로 더 두꺼워져요. 가장 안쪽 궤도는 블랙홀에서 조금 떨어져 있어요.',
+  galaxy:
+    '중심에 입자의 4분의 1이 둥글게 모인 팽대부가 있고, 나머지는 바깥으로 갈수록 성기고 얇아지는 원반이에요. 블랙홀 가까이까지 입자가 차 있어서 중심이 밝아요. 나선팔은 아직 없어요.',
+}
+
+/** 프리셋 칸의 작은 그림: 원반은 가운데가 빈 타원, 은하는 가운데가 밝게 모인 타원 */
+function PresetIcon({ preset }: { preset: Preset }) {
+  return (
+    <svg className={styles.tileIcon} viewBox="0 0 32 32" aria-hidden="true">
+      <ellipse
+        cx="16"
+        cy="16"
+        rx="14"
+        ry="7"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        opacity="0.7"
+      />
+      {preset === 'disk' ? (
+        <ellipse
+          cx="16"
+          cy="16"
+          rx="6"
+          ry="3"
+          fill="#0b0d14"
+          stroke="currentColor"
+          strokeWidth="1.5"
+        />
+      ) : (
+        <>
+          <ellipse cx="16" cy="16" rx="9" ry="4.5" fill="currentColor" opacity="0.25" />
+          <circle cx="16" cy="16" r="3.2" fill="currentColor" />
+        </>
+      )}
+    </svg>
+  )
+}
 
 /** Chrome 에서만 있는 JS 힙 크기(비표준) */
 function usedJsHeap(): number | null {
@@ -59,6 +102,7 @@ export default function OrbitParticles() {
   const { canvasRef } = useCanvas()
   const [open, setOpen] = useState(true)
   const [mode, setMode] = useState<UpdateMode>(DEFAULT_MODE)
+  const [preset, setPreset] = useState<Preset>(DEFAULT_PRESET)
   const [countIndex, setCountIndex] = useState(DEFAULT_COUNT_INDEX)
   const [brightness, setBrightness] = useState(1)
   const count = COUNT_STEPS[countIndex]
@@ -66,9 +110,9 @@ export default function OrbitParticles() {
   const rendererRef = useRef<OrbitRenderer | null>(null)
   const camera = useRef<OrbitCamera>(DEFAULT_CAMERA)
   // 프레임 루프는 렌더가 아니라 이 ref 로 최신 설정을 읽는다
-  const settings = useRef({ mode, count, brightness })
+  const settings = useRef({ mode, preset, count, brightness })
   useEffect(() => {
-    settings.current = { mode, count, brightness }
+    settings.current = { mode, preset, count, brightness }
   })
   // 측정값: 최근 프레임들만 기억한다
   const stats = useRef({
@@ -100,6 +144,13 @@ export default function OrbitParticles() {
     clearStats()
   }
 
+  function changePreset(next: Preset) {
+    if (next === preset) return
+    setPreset(next)
+    rendererRef.current?.setPreset(next)
+    clearStats()
+  }
+
   function changeCount(index: number) {
     setCountIndex(index)
     clearStats()
@@ -107,6 +158,7 @@ export default function OrbitParticles() {
 
   function resetAll() {
     changeMode(DEFAULT_MODE)
+    changePreset(DEFAULT_PRESET)
     changeCount(DEFAULT_COUNT_INDEX)
     setBrightness(1)
     camera.current = DEFAULT_CAMERA
@@ -122,6 +174,7 @@ export default function OrbitParticles() {
     })
     if (!gl) throw new Error('이 브라우저는 WebGL2 를 지원하지 않아요.')
     const renderer = new OrbitRenderer(gl, CAPACITY)
+    renderer.setPreset(settings.current.preset)
     renderer.setMode(settings.current.mode)
     rendererRef.current = renderer
     const timer = new GpuTimer(gl)
@@ -142,14 +195,14 @@ export default function OrbitParticles() {
     /** 측정값을 화면에 쓴다 */
     function refresh() {
       const s = stats.current
-      const { mode: m, count: n } = settings.current
+      const { mode: m, preset: p, count: n } = settings.current
       const frame = s.frame.summary()
       const fps = frame ? fpsFrom(frame.mean) : 0
       const write = (key: string, text: string) => {
         const el = slots.current[key]
         if (el && el.textContent !== text) el.textContent = text
       }
-      write('summary1', `${countLabel(n)}개 · ${MODE_LABEL[m]}`)
+      write('summary1', `${PRESET_LABEL[p]} · ${countLabel(n)}개 · ${MODE_LABEL[m]}`)
       write('summary2', frame ? `${fps.toFixed(0)} FPS · ${formatMs(frame.mean)}` : '측정 중')
       write('fps', frame ? fps.toFixed(1) : '-')
       write('frameMean', formatMs(frame ? frame.mean : null))
@@ -268,10 +321,10 @@ export default function OrbitParticles() {
           <span>옵션</span>
           <span aria-hidden="true">{open ? '▾' : '▸'}</span>
           {!open && (
-            // 접었을 때: 옵션 아래에 두 줄로 — 첫 줄은 개수·방식, 둘째 줄은 FPS·프레임 시간
+            // 접었을 때: 옵션 아래에 두 줄로 — 첫 줄은 프리셋·개수·방식, 둘째 줄은 FPS·프레임 시간
             <span className={styles.summary} data-testid="controls-summary">
               <span className={styles.summaryLine} ref={slot('summary1')}>
-                {countLabel(count)}개 · {MODE_LABEL[mode]}
+                {PRESET_LABEL[preset]} · {countLabel(count)}개 · {MODE_LABEL[mode]}
               </span>
               <span className={styles.summaryLine} ref={slot('summary2')}>
                 측정 중
@@ -281,6 +334,33 @@ export default function OrbitParticles() {
         </button>
         {open && (
           <div id="orbit-controls-body" className={styles.body}>
+            <div className={styles.presets} role="group" aria-label="프리셋 (장면 모양)">
+              <span className={styles.presetsTitle}>프리셋</span>
+              <div className={styles.presetTiles}>
+                {PRESETS.map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    className={`${styles.tile} ${p === preset ? styles.tileSelected : ''}`}
+                    aria-label={PRESET_LABEL[p]}
+                    aria-pressed={p === preset}
+                    aria-describedby={`preset-tip-${p}`}
+                    data-testid={`preset-${p}`}
+                    onClick={() => changePreset(p)}
+                  >
+                    <PresetIcon preset={p} />
+                    <span className={styles.tileNumber} aria-hidden="true">
+                      {PRESETS.indexOf(p) + 1}
+                    </span>
+                    {/* 마우스를 올리거나 포커스가 가면 이 프리셋이 어떤 모양인지 설명한다 */}
+                    <span role="tooltip" id={`preset-tip-${p}`} className={styles.tip}>
+                      <strong>{PRESET_LABEL[p]}</strong>
+                      {PRESET_INFO[p]}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
             <label className={styles.slider}>
               <span className={styles.sliderHead}>
                 입자 수
