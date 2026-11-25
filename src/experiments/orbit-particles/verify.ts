@@ -2,6 +2,7 @@
 // 테스트 도구 없이 Node 가 TypeScript 를 바로 실행한다. (node:* import 와 process 는 쓰지 않는다)
 // 셰이더(GLSL)와 WebGL 그리기는 브라우저에서만 돌아서 여기서는 검사하지 않고, 같은 수식의 JS 쪽(`orbit.ts`)을 검사한다.
 import {
+  FOV_Y,
   DEFAULT_CAMERA,
   MAX_DISTANCE,
   MAX_PITCH,
@@ -17,6 +18,8 @@ import {
   zoomCamera,
   type Mat4,
 } from './camera.ts'
+import { FADE_INNER, FADE_OUTER, HOLE_DARKNESS, HOLE_HALO, holeRadius, holeScreen } from './hole.ts'
+import { LENS_EINSTEIN, MAX_MAGNIFICATION, lensImages } from './lens.ts'
 import {
   COUNT_STEPS,
   DEFAULT_COUNT_INDEX,
@@ -653,6 +656,142 @@ check('camera: 보는 곳(원점)은 화면 한가운데로 투영되고 깊이�
     assert(p[2] / p[3] > -1 && p[2] / p[3] < 1, `깊이 ${p[2] / p[3]}`)
   }
 })
+
+// ---- 블랙홀 ----
+check(
+  'hole: 블랙홀 반지름 — 프리셋마다 있고, 가장 안쪽 궤도 안쪽에 있으며, 은하(중심의 초대질량)는 원반보다 작거나 같음',
+  () => {
+    const disk = holeRadius('disk')
+    const galaxy = holeRadius('galaxy')
+    assert(disk > 0 && galaxy > 0, '양수')
+    assert(disk < INNER_RADIUS, `원반 블랙홀 ${disk} 는 가장 안쪽 궤도 ${INNER_RADIUS} 안쪽`)
+    assert(
+      galaxy < GALAXY_INNER_RADIUS,
+      `은하 블랙홀 ${galaxy} 는 가장 안쪽 궤도 ${GALAXY_INNER_RADIUS} 안쪽`,
+    )
+    assert(galaxy <= disk, '은하의 블랙홀은 원반의 것보다 크지 않음')
+    for (const preset of PRESETS) assert(Number.isFinite(holeRadius(preset)), `${preset}`)
+  },
+)
+
+check(
+  'hole: 흐림 값의 순서 — 어두워지는 정도 0~1, 가려짐은 안쪽에서 바깥쪽으로 서서히 풀리고, 빛무리는 구보다 바깥',
+  () => {
+    assert(HOLE_DARKNESS > 0 && HOLE_DARKNESS <= 1, `어두운 정도 ${HOLE_DARKNESS}`)
+    assert(FADE_INNER > 0 && FADE_INNER < FADE_OUTER, `가려짐 구간 ${FADE_INNER} ~ ${FADE_OUTER}`)
+    assert(FADE_OUTER <= HOLE_HALO, '가려짐은 빛무리 안에서 끝남')
+    assert(HOLE_HALO > 1, '빛무리는 구 반지름보다 바깥까지')
+  },
+)
+
+check(
+  'hole: holeScreen — 블랙홀은 늘 화면 한가운데이고, 깊이는 카메라 거리, 화면 속 반지름은 거리에 반비례',
+  () => {
+    const focal = 1 / Math.tan(FOV_Y / 2)
+    const radius = holeRadius('disk')
+    const aspect = 16 / 9
+    for (const cam of [
+      DEFAULT_CAMERA,
+      { yaw: 1.2, pitch: -0.4, distance: 12 },
+      { yaw: -2, pitch: 0.9, distance: 60 },
+    ]) {
+      const hole = holeScreen(viewProjection(cam, aspect), radius, aspect)
+      near(hole.x, 0, 1e-5, 'x')
+      near(hole.y, 0, 1e-5, 'y')
+      near(hole.w, cam.distance, 1e-3, '깊이')
+      near(hole.ry, (radius * focal) / cam.distance, 1e-5, '세로 반지름')
+      near(hole.rx, hole.ry / aspect, 1e-9, '가로 반지름은 화면 비율만큼 작음')
+    }
+    const near_ = holeScreen(
+      viewProjection({ ...DEFAULT_CAMERA, distance: 15 }, aspect),
+      radius,
+      aspect,
+    )
+    const far_ = holeScreen(
+      viewProjection({ ...DEFAULT_CAMERA, distance: 30 }, aspect),
+      radius,
+      aspect,
+    )
+    near(near_.ry / far_.ry, 2, 1e-4, '거리가 절반이면 반지름은 두 배')
+  },
+)
+
+// ---- 중력 렌즈 (점 질량 렌즈) ----
+// 블랙홀 뒤쪽 입자는 화면에서 두 개의 상으로 보인다: 원래 자리 바깥쪽으로 밀린 상과, 중심 반대편 안쪽에 맺히는 상.
+// 거리는 모두 "아인슈타인 반지름 E" 를 기준으로 한 화면 속 거리다.
+check('lens: 렌즈 방정식 — 두 상 모두 β = θ − E²/θ 를 만족하고, 두 상의 곱은 −E²', () => {
+  for (const beta of [0.01, 0.3, 1, 2.5, 8, 40]) {
+    for (const einstein of [0.5, 1, 1.8, 4]) {
+      const { primary, secondary } = lensImages(beta, einstein)
+      near(primary - einstein ** 2 / primary, beta, 1e-9, `주 상 β=${beta} E=${einstein}`)
+      near(secondary - einstein ** 2 / secondary, beta, 1e-9, `부 상 β=${beta} E=${einstein}`)
+      near(primary * secondary, -(einstein ** 2), 1e-9, '곱')
+      assert(primary > 0 && secondary < 0, '주 상은 원래 쪽, 부 상은 반대편')
+      assert(
+        primary >= einstein - 1e-12 && -secondary <= einstein + 1e-12,
+        '주 상은 바깥, 부 상은 아인슈타인 고리 안쪽',
+      )
+    }
+  }
+})
+
+check(
+  'lens: 정확히 뒤(β = 0)에 있는 입자는 아인슈타인 고리(±E)에 맺힘, E 가 0 이면 렌즈 없음',
+  () => {
+    const ring = lensImages(0, 1.8)
+    near(ring.primary, 1.8, 1e-12, '고리 바깥')
+    near(ring.secondary, -1.8, 1e-12, '고리 반대편')
+    assert(
+      ring.magnificationPrimary === MAX_MAGNIFICATION,
+      '정확히 뒤는 무한대라서 최대 배율로 막음',
+    )
+    const none = lensImages(2, 0)
+    near(none.primary, 2, 1e-12, '렌즈가 없으면 제자리')
+    near(none.secondary, 0, 1e-12)
+    near(none.magnificationPrimary, 1, 1e-12, '배율 1')
+    near(none.magnificationSecondary, 0, 1e-12, '부 상은 안 보임')
+  },
+)
+
+check('lens: 배율 — 주 상 − 부 상 = 1 이고, 주 상은 1 이상, 배율은 가까울수록 커짐', () => {
+  let previous = Infinity
+  for (const beta of [0.2, 0.5, 1, 2, 4, 8]) {
+    const { magnificationPrimary: p, magnificationSecondary: q } = lensImages(beta, 1)
+    near(p - q, 1, 1e-9, `β=${beta}`)
+    assert(p >= 1 && q >= 0, `β=${beta}: ${p}, ${q}`)
+    assert(p < previous, `β=${beta}: 멀수록 배율이 줄어야 함`)
+    previous = p
+  }
+  // 아주 멀면 거의 원래대로: 주 상은 제자리 근처(β + E²/β), 배율은 1 에 가까움, 부 상은 거의 안 보임
+  const far = lensImages(50, 1)
+  near(far.primary, 50 + 1 / 50, 1e-3, '멀리')
+  near(far.magnificationPrimary, 1, 1e-3)
+  assert(far.magnificationSecondary < 1e-3, '부 상')
+})
+
+check(
+  'lens: 배율은 MAX_MAGNIFICATION 을 넘지 않고, 주 상은 β 가 커질수록 바깥으로, 부 상은 중심 쪽으로',
+  () => {
+    assert(MAX_MAGNIFICATION > 1, '최대 배율')
+    for (const beta of [0, 1e-9, 1e-4, 0.01]) {
+      const { magnificationPrimary, magnificationSecondary } = lensImages(beta, 1)
+      assert(
+        magnificationPrimary <= MAX_MAGNIFICATION && magnificationSecondary <= MAX_MAGNIFICATION,
+        `β=${beta}`,
+      )
+    }
+    let primary = -Infinity
+    let secondary = -Infinity
+    for (const beta of [0, 0.5, 1, 2, 5, 10]) {
+      const images = lensImages(beta, 1.5)
+      assert(images.primary > primary, '주 상은 늘어남')
+      assert(images.secondary > secondary, '부 상은 중심(0) 쪽으로 다가옴')
+      primary = images.primary
+      secondary = images.secondary
+    }
+    assert(LENS_EINSTEIN > 1, '아인슈타인 반지름은 블랙홀 반지름보다 커서 고리가 구 바깥에 보임')
+  },
+)
 
 // ---- 측정과 표시 ----
 check('metrics: 개수 단계는 1천·1만·5만·10만·50만·100만이고 기본은 10만', () => {

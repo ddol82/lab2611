@@ -3,8 +3,6 @@
  * 처음에는 10(주기 약 8초)이었는데 너무 빨라서, 각속도가 √GM 에 비례한다는 점을 써서 속도를 0.4배로 줄이려고 0.4² = 0.16배인 1.6 으로 정했다.
  */
 export const GRAVITY = 1.6
-/** 블랙홀 반지름 (어두운 구) */
-export const HOLE_RADIUS = 1
 /** 가장 안쪽 궤도 반지름 */
 export const INNER_RADIUS = 2.5
 /** 가장 바깥쪽 궤도 반지름 */

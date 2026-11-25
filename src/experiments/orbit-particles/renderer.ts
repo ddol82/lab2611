@@ -1,9 +1,9 @@
-import { FOV_Y, type Mat4 } from './camera.ts'
+import type { Mat4 } from './camera.ts'
+import { holeRadius, holeScreen } from './hole.ts'
 import type { UpdateMode } from './metrics.ts'
 import {
   DEFAULT_PRESET,
   GRAVITY,
-  HOLE_RADIUS,
   colorRadiusRange,
   makeOrbits,
   writePositions,
@@ -25,6 +25,8 @@ export interface RenderParams {
   intensity: number
   /** 점 크기: gl_PointSize = pointScale ÷ (카메라와의 거리) */
   pointScale: number
+  /** 중력 렌즈: 켜면 입자를 인스턴스 둘(주 상, 부 상)로 그린다 */
+  lens: boolean
 }
 
 /** 한 프레임에 JS 가 쓴 시간(ms). GPU 가 쓴 시간은 `GpuTimer` 가 따로 잰다 */
@@ -85,7 +87,18 @@ interface ModeResources {
   positionBuffer?: WebGLBuffer
 }
 
-const PARTICLE_UNIFORMS = ['uViewProj', 'uTime', 'uGM', 'uIntensity', 'uPointScale', 'uRadiusRange']
+const PARTICLE_UNIFORMS = [
+  'uViewProj',
+  'uTime',
+  'uGM',
+  'uIntensity',
+  'uPointScale',
+  'uRadiusRange',
+  'uHole',
+  'uAspect',
+  'uHoleRadius',
+  'uLens',
+]
 
 /**
  * 공전 파티클을 WebGL2 로 그린다. 위치를 어디서 갱신하느냐에 따라 두 방식이 있다(`setMode`):
@@ -104,12 +117,7 @@ export class OrbitRenderer {
   constructor(gl: WebGL2RenderingContext, capacity: number) {
     this.gl = gl
     this.capacity = capacity
-    this.hole = link(gl, HOLE_VERTEX, HOLE_FRAGMENT, [
-      'uViewProj',
-      'uHoleRadius',
-      'uFocal',
-      'uAspect',
-    ])
+    this.hole = link(gl, HOLE_VERTEX, HOLE_FRAGMENT, ['uHole', 'uAspect'])
   }
 
   get mode(): UpdateMode | null {
@@ -228,28 +236,25 @@ export class OrbitRenderer {
 
     const d0 = performance.now()
     gl.viewport(0, 0, params.width, params.height)
-    // 깊이를 지우려면 깊이 쓰기가 켜져 있어야 한다(지난 프레임이 입자를 그리며 꺼 둔 채로 끝난다)
-    gl.depthMask(true)
     gl.clearColor(0.03, 0.04, 0.06, 1)
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
-    gl.enable(gl.DEPTH_TEST)
-    gl.depthFunc(gl.LESS)
+    gl.clear(gl.COLOR_BUFFER_BIT)
     gl.enable(gl.BLEND)
 
-    // 블랙홀: 새까만 구와 빛무리를 곱해진 알파로 한 번에 그리고 깊이를 남긴다
-    gl.depthMask(true)
+    // 블랙홀의 화면 속 자리(중심, 깊이, 반지름)를 한 번 구해서 블랙홀과 입자 양쪽에 넘긴다
+    const aspect = params.width / params.height
+    const radius = holeRadius(this.currentPreset)
+    const hole = holeScreen(params.viewProj, radius, aspect)
+
+    // 블랙홀: 중심이 어둡고 가장자리가 흐린 어두움 + 따뜻한 빛무리를 곱해진 알파로 한 번에 그린다(깊이 버퍼는 쓰지 않는다)
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
     gl.useProgram(this.hole.program)
-    gl.uniformMatrix4fv(this.hole.uniforms.uViewProj, false, params.viewProj)
-    gl.uniform1f(this.hole.uniforms.uHoleRadius, HOLE_RADIUS)
-    gl.uniform1f(this.hole.uniforms.uFocal, 1 / Math.tan(FOV_Y / 2))
-    gl.uniform1f(this.hole.uniforms.uAspect, params.width / params.height)
+    gl.uniform4f(this.hole.uniforms.uHole, hole.x, hole.y, hole.w, hole.ry)
+    gl.uniform1f(this.hole.uniforms.uAspect, aspect)
     gl.bindVertexArray(null)
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
 
-    // 입자: 깊이는 검사만 하고(구 뒤쪽은 가려짐) 쓰지 않으며, 스크린 혼합(1 − (1 − 바닥) × (1 − 입자))으로 겹쳐 그린다.
-    // 그리는 순서와 상관없고, 단순히 더하는 것과 달리 겹쳐도 1 에서 서서히 포화해서 빽빽한 곳이 하얗게 타 버리지 않는다
-    gl.depthMask(false)
+    // 입자: 스크린 혼합(1 − (1 − 바닥) × (1 − 입자))으로 겹쳐 그린다. 그리는 순서와 상관없고, 단순히 더하는 것과 달리 겹쳐도
+    // 1 에서 서서히 포화해서 빽빽한 곳이 하얗게 타 버리지 않는다. 블랙홀 뒤쪽 입자가 가려지는 것은 정점 셰이더가 서서히 어둡게 해서 한다
     gl.blendFunc(gl.ONE_MINUS_DST_COLOR, gl.ONE)
     const { program } = resources
     gl.useProgram(program.program)
@@ -260,8 +265,13 @@ export class OrbitRenderer {
     gl.uniform1f(program.uniforms.uPointScale, params.pointScale)
     const [colorInner, colorOuter] = colorRadiusRange(this.currentPreset)
     gl.uniform2f(program.uniforms.uRadiusRange, colorInner, colorOuter)
+    gl.uniform4f(program.uniforms.uHole, hole.x, hole.y, hole.w, hole.ry)
+    gl.uniform1f(program.uniforms.uAspect, aspect)
+    gl.uniform1f(program.uniforms.uHoleRadius, radius)
+    gl.uniform1f(program.uniforms.uLens, params.lens ? 1 : 0)
     gl.bindVertexArray(resources.vao)
-    gl.drawArrays(gl.POINTS, 0, count)
+    // 렌즈를 켜면 입자 하나를 두 상으로 그리므로 점이 두 배다
+    gl.drawArraysInstanced(gl.POINTS, 0, count, params.lens ? 2 : 1)
     gl.bindVertexArray(null)
     const drawMs = performance.now() - d0 // 위쪽 CPU 갱신 시간은 포함하지 않는다
     return { computeMs, uploadMs, drawMs }

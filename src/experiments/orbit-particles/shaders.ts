@@ -1,4 +1,5 @@
-import { HOLE_RADIUS } from './orbit.ts'
+import { DARK_FEATHER_START, FADE_INNER, FADE_OUTER, HOLE_DARKNESS, HOLE_HALO } from './hole.ts'
+import { LENS_EINSTEIN, MAX_MAGNIFICATION } from './lens.ts'
 import type { UpdateMode } from './metrics.ts'
 
 /** GLSL 의 실수 글자 (`10` 이 아니라 `10.000000`) */
@@ -10,6 +11,9 @@ const glsl = (x: number) => x.toFixed(6)
  *   식은 `orbit.ts` 의 `orbitPosition` 과 같다(바꾸면 같이 바꾼다).
  * - CPU 갱신: JS 가 계산해서 올린 위치(`aPos`)와 색을 정할 반지름(`aRadius`)을 받는다.
  * 점 크기는 거리에 반비례하고(원근), 색은 안쪽 따뜻한 색에서 바깥쪽 푸른 색으로 간다.
+ * 블랙홀 뒤쪽 입자는 화면에서 블랙홀 가까울수록 서서히 어두워진다(깊이 버퍼로 칼같이 자르지 않아서 블랙홀 가장자리가 흐리다).
+ * 중력 렌즈를 켜면(`uLens`) 블랙홀 뒤쪽 입자를 인스턴스 둘로 그린다: 0번은 바깥으로 밀린 주 상, 1번은 반대편 안쪽의 부 상.
+ * 식은 `lens.ts` 의 `lensImages` 와 같다(바꾸면 같이 바꾼다).
  */
 export function particleVertexSource(mode: UpdateMode): string {
   const update = mode === 'gpu'
@@ -22,6 +26,10 @@ uniform float uGM;
 uniform float uIntensity;
 uniform float uPointScale;
 uniform vec2 uRadiusRange; // 색을 정하는 반지름 범위(안쪽, 바깥쪽): 프리셋마다 다르다
+uniform vec4 uHole;        // 블랙홀의 화면 속 자리: 중심 x, y, 깊이 w, 세로 반지름
+uniform float uAspect;     // 캔버스 가로 ÷ 세로
+uniform float uHoleRadius; // 블랙홀 반지름(월드): 앞뒤를 가르는 깊이 구간의 폭
+uniform float uLens;       // 1 이면 중력 렌즈 켬(인스턴스 둘), 0 이면 끔
 #ifdef GPU_UPDATE
 in vec4 aOrbit; // 반지름, 시작 각도, 기울기, 노드
 #else
@@ -52,7 +60,29 @@ void main() {
   float k = clamp(log(r / uRadiusRange.x) / log(uRadiusRange.y / uRadiusRange.x), 0.0, 1.0);
   vec3 warm = vec3(1.0, 0.62, 0.30);
   vec3 cool = vec3(0.36, 0.56, 1.0);
-  vColor = mix(warm, cool, smoothstep(0.0, 1.0, k)) * uIntensity;
+  // 블랙홀 기준 화면 속 위치(블랙홀 반지름 단위)와, 블랙홀 뒤쪽인 정도(깊이로 앞뒤를 가르되 경계 둘레는 서서히)
+  vec2 ndc = clip.xy / clip.w;
+  vec2 rel = vec2((ndc.x - uHole.x) * uAspect, ndc.y - uHole.y) / uHole.w;
+  float behind = smoothstep(uHole.z - uHoleRadius, uHole.z + uHoleRadius, clip.w);
+  float weight = 1.0;
+  if (uLens > 0.5) {
+    // 중력 렌즈(점 질량): 주 상(인스턴스 0)은 바깥으로, 부 상(인스턴스 1)은 반대편 안쪽에 맺힌다. 뒤쪽일수록 효과가 크고 앞쪽 입자는 그대로다
+    float beta = length(rel);
+    vec2 dir = beta > 1e-6 ? rel / beta : vec2(1.0, 0.0);
+    float einstein = ${glsl(LENS_EINSTEIN)};
+    float root = sqrt(beta * beta + 4.0 * einstein * einstein);
+    float u = max(beta / einstein, 1e-6);
+    float base = (u * u + 2.0) / (2.0 * u * sqrt(u * u + 4.0));
+    bool second = gl_InstanceID == 1;
+    float theta = second ? (beta - root) * 0.5 : (beta + root) * 0.5;
+    float magnification = second ? clamp(base - 0.5, 0.0, ${glsl(MAX_MAGNIFICATION)}) : min(base + 0.5, ${glsl(MAX_MAGNIFICATION)});
+    rel = mix(rel, dir * theta, behind);
+    weight = second ? behind * magnification : mix(1.0, magnification, behind);
+    gl_Position = vec4((uHole.xy + vec2(rel.x / uAspect, rel.y) * uHole.w) * clip.w, clip.z, clip.w);
+  }
+  // 블랙홀에 가려지는 정도: 화면에서 구 가까이 있는 뒤쪽 입자일수록 어둡게 한다(깊이 버퍼의 칼 같은 가림 대신 이렇게 해서 블랙홀 가장자리가 흐리다)
+  float cover = 1.0 - smoothstep(${glsl(FADE_INNER)}, ${glsl(FADE_OUTER)}, length(rel));
+  vColor = mix(warm, cool, smoothstep(0.0, 1.0, k)) * uIntensity * weight * (1.0 - behind * cover);
 }`
 }
 
@@ -67,47 +97,35 @@ void main() {
   outColor = vec4(vColor * a * a, 1.0);
 }`
 
-/** 블랙홀 주변의 은은한 빛무리가 나가는 반지름 배율 (구 반지름의 몇 배까지) */
-export const HOLE_HALO = 1.35
-
 /**
  * 블랙홀 정점 셰이더: 화면 속 중심 둘레를 덮는 사각형 하나(정점 4개). 구의 반지름을 투영한 만큼 + 빛무리 몫을 더 키운다.
- * 사각형 깊이는 중심의 깊이로 정해서, 중심보다 뒤에 있는 입자는 구에 가려진다.
+ * 블랙홀의 화면 속 자리(`uHole`)는 JS 가 프레임마다 `holeScreen` 으로 구해서 넘긴다.
  */
 export const HOLE_VERTEX = `#version 300 es
 precision highp float;
-uniform mat4 uViewProj;
-uniform float uHoleRadius;
-uniform float uFocal;  // 1 / tan(세로 시야각 / 2)
+uniform vec4 uHole;    // 중심 x, y, 깊이 w, 세로 반지름
 uniform float uAspect; // 가로 ÷ 세로
 out vec2 vLocal;
-flat out float vDepth;
 void main() {
   vec2 corner = vec2(float(gl_VertexID & 1), float((gl_VertexID >> 1) & 1)) * 2.0 - 1.0;
-  vec4 c = uViewProj * vec4(0.0, 0.0, 0.0, 1.0);
-  float ry = uHoleRadius * uFocal / c.w;
-  vec2 ndc = c.xy / c.w + corner * vec2(ry / uAspect, ry) * ${glsl(HOLE_HALO)};
+  vec2 ndc = uHole.xy + corner * vec2(uHole.w / uAspect, uHole.w) * ${glsl(HOLE_HALO)};
   vLocal = corner * ${glsl(HOLE_HALO)};
-  vDepth = c.z / c.w * 0.5 + 0.5;
   gl_Position = vec4(ndc, 0.0, 1.0);
 }`
 
-/** 블랙홀 조각 셰이더: 안쪽은 새까만 원(알파 1), 바깥은 따뜻한 빛무리(알파 0 으로 더해짐). 곱해진 알파 혼합으로 한 번에 그린다 */
+/**
+ * 블랙홀 조각 셰이더: 곱해진 알파 혼합으로 한 번에 그린다.
+ * - 어둡게 하기(알파): 중심이 가장 어둡고(`HOLE_DARKNESS`) 가장자리로 갈수록 서서히 옅어져서 경계가 칼처럼 선명하지 않다. 새까맣게 칠하지 않는다.
+ * - 빛무리(색, 알파 0 이라 더해짐): 구 가장자리 둘레에 따뜻한 띠가 안팎으로 부드럽게 번진다.
+ */
 export const HOLE_FRAGMENT = `#version 300 es
 precision highp float;
 in vec2 vLocal;
-flat in float vDepth;
 out vec4 outColor;
 void main() {
   float d = length(vLocal);
   if (d >= ${glsl(HOLE_HALO)}) discard;
-  gl_FragDepth = vDepth;
-  if (d < 1.0) {
-    outColor = vec4(0.0, 0.0, 0.0, 1.0);
-    return;
-  }
-  float g = 1.0 - (d - 1.0) / ${glsl(HOLE_HALO - 1)};
-  outColor = vec4(vec3(1.0, 0.6, 0.3) * g * g * 0.22, 0.0);
+  float dark = (1.0 - smoothstep(${glsl(DARK_FEATHER_START)}, 1.0, d)) * ${glsl(HOLE_DARKNESS)};
+  float ring = smoothstep(0.7, 1.0, d) * (1.0 - smoothstep(1.0, ${glsl(HOLE_HALO)}, d));
+  outColor = vec4(vec3(1.0, 0.6, 0.3) * ring * 0.14, dark);
 }`
-
-export { HOLE_RADIUS }
