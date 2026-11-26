@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="620" height="310" viewBox="0 0 620 310" font-family="system-ui, 'Malgun Gothic', sans-serif" role="img">
+<title>중심에서 멀수록 한 바퀴 도는 시간이 길다</title>
+<rect width="620" height="310" fill="#ffffff"/>
+<line x1="60" y1="260" x2="580" y2="260" stroke="#e5e7eb" stroke-width="1"/>
+<text x="52" y="264" font-size="11" fill="#6b7280" text-anchor="end" font-weight="400">0</text>
+<line x1="60" y1="186.7" x2="580" y2="186.7" stroke="#e5e7eb" stroke-width="1"/>
+<text x="52" y="190.7" font-size="11" fill="#6b7280" text-anchor="end" font-weight="400">300</text>
+<line x1="60" y1="113.3" x2="580" y2="113.3" stroke="#e5e7eb" stroke-width="1"/>
+<text x="52" y="117.3" font-size="11" fill="#6b7280" text-anchor="end" font-weight="400">600</text>
+<line x1="60" y1="40" x2="580" y2="40" stroke="#e5e7eb" stroke-width="1"/>
+<text x="52" y="44" font-size="11" fill="#6b7280" text-anchor="end" font-weight="400">900</text>
+<line x1="60" y1="260" x2="60" y2="264" stroke="#6b7280" stroke-width="1"/>
+<text x="60" y="278" font-size="11" fill="#6b7280" text-anchor="middle" font-weight="400">0</text>
+<line x1="164" y1="260" x2="164" y2="264" stroke="#6b7280" stroke-width="1"/>
+<text x="164" y="278" font-size="11" fill="#6b7280" text-anchor="middle" font-weight="400">3</text>
+<line x1="268" y1="260" x2="268" y2="264" stroke="#6b7280" stroke-width="1"/>
+<text x="268" y="278" font-size="11" fill="#6b7280" text-anchor="middle" font-weight="400">6</text>
+<line x1="372" y1="260" x2="372" y2="264" stroke="#6b7280" stroke-width="1"/>
+<text x="372" y="278" font-size="11" fill="#6b7280" text-anchor="middle" font-weight="400">9</text>
+<line x1="476" y1="260" x2="476" y2="264" stroke="#6b7280" stroke-width="1"/>
+<text x="476" y="278" font-size="11" fill="#6b7280" text-anchor="middle" font-weight="400">12</text>
+<line x1="580" y1="260" x2="580" y2="264" stroke="#6b7280" stroke-width="1"/>
+<text x="580" y="278" font-size="11" fill="#6b7280" text-anchor="middle" font-weight="400">15</text>
+<line x1="60" y1="260" x2="580" y2="260" stroke="#6b7280" stroke-width="1"/>
+<text x="320" y="296" font-size="12" fill="#6b7280" text-anchor="middle" font-weight="400">중심에서의 거리 r</text>
+<text x="16" y="28" font-size="12" fill="#6b7280" text-anchor="start" font-weight="400">한 바퀴 도는 시간(초)</text>
+<path d="M122.4 250.2L125.9 249.4L129.3 248.6L132.8 247.7L136.3 246.8L139.7 245.9L143.2 245L146.7 244L150.1 243L153.6 242L157.1 241L160.5 240L164 239L167.5 237.9L170.9 236.8L174.4 235.7L177.9 234.6L181.3 233.5L184.8 232.4L188.3 231.2L191.7 230L195.2 228.8L198.7 227.6L202.1 226.4L205.6 225.2L209.1 223.9L212.5 222.6L216 221.4L219.5 220.1L222.9 218.8L226.4 217.4L229.9 216.1L233.3 214.7L236.8 213.4L240.3 212L243.7 210.6L247.2 209.2L250.7 207.8L254.1 206.4L257.6 204.9L261.1 203.5L264.5 202L268 200.5L271.5 199L274.9 197.5L278.4 196L281.9 194.5L285.3 192.9L288.8 191.4L292.3 189.8L295.7 188.2L299.2 186.6L302.7 185L306.1 183.4L309.6 181.8L313.1 180.2L316.5 178.5L320 176.9L323.5 175.2L326.9 173.5L330.4 171.8L333.9 170.1L337.3 168.4L340.8 166.7L344.3 165L347.7 163.2L351.2 161.5L354.7 159.7L358.1 157.9L361.6 156.1L365.1 154.3L368.5 152.5L372 150.7L375.5 148.9L378.9 147.1L382.4 145.2L385.9 143.4L389.3 141.5L392.8 139.6L396.3 137.7L399.7 135.8L403.2 133.9L406.7 132L410.1 130.1L413.6 128.2L417.1 126.2L420.5 124.3L424 122.3L427.5 120.3L430.9 118.3L434.4 116.3L437.9 114.3L441.3 112.3L444.8 110.3L448.3 108.3L451.7 106.3L455.2 104.2L458.7 102.2L462.1 100.1L465.6 98L469.1 95.9L472.5 93.9L476 91.8L479.5 89.6L482.9 87.5L486.4 85.4L489.9 83.3L493.3 81.1L496.8 79L500.3 76.8L503.7 74.6L507.2 72.5L510.7 70.3L514.1 68.1L517.6 65.9L521.1 63.7L524.5 61.5L528 59.2L531.5 57L534.9 54.8L538.4 52.5L541.9 50.3L545.3 48" fill="none" stroke="#2563eb" stroke-width="2.5"/>
+<circle cx="146.7" cy="244" r="4" fill="#2563eb" stroke="none" stroke-width="1.5"/>
+<text x="140.7" y="234" font-size="12" fill="#1f2430" text-anchor="end" font-weight="400">r=2.5: 65초</text>
+<circle cx="233.3" cy="214.7" r="4" fill="#2563eb" stroke="none" stroke-width="1.5"/>
+<text x="227.3" y="204.7" font-size="12" fill="#1f2430" text-anchor="end" font-weight="400">r=5: 185초</text>
+<circle cx="372" cy="150.7" r="4" fill="#2563eb" stroke="none" stroke-width="1.5"/>
+<text x="366" y="140.7" font-size="12" fill="#1f2430" text-anchor="end" font-weight="400">r=9: 447초</text>
+<circle cx="545.3" cy="48" r="4" fill="#2563eb" stroke="none" stroke-width="1.5"/>
+<text x="539.3" y="38" font-size="12" fill="#1f2430" text-anchor="end" font-weight="400">r=14: 867초</text>
+</svg>

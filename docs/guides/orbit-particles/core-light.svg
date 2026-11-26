@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="620" height="310" viewBox="0 0 620 310" font-family="system-ui, 'Malgun Gothic', sans-serif" role="img">
+<title>중심 빛은 바깥으로 갈수록 어두워지고, 안쪽 입자는 서서히 밝아진다</title>
+<rect width="620" height="310" fill="#ffffff"/>
+<line x1="60" y1="260" x2="580" y2="260" stroke="#e5e7eb" stroke-width="1"/>
+<text x="52" y="264" font-size="11" fill="#6b7280" text-anchor="end" font-weight="400">0</text>
+<line x1="60" y1="205" x2="580" y2="205" stroke="#e5e7eb" stroke-width="1"/>
+<text x="52" y="209" font-size="11" fill="#6b7280" text-anchor="end" font-weight="400">0.25</text>
+<line x1="60" y1="150" x2="580" y2="150" stroke="#e5e7eb" stroke-width="1"/>
+<text x="52" y="154" font-size="11" fill="#6b7280" text-anchor="end" font-weight="400">0.5</text>
+<line x1="60" y1="95" x2="580" y2="95" stroke="#e5e7eb" stroke-width="1"/>
+<text x="52" y="99" font-size="11" fill="#6b7280" text-anchor="end" font-weight="400">0.75</text>
+<line x1="60" y1="40" x2="580" y2="40" stroke="#e5e7eb" stroke-width="1"/>
+<text x="52" y="44" font-size="11" fill="#6b7280" text-anchor="end" font-weight="400">1</text>
+<line x1="60" y1="260" x2="60" y2="264" stroke="#6b7280" stroke-width="1"/>
+<text x="60" y="278" font-size="11" fill="#6b7280" text-anchor="middle" font-weight="400">0</text>
+<line x1="134.3" y1="260" x2="134.3" y2="264" stroke="#6b7280" stroke-width="1"/>
+<text x="134.3" y="278" font-size="11" fill="#6b7280" text-anchor="middle" font-weight="400">1</text>
+<line x1="208.6" y1="260" x2="208.6" y2="264" stroke="#6b7280" stroke-width="1"/>
+<text x="208.6" y="278" font-size="11" fill="#6b7280" text-anchor="middle" font-weight="400">2</text>
+<line x1="282.9" y1="260" x2="282.9" y2="264" stroke="#6b7280" stroke-width="1"/>
+<text x="282.9" y="278" font-size="11" fill="#6b7280" text-anchor="middle" font-weight="400">3</text>
+<line x1="357.1" y1="260" x2="357.1" y2="264" stroke="#6b7280" stroke-width="1"/>
+<text x="357.1" y="278" font-size="11" fill="#6b7280" text-anchor="middle" font-weight="400">4</text>
+<line x1="431.4" y1="260" x2="431.4" y2="264" stroke="#6b7280" stroke-width="1"/>
+<text x="431.4" y="278" font-size="11" fill="#6b7280" text-anchor="middle" font-weight="400">5</text>
+<line x1="505.7" y1="260" x2="505.7" y2="264" stroke="#6b7280" stroke-width="1"/>
+<text x="505.7" y="278" font-size="11" fill="#6b7280" text-anchor="middle" font-weight="400">6</text>
+<line x1="580" y1="260" x2="580" y2="264" stroke="#6b7280" stroke-width="1"/>
+<text x="580" y="278" font-size="11" fill="#6b7280" text-anchor="middle" font-weight="400">7</text>
+<line x1="60" y1="260" x2="580" y2="260" stroke="#6b7280" stroke-width="1"/>
+<text x="320" y="296" font-size="12" fill="#6b7280" text-anchor="middle" font-weight="400">중심에서의 거리 r</text>
+<text x="16" y="28" font-size="12" fill="#6b7280" text-anchor="start" font-weight="400">배율(0~1)</text>
+<path d="M60 44.4L63.7 44.8L67.4 45.6L71.1 46.8L74.9 48.3L78.6 50.1L82.3 52.1L86 54.4L89.7 56.9L93.4 59.6L97.1 62.4L100.9 65.4L104.6 68.6L108.3 71.9L112 75.3L115.7 78.8L119.4 82.4L123.1 86.1L126.9 89.9L130.6 93.7L134.3 97.6L138 101.5L141.7 105.5L145.4 109.5L149.1 113.5L152.9 117.5L156.6 121.5L160.3 125.5L164 129.5L167.7 133.4L171.4 137.4L175.1 141.3L178.9 145.2L182.6 149L186.3 152.7L190 156.5L193.7 160.1L197.4 163.7L201.1 167.3L204.9 170.7L208.6 174.1L212.3 177.4L216 180.7L219.7 183.9L223.4 187L227.1 190L230.9 192.9L234.6 195.8L238.3 198.5L242 201.2L245.7 203.8L249.4 206.4L253.1 208.8L256.9 211.2L260.6 213.5L264.3 215.7L268 217.8L271.7 219.8L275.4 221.8L279.1 223.7L282.9 225.5L286.6 227.3L290.3 229L294 230.6L297.7 232.1L301.4 233.6L305.1 235L308.9 236.4L312.6 237.7L316.3 238.9L320 240.1L323.7 241.2L327.4 242.3L331.1 243.3L334.9 244.3L338.6 245.2L342.3 246.1L346 246.9L349.7 247.7L353.4 248.5L357.1 249.2L360.9 249.8L364.6 250.5L368.3 251.1L372 251.6L375.7 252.2L379.4 252.7L383.1 253.1L386.9 253.6L390.6 254L394.3 254.4L398 254.8L401.7 255.1L405.4 255.5L409.1 255.9L412.9 256.2L416.6 256.5L420.3 256.8L424 257.1L427.7 257.4L431.4 257.6L435.1 257.9L438.9 258.1L442.6 258.3L446.3 258.5L450 258.7L453.7 258.8L457.4 259L461.1 259.1L464.9 259.2L468.6 259.3L472.3 259.4L476 259.5L479.7 259.6L483.4 259.7L487.1 259.7L490.9 259.8L494.6 259.8L498.3 259.9L502 259.9L505.7 259.9L509.4 259.9L513.1 259.9L516.9 260L520.6 260L524.3 260L528 260L531.7 260L535.4 260L539.1 260L542.9 260L546.6 260L550.3 260L554 260L557.7 260L561.4 260L565.1 260L568.9 260L572.6 260L576.3 260L580 260" fill="none" stroke="#d97706" stroke-width="2.5"/>
+<path d="M60 216L63.7 216L67.4 216L71.1 216L74.9 216L78.6 216L82.3 216L86 216L89.7 216L93.4 216L97.1 216L100.9 216L104.6 216L108.3 216L112 216L115.7 216L119.4 216L123.1 216L126.9 216L130.6 216L134.3 216L138 216L141.7 216L145.4 216L149.1 216L152.9 216L156.6 216L160.3 216L164 216L167.7 216L171.4 216L175.1 216L178.9 216L182.6 216L186.3 216L190 216L193.7 216L197.4 215.3L201.1 213.4L204.9 210.4L208.6 206.3L212.3 201.2L216 195.2L219.7 188.5L223.4 181.1L227.1 173.1L230.9 164.7L234.6 155.9L238.3 146.7L242 137.4L245.7 128L249.4 118.6L253.1 109.3L256.9 100.1L260.6 91.3L264.3 82.9L268 74.9L271.7 67.5L275.4 60.8L279.1 54.8L282.9 49.7L286.6 45.6L290.3 42.6L294 40.7L297.7 40L301.4 40L305.1 40L308.9 40L312.6 40L316.3 40L320 40L323.7 40L327.4 40L331.1 40L334.9 40L338.6 40L342.3 40L346 40L349.7 40L353.4 40L357.1 40L360.9 40L364.6 40L368.3 40L372 40L375.7 40L379.4 40L383.1 40L386.9 40L390.6 40L394.3 40L398 40L401.7 40L405.4 40L409.1 40L412.9 40L416.6 40L420.3 40L424 40L427.7 40L431.4 40L435.1 40L438.9 40L442.6 40L446.3 40L450 40L453.7 40L457.4 40L461.1 40L464.9 40L468.6 40L472.3 40L476 40L479.7 40L483.4 40L487.1 40L490.9 40L494.6 40L498.3 40L502 40L505.7 40L509.4 40L513.1 40L516.9 40L520.6 40L524.3 40L528 40L531.7 40L535.4 40L539.1 40L542.9 40L546.6 40L550.3 40L554 40L557.7 40L561.4 40L565.1 40L568.9 40L572.6 40L576.3 40L580 40" fill="none" stroke="#2563eb" stroke-width="2.5" stroke-dasharray="6 4"/>
+<line x1="193.7" y1="40" x2="193.7" y2="260" stroke="#6b7280" stroke-width="1" stroke-dasharray="3 3"/>
+<text x="187.7" y="248" font-size="11" fill="#6b7280" text-anchor="end" font-weight="400">가장 안쪽 궤도 1.8</text>
+<line x1="390" y1="80" x2="420" y2="80" stroke="#d97706" stroke-width="3"/>
+<text x="428" y="84" font-size="13" fill="#1f2430" text-anchor="start" font-weight="400">중심 빛의 밝기</text>
+<line x1="390" y1="100" x2="420" y2="100" stroke="#2563eb" stroke-width="3" stroke-dasharray="6 4"/>
+<text x="428" y="104" font-size="13" fill="#1f2430" text-anchor="start" font-weight="400">입자 밝기 배율</text>
+</svg>

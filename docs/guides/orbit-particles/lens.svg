@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="660" height="290" viewBox="0 0 660 290" font-family="system-ui, 'Malgun Gothic', sans-serif" role="img">
+<title>블랙홀 뒤의 점 하나가 두 곳에 보인다</title>
+<rect width="660" height="290" fill="#ffffff"/>
+<circle cx="260" cy="175" r="38" fill="#1f2430"/>
+<circle cx="260" cy="175" r="68.4" fill="none" stroke="#6b7280" stroke-dasharray="5 5"/>
+<text x="260" y="261.4" font-size="11" fill="#6b7280" text-anchor="middle" font-weight="400">아인슈타인 고리(반지름 1.8)</text>
+<line x1="204" y1="195.4" x2="333.8" y2="148.1" stroke="#d97706" stroke-width="1" stroke-dasharray="3 3"/>
+<circle cx="277.9" cy="168.5" r="6" fill="#ffffff" stroke="#d97706" stroke-width="1.5"/>
+<circle cx="333.8" cy="148.1" r="7" fill="#d97706" stroke="none" stroke-width="1.5"/>
+<circle cx="204" cy="195.4" r="4" fill="#d97706" stroke="none" stroke-width="1.5"/>
+<text x="343.8" y="142.1" font-size="12" fill="#d97706" text-anchor="start" font-weight="400">β=0.5</text>
+<line x1="249.1" y1="215.8" x2="288.6" y2="68.1" stroke="#2563eb" stroke-width="1" stroke-dasharray="3 3"/>
+<circle cx="277.7" cy="108.9" r="6" fill="#ffffff" stroke="#2563eb" stroke-width="1.5"/>
+<circle cx="288.6" cy="68.1" r="7" fill="#2563eb" stroke="none" stroke-width="1.5"/>
+<circle cx="249.1" cy="215.8" r="4" fill="#2563eb" stroke="none" stroke-width="1.5"/>
+<text x="298.6" y="62.1" font-size="12" fill="#2563eb" text-anchor="start" font-weight="400">β=1.8</text>
+<line x1="281.5" y1="190.1" x2="114" y2="72.8" stroke="#059669" stroke-width="1" stroke-dasharray="3 3"/>
+<circle cx="135.5" cy="87.8" r="6" fill="#ffffff" stroke="#059669" stroke-width="1.5"/>
+<circle cx="114" cy="72.8" r="7" fill="#059669" stroke="none" stroke-width="1.5"/>
+<circle cx="281.5" cy="190.1" r="4" fill="#059669" stroke="none" stroke-width="1.5"/>
+<text x="104" y="66.8" font-size="12" fill="#059669" text-anchor="end" font-weight="400">β=4</text>
+<circle cx="480" cy="60" r="6" fill="#ffffff" stroke="#1f2430" stroke-width="1.5"/>
+<text x="495" y="64" font-size="13" fill="#1f2430" text-anchor="start" font-weight="400">렌즈가 없을 때의 자리</text>
+<circle cx="480" cy="84" r="7" fill="#1f2430" stroke="none" stroke-width="1.5"/>
+<text x="495" y="88" font-size="13" fill="#1f2430" text-anchor="start" font-weight="400">주 상(바깥으로 밀림)</text>
+<circle cx="480" cy="108" r="4" fill="#1f2430" stroke="none" stroke-width="1.5"/>
+<text x="495" y="112" font-size="13" fill="#1f2430" text-anchor="start" font-weight="400">부 상(반대편 안쪽)</text>
+</svg>
