@@ -9,6 +9,7 @@ import {
 } from './hole.ts'
 import { LENS_EINSTEIN, MAX_MAGNIFICATION } from './lens.ts'
 import type { UpdateMode } from './metrics.ts'
+import { GALAXY_INNER_RADIUS, SPIRAL_TILT_LIMIT } from './orbit.ts'
 
 /** GLSL 의 실수 글자 (`10` 이 아니라 `10.000000`) */
 const glsl = (x: number) => x.toFixed(6)
@@ -16,7 +17,7 @@ const glsl = (x: number) => x.toFixed(6)
 /**
  * 입자 정점 셰이더. 두 방식이 한 소스를 나눠 쓴다:
  * - GPU 갱신(`GPU_UPDATE`): 궤도 요소(반지름, 시작 각도, 기울기, 노드)만 받고, 시간 uniform 으로 위치를 이 셰이더에서 계산한다.
- *   식은 `orbit.ts` 의 `orbitPosition` 과 같다(바꾸면 같이 바꾼다).
+ *   식은 `orbit.ts` 의 `orbitPosition` 과 같다(원 궤도와 나선 은하의 타원 궤도. 바꾸면 같이 바꾼다).
  * - CPU 갱신: JS 가 계산해서 올린 위치(`aPos`)와 색을 정할 반지름(`aRadius`)을 받는다.
  * 점 크기는 거리에 반비례하고(원근), 색은 안쪽 따뜻한 색에서 바깥쪽 푸른 색으로 간다.
  * 블랙홀 뒤쪽 입자는 화면에서 블랙홀 가까울수록 서서히 어두워진다(깊이 버퍼로 칼같이 자르지 않아서 블랙홀 가장자리가 흐리다).
@@ -38,6 +39,9 @@ uniform vec4 uHole;        // 블랙홀의 화면 속 자리: 중심 x, y, 깊�
 uniform float uAspect;     // 캔버스 가로 ÷ 세로
 uniform float uHoleRadius; // 블랙홀 반지름(월드): 앞뒤를 가르는 깊이 구간의 폭
 uniform float uLens;       // 1 이면 중력 렌즈 켬(인스턴스 둘), 0 이면 끔
+uniform float uSpiral;     // 1 이면 나선 은하(원반 입자가 타원 궤도), 0 이면 모두 원 궤도
+uniform vec2 uShape;       // 나선 모양: 타원 정도, 비틀림
+uniform float uPatternSpeed; // 나선팔이 통째로 도는 속도
 #ifdef GPU_UPDATE
 in vec4 aOrbit; // 반지름, 시작 각도, 기울기, 노드
 #else
@@ -48,15 +52,30 @@ out vec3 vColor;
 void main() {
 #ifdef GPU_UPDATE
   float r = aOrbit.x;
-  float theta = aOrbit.y + sqrt(uGM / (r * r * r)) * uTime;
-  float x = r * cos(theta);
-  float z = r * sin(theta);
+  float omega = sqrt(uGM / (r * r * r));
+  float cn = cos(aOrbit.w);
+  float sn = sin(aOrbit.w);
+  float x;
+  float z;
+  if (uSpiral > 0.5 && abs(aOrbit.z) <= ${glsl(SPIRAL_TILT_LIMIT)}) {
+    float phase = aOrbit.y + (omega - uPatternSpeed) * uTime;
+    float along = r * cos(phase);
+    float across = r * (1.0 - uShape.x) * sin(phase);
+    float axis = uShape.y * log(r / ${glsl(GALAXY_INNER_RADIUS)}) + uPatternSpeed * uTime;
+    float planeX = along * cos(axis) - across * sin(axis);
+    float planeZ = along * sin(axis) + across * cos(axis);
+    // 아래의 노드 회전이 긴 축의 방향을 흩뜨리지 않게 미리 반대로 돌려 둔다
+    x = planeX * cn - planeZ * sn;
+    z = planeX * sn + planeZ * cn;
+  } else {
+    float theta = aOrbit.y + omega * uTime;
+    x = r * cos(theta);
+    z = r * sin(theta);
+  }
   float ct = cos(aOrbit.z);
   float st = sin(aOrbit.z);
   float y1 = -z * st;
   float z1 = z * ct;
-  float cn = cos(aOrbit.w);
-  float sn = sin(aOrbit.w);
   vec3 p = vec3(x * cn + z1 * sn, y1, -x * sn + z1 * cn);
 #else
   vec3 p = aPos;

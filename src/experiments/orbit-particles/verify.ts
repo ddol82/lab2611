@@ -46,20 +46,33 @@ import {
   BULGE_FRACTION,
   BULGE_OUTER_RADIUS,
   BULGE_SCALE_RADIUS,
+  DEFAULT_ELLIPTICITY,
   DEFAULT_PRESET,
   DEFAULT_SPEED,
+  DEFAULT_SPIRAL,
+  DEFAULT_TWIST,
+  ELLIPTICITY_STEP,
   FLOATS_PER_ORBIT,
   GALAXY_INNER_RADIUS,
   GRAVITY,
   INNER_RADIUS,
   MAX_DISK_TILT,
+  MAX_ELLIPTICITY,
   MAX_FRAME_SECONDS,
   MAX_SPEED,
   MAX_TILT,
+  MAX_TWIST,
+  MIN_ELLIPTICITY,
   MIN_SPEED,
+  MIN_TWIST,
   OUTER_RADIUS,
+  PATTERN_COROTATION_RADIUS,
+  PATTERN_SPEED,
   PRESETS,
   SPEED_STEP,
+  SPIRAL_TILT_LIMIT,
+  TWIST_STEP,
+  activeSpiral,
   advanceTime,
   angularSpeed,
   colorRadiusRange,
@@ -67,6 +80,7 @@ import {
   orbitPosition,
   orbitalPeriod,
   writePositions,
+  type SpiralShape,
 } from './orbit.ts'
 
 const results: { name: string; error?: string }[] = []
@@ -327,13 +341,16 @@ check('orbit: 시간이 흐르면 안쪽 입자가 바깥 입자보다 더 많�
 })
 
 // ---- 프리셋(원반, 은하) ----
-check('preset: 프리셋은 원반(1)과 은하(2)이고 기본은 원반, 안 정하면 원반과 같은 입자', () => {
-  equal(JSON.stringify(PRESETS), JSON.stringify(['disk', 'galaxy']))
-  equal(DEFAULT_PRESET, 'disk')
-  const implicit = makeOrbits(2000)
-  const explicit = makeOrbits(2000, undefined, 'disk')
-  for (let i = 0; i < implicit.length; i++) equal(explicit[i], implicit[i], `값 ${i}`)
-})
+check(
+  'preset: 프리셋은 원반(1)·은하(2)·나선 은하(3)이고 기본은 원반, 안 정하면 원반과 같은 입자',
+  () => {
+    equal(JSON.stringify(PRESETS), JSON.stringify(['disk', 'galaxy', 'spiral']))
+    equal(DEFAULT_PRESET, 'disk')
+    const implicit = makeOrbits(2000)
+    const explicit = makeOrbits(2000, undefined, 'disk')
+    for (let i = 0; i < implicit.length; i++) equal(explicit[i], implicit[i], `값 ${i}`)
+  },
+)
 
 check(
   'preset: 은하도 같은 시드는 같은 값이고 앞쪽 N개는 개수가 달라도 똑같음, 원반과는 다름',
@@ -520,6 +537,247 @@ check('preset: 색을 정하는 반지름 범위 — 원반은 그대로(2.5~14)
   const galaxy = colorRadiusRange('galaxy')
   equal(galaxy[0], GALAXY_INNER_RADIUS)
   equal(galaxy[1], OUTER_RADIUS)
+})
+
+// ---- 나선 은하(3번 프리셋): 원반 입자가 중심이 같은 타원을 돌고, 타원의 긴 축이 반지름에 따라 비틀려 있다 ----
+/** 위에서 본 평면(XZ)의 점을 각도 `angle` 만큼 되돌린 좌표 */
+function unrotate(x: number, z: number, angle: number): [number, number] {
+  const c = Math.cos(angle)
+  const s = Math.sin(angle)
+  return [x * c + z * s, -x * s + z * c]
+}
+
+check('spiral: 은하(2)와 같은 입자를 쓰고, 색 범위와 블랙홀 크기도 같음', () => {
+  const galaxy = makeOrbits(5000, undefined, 'galaxy')
+  const spiral = makeOrbits(5000, undefined, 'spiral')
+  equal(spiral.length, galaxy.length)
+  for (let i = 0; i < galaxy.length; i++) equal(spiral[i], galaxy[i], `값 ${i}`)
+  equal(JSON.stringify(colorRadiusRange('spiral')), JSON.stringify(colorRadiusRange('galaxy')))
+  equal(holeRadius('spiral'), holeRadius('galaxy'))
+})
+
+check(
+  'spiral: 타원 정도·비틀림 막대의 범위 — 기본값이 범위 안이고, 가장 찌그러뜨려도 궤도가 블랙홀 안으로 들어가지 않음',
+  () => {
+    assert(MIN_ELLIPTICITY >= 0 && MAX_ELLIPTICITY < 1, '타원 정도는 0(원) 이상 1 미만')
+    assert(
+      MIN_ELLIPTICITY <= DEFAULT_ELLIPTICITY && DEFAULT_ELLIPTICITY <= MAX_ELLIPTICITY,
+      '타원 정도 기본값',
+    )
+    assert(MIN_TWIST <= DEFAULT_TWIST && DEFAULT_TWIST <= MAX_TWIST, '비틀림 기본값')
+    assert(ELLIPTICITY_STEP > 0 && TWIST_STEP > 0, '단계')
+    equal(DEFAULT_SPIRAL.ellipticity, DEFAULT_ELLIPTICITY)
+    equal(DEFAULT_SPIRAL.twist, DEFAULT_TWIST)
+    const closest = GALAXY_INNER_RADIUS * (1 - MAX_ELLIPTICITY)
+    assert(closest > holeRadius('spiral'), `가장 가까운 거리 ${closest}`)
+  },
+)
+
+check('spiral: 나선 모양은 3번 프리셋에서만 적용됨', () => {
+  const shape = { ellipticity: 0.3, twist: 1 }
+  equal(activeSpiral('disk', shape), null)
+  equal(activeSpiral('galaxy', shape), null)
+  equal(activeSpiral('spiral', shape), shape)
+})
+
+check('spiral: 타원 정도가 0 이면 원 궤도이고, 시작 각도에 비틀림 몫이 더해질 뿐', () => {
+  const rng = mulberry32(11)
+  const out = new Float64Array(3)
+  for (let i = 0; i < 200; i++) {
+    const a = GALAXY_INNER_RADIUS + rng() * (OUTER_RADIUS - GALAXY_INNER_RADIUS)
+    const start = rng() * TAU
+    const node = rng() * TAU
+    const t = rng() * 500
+    const twist = rng() * MAX_TWIST
+    orbitPosition(out, 0, a, start, 0, node, t, { ellipticity: 0, twist })
+    const angle = start + angularSpeed(a) * t + twist * Math.log(a / GALAXY_INNER_RADIUS)
+    near(out[0], a * Math.cos(angle), 1e-8, 'x')
+    near(out[1], 0, 1e-12, 'y')
+    near(out[2], a * Math.sin(angle), 1e-8, 'z')
+  }
+})
+
+check(
+  'spiral: 위에서 본 궤도는 긴 반지름 a, 짧은 반지름 a(1 − 타원 정도)인 중심 타원이고, 긴 축은 반지름의 로그만큼 비틀린 채 패턴 속도로 돈다 (노드와 무관, 임의 500개)',
+  () => {
+    const rng = mulberry32(12)
+    const out = new Float64Array(3)
+    for (let i = 0; i < 500; i++) {
+      const a = GALAXY_INNER_RADIUS + rng() * (OUTER_RADIUS - GALAXY_INNER_RADIUS)
+      const start = rng() * TAU
+      const node = rng() * TAU
+      const t = rng() * 2000
+      const ellipticity = 0.05 + rng() * (MAX_ELLIPTICITY - 0.05)
+      const twist = rng() * MAX_TWIST
+      orbitPosition(out, 0, a, start, 0, node, t, { ellipticity, twist })
+      const axis = twist * Math.log(a / GALAXY_INNER_RADIUS) + PATTERN_SPEED * t
+      const [u, v] = unrotate(out[0], out[2], axis)
+      const phase = start + (angularSpeed(a) - PATTERN_SPEED) * t
+      near(u, a * Math.cos(phase), 1e-8, `긴 축 ${i}`)
+      near(v, a * (1 - ellipticity) * Math.sin(phase), 1e-8, `짧은 축 ${i}`)
+      near(out[1], 0, 1e-12, 'y')
+    }
+  },
+)
+
+check('spiral: 패턴 속도는 PATTERN_COROTATION_RADIUS 에서의 공전 속도', () => {
+  near(PATTERN_SPEED, angularSpeed(PATTERN_COROTATION_RADIUS), 1e-15)
+  assert(
+    PATTERN_COROTATION_RADIUS > GALAXY_INNER_RADIUS && PATTERN_COROTATION_RADIUS < OUTER_RADIUS,
+    '원반 안의 반지름',
+  )
+})
+
+check(
+  'spiral: 기울어진 원반 궤도도 한 궤도면 위에 있고, 중심 거리는 a(1 − 타원 정도) ~ a (임의 500개)',
+  () => {
+    const rng = mulberry32(13)
+    const out = new Float64Array(3)
+    for (let i = 0; i < 500; i++) {
+      const a = GALAXY_INNER_RADIUS + rng() * (OUTER_RADIUS - GALAXY_INNER_RADIUS)
+      const tilt = (rng() * 2 - 1) * MAX_DISK_TILT
+      const node = rng() * TAU
+      orbitPosition(out, 0, a, rng() * TAU, tilt, node, rng() * 900, {
+        ellipticity: 0.3,
+        twist: 2,
+      })
+      const distance = Math.hypot(out[0], out[1], out[2])
+      assert(distance >= a * 0.7 - 1e-9 && distance <= a + 1e-9, `거리 ${distance} / ${a}`)
+      const dot =
+        out[0] * Math.sin(tilt) * Math.sin(node) +
+        out[1] * Math.cos(tilt) +
+        out[2] * Math.sin(tilt) * Math.cos(node)
+      near(dot, 0, 1e-9, '궤도면 위')
+    }
+  },
+)
+
+check(
+  'spiral: 원반을 벗어난 궤도(기울기가 SPIRAL_TILT_LIMIT 보다 큼)는 원 궤도 그대로라 팽대부가 둥글게 남고, 원반의 가장 큰 기울기까지는 타원',
+  () => {
+    const shape = { ellipticity: 0.3, twist: 2 }
+    const circle = new Float64Array(3)
+    const spiral = new Float64Array(3)
+    for (const tilt of [SPIRAL_TILT_LIMIT + 0.01, 1, 2, 3.1]) {
+      orbitPosition(circle, 0, 4, 1.2, tilt, 0.9, 77)
+      orbitPosition(spiral, 0, 4, 1.2, tilt, 0.9, 77, shape)
+      for (let k = 0; k < 3; k++) equal(spiral[k], circle[k], `기울기 ${tilt} 축 ${k}`)
+    }
+    // 입자 값은 float32 로 저장되므로 반올림한 값까지 원반으로 쳐야 한다
+    for (const tilt of [Math.fround(MAX_DISK_TILT), Math.fround(-MAX_DISK_TILT), 0]) {
+      orbitPosition(circle, 0, 4, 1.2, tilt, 0.9, 77)
+      orbitPosition(spiral, 0, 4, 1.2, tilt, 0.9, 77, shape)
+      assert(
+        Math.hypot(spiral[0] - circle[0], spiral[2] - circle[2]) > 0.1,
+        `기울기 ${tilt} 는 타원`,
+      )
+    }
+  },
+)
+
+check('spiral: 타원 궤도를 도는 입자는 원반 전부와, 우연히 얇은 면을 도는 팽대부 조금', () => {
+  const n = 200_000
+  const orbits = makeOrbits(n, undefined, 'spiral')
+  let inPlane = 0
+  for (let i = 0; i < n; i++) if (Math.abs(orbits[i * 4 + 2]) <= SPIRAL_TILT_LIMIT) inPlane += 1
+  const expected = 1 - BULGE_FRACTION + (BULGE_FRACTION * (1 - Math.cos(SPIRAL_TILT_LIMIT))) / 2
+  near(inPlane / n, expected, 0.005, '타원 궤도 비율')
+})
+
+check('spiral: writePositions 도 나선 모양을 받아 하나씩 구한 위치와 같음', () => {
+  const orbits = makeOrbits(2000, undefined, 'spiral')
+  const out = new Float32Array(3 * 2000)
+  const circles = new Float32Array(3 * 2000)
+  writePositions(out, orbits, 2000, 321.5, DEFAULT_SPIRAL)
+  writePositions(circles, orbits, 2000, 321.5)
+  const single = new Float64Array(3)
+  let moved = 0
+  for (let i = 0; i < 2000; i++) {
+    orbitPosition(
+      single,
+      0,
+      orbits[i * 4],
+      orbits[i * 4 + 1],
+      orbits[i * 4 + 2],
+      orbits[i * 4 + 3],
+      321.5,
+      DEFAULT_SPIRAL,
+    )
+    for (let k = 0; k < 3; k++) near(out[i * 3 + k], single[k], 2e-5, `입자 ${i} 축 ${k}`)
+    if (Math.hypot(out[i * 3] - circles[i * 3], out[i * 3 + 2] - circles[i * 3 + 2]) > 0.1) {
+      moved += 1
+    }
+  }
+  assert(moved > 1000, `원 궤도와 다른 입자 ${moved}`)
+})
+
+/**
+ * 위에서 본 원반 입자의 나선팔 세기. 반지름 3~10 을 0.25 폭의 띠로 나눠 띠마다 각도 분포의 1배각·2배각 성분(밀도의 출렁임 ÷ 평균)을
+ * 구한다. `m1`, `m2` 는 입자 수로 가중한 평균이고, `phase(r)` 는 반지름 r 이 든 띠의 2배각 위상(팔이 놓인 방향의 2배)이다.
+ */
+function arms(shape: SpiralShape | null, t: number) {
+  const n = 200_000
+  const lo = 3
+  const width = 0.25
+  const orbits = makeOrbits(n, undefined, 'spiral')
+  const positions = new Float32Array(n * 3)
+  writePositions(positions, orbits, n, t, shape)
+  const bins = Array.from({ length: 28 }, () => ({ n: 0, c1: 0, s1: 0, c2: 0, s2: 0 }))
+  for (let i = 0; i < n; i++) {
+    if (Math.abs(orbits[i * 4 + 2]) > MAX_DISK_TILT) continue
+    const x = positions[i * 3]
+    const z = positions[i * 3 + 2]
+    const bin = bins[Math.floor((Math.hypot(x, z) - lo) / width)]
+    if (!bin) continue
+    const angle = Math.atan2(z, x)
+    bin.n += 1
+    bin.c1 += Math.cos(angle)
+    bin.s1 += Math.sin(angle)
+    bin.c2 += Math.cos(2 * angle)
+    bin.s2 += Math.sin(2 * angle)
+  }
+  const total = bins.reduce((sum, b) => sum + b.n, 0)
+  return {
+    m1: bins.reduce((sum, b) => sum + 2 * Math.hypot(b.c1, b.s1), 0) / total,
+    m2: bins.reduce((sum, b) => sum + 2 * Math.hypot(b.c2, b.s2), 0) / total,
+    phase(r: number) {
+      const b = bins[Math.floor((r - lo) / width)]
+      return Math.atan2(b.s2, b.c2)
+    },
+  }
+}
+
+/** 두 각도의 차이를 −π~π 로 */
+const angleGap = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b))
+
+check('spiral: 두 개의 로그 나선팔이 생기고, 같은 입자의 원 궤도(은하)에는 팔이 없음', () => {
+  const shape = { ellipticity: 0.2, twist: 2 }
+  const spiral = arms(shape, 0)
+  const circle = arms(null, 0)
+  assert(spiral.m2 > 0.25, `두 팔 세기 ${spiral.m2}`)
+  assert(spiral.m1 < 0.1, `한쪽으로 치우침 ${spiral.m1}`)
+  assert(circle.m2 < 0.1, `원 궤도의 2배각 ${circle.m2}`)
+  // 팔의 방향은 반지름의 로그를 따라 비틀림만큼 돌아간다(2배각이라 두 배)
+  const centre = (r: number) => 3 + (Math.floor((r - 3) / 0.25) + 0.5) * 0.25 // 띠의 가운데 반지름
+  for (const [r1, r2] of [
+    [4.1, 6.1],
+    [6.1, 8.1],
+  ]) {
+    const expected = 2 * shape.twist * Math.log(centre(r2) / centre(r1))
+    near(angleGap(spiral.phase(r2) - spiral.phase(r1), expected), 0, 0.25, `${r1}→${r2}`)
+  }
+})
+
+check('spiral: 오래 지나도 팔이 감겨 사라지지 않고 패턴 속도로 통째로 돈다', () => {
+  const shape = { ellipticity: 0.2, twist: 2 }
+  const t = 2000 // 가장 안쪽 입자는 70바퀴 넘게 돈다
+  const start = arms(shape, 0)
+  const later = arms(shape, t)
+  assert(later.m2 > 0.25, `두 팔 세기 ${later.m2}`)
+  for (const r of [4.1, 6.1, 8.1]) {
+    const turned = angleGap(later.phase(r), start.phase(r))
+    near(angleGap(turned, 2 * PATTERN_SPEED * t), 0, 0.25, `반지름 ${r}`)
+  }
 })
 
 // ---- 입자 속도(시간 배율) ----
