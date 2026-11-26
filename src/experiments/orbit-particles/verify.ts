@@ -40,7 +40,9 @@ import {
   gpuBufferBytes,
   intensityFor,
   jsBufferBytes,
+  particleSummary,
   percentile,
+  spiralSummary,
 } from './metrics.ts'
 import {
   BULGE_FRACTION,
@@ -82,6 +84,19 @@ import {
   writePositions,
   type SpiralShape,
 } from './orbit.ts'
+import {
+  DEFAULT_BRIGHTNESS,
+  DEFAULT_MODE,
+  DEFAULT_SETTINGS,
+  MAX_BRIGHTNESS,
+  MIN_BRIGHTNESS,
+  STORAGE_KEY,
+  loadSettings,
+  parseSettings,
+  saveSettings,
+  type Settings,
+  type SettingsStorage,
+} from './settings.ts'
 
 const results: { name: string; error?: string }[] = []
 
@@ -1073,14 +1088,40 @@ check(
 )
 
 // ---- 측정과 표시 ----
-check('metrics: 개수 단계는 1천·1만·5만·10만·50만·100만이고 기본은 10만', () => {
-  equal(JSON.stringify(COUNT_STEPS), JSON.stringify([1000, 10000, 50000, 100000, 500000, 1000000]))
+check('metrics: 개수 단계는 1천부터 100만까지 1·2·5 간격의 10단계이고 기본은 10만', () => {
+  equal(
+    JSON.stringify(COUNT_STEPS),
+    JSON.stringify([1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000]),
+  )
   equal(COUNT_STEPS[DEFAULT_COUNT_INDEX], 100000)
   equal(
     JSON.stringify(COUNT_STEPS.map(countLabel)),
-    JSON.stringify(['1천', '1만', '5만', '10만', '50만', '100만']),
+    JSON.stringify(['1천', '2천', '5천', '1만', '2만', '5만', '10만', '20만', '50만', '100만']),
   )
 })
+
+check('metrics: 입자 요약 — 접었을 때 개수·밝기·속도를 한 줄로 (배율은 소수 한 자리)', () => {
+  equal(particleSummary(100000, 1, 1), '10만개 · 밝기 ×1.0 · 속도 ×1.0')
+  equal(particleSummary(1000, 0.2, 4), '1천개 · 밝기 ×0.2 · 속도 ×4.0')
+  // 슬라이더 값의 부동소수 꼬리는 보이지 않는다
+  equal(
+    particleSummary(1000000, 1.5000000000000002, 0.30000000000000004),
+    '100만개 · 밝기 ×1.5 · 속도 ×0.3',
+  )
+})
+
+check(
+  'metrics: 타원 요약 — 접었을 때 타원 정도(소수 두 자리)와 비틀림(소수 한 자리)을 한 줄로',
+  () => {
+    equal(spiralSummary({ ellipticity: 0.2, twist: 2 }), '타원 정도 0.20 · 비틀림 2.0')
+    equal(spiralSummary({ ellipticity: 0, twist: 6 }), '타원 정도 0.00 · 비틀림 6.0')
+    // 슬라이더 값의 부동소수 꼬리는 보이지 않는다
+    equal(
+      spiralSummary({ ellipticity: 0.35000000000000003, twist: 0.30000000000000004 }),
+      '타원 정도 0.35 · 비틀림 0.3',
+    )
+  },
+)
 
 check('metrics: percentile — 정렬된 값에서 순위 보간', () => {
   const values = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
@@ -1168,10 +1209,147 @@ check('metrics: 입자 하나의 밝기는 개수가 늘수록 줄고(전체 밝
     assert(v <= previous, `${count}개: 개수가 늘면 같거나 줄어야 함`)
     previous = v
   }
+  assert(intensityFor(1_000_000) < intensityFor(50_000) / 2, '100만 개는 5만 개의 절반보다 어두움')
+})
+
+// ---- 옵션 저장 ----
+/** 가짜 저장소: 들어 있는 값을 그대로 볼 수 있다 */
+function fakeStorage(): SettingsStorage & { data: Map<string, string> } {
+  const data = new Map<string, string>()
+  return {
+    data,
+    getItem: (key) => data.get(key) ?? null,
+    setItem: (key, value) => void data.set(key, value),
+  }
+}
+
+const json = (value: unknown) => JSON.stringify(value)
+
+/** 모든 항목이 기본값과 다른 설정 */
+const CHANGED: Settings = {
+  preset: 'spiral',
+  count: COUNT_STEPS[COUNT_STEPS.length - 1],
+  brightness: MAX_BRIGHTNESS,
+  speed: MIN_SPEED,
+  shape: { ellipticity: MAX_ELLIPTICITY, twist: MIN_TWIST },
+  lens: true,
+  mode: 'cpu',
+}
+
+check('settings: 기본값은 처음 화면의 값이고 각 막대의 범위 안', () => {
+  equal(DEFAULT_SETTINGS.preset, DEFAULT_PRESET)
+  equal(DEFAULT_SETTINGS.count, COUNT_STEPS[DEFAULT_COUNT_INDEX])
+  equal(DEFAULT_SETTINGS.brightness, DEFAULT_BRIGHTNESS)
+  equal(DEFAULT_SETTINGS.speed, DEFAULT_SPEED)
+  equal(json(DEFAULT_SETTINGS.shape), json(DEFAULT_SPIRAL))
+  equal(DEFAULT_SETTINGS.lens, false)
+  equal(DEFAULT_SETTINGS.mode, DEFAULT_MODE)
   assert(
-    intensityFor(COUNT_STEPS[5]) < intensityFor(COUNT_STEPS[2]) / 2,
-    '100만 개는 5만 개의 절반보다 어두움',
+    MIN_BRIGHTNESS <= DEFAULT_BRIGHTNESS && DEFAULT_BRIGHTNESS <= MAX_BRIGHTNESS,
+    '밝기 기본값',
   )
+})
+
+check('settings: 저장한 옵션을 모든 항목 그대로 다시 읽음', () => {
+  const storage = fakeStorage()
+  saveSettings(storage, CHANGED)
+  assert(storage.data.has(STORAGE_KEY), '정해 둔 이름으로 저장')
+  const loaded = loadSettings(storage)
+  for (const key of Object.keys(CHANGED) as (keyof Settings)[]) {
+    equal(json(loaded[key]), json(CHANGED[key]), key)
+  }
+})
+
+check('settings: 저장소가 없거나 저장한 것이 없으면 기본값 (기본값 객체와는 따로)', () => {
+  for (const loaded of [loadSettings(null), loadSettings(fakeStorage()), parseSettings(null)]) {
+    equal(json(loaded), json(DEFAULT_SETTINGS))
+    assert(loaded !== DEFAULT_SETTINGS && loaded.shape !== DEFAULT_SETTINGS.shape, '새 객체')
+  }
+})
+
+check('settings: 망가진 글자나 객체가 아닌 값은 기본값', () => {
+  for (const raw of ['', '{', 'null', '3', '"galaxy"', '[1, 2]', 'true']) {
+    equal(json(parseSettings(raw)), json(DEFAULT_SETTINGS), raw)
+  }
+})
+
+check('settings: 항목마다 따로 검사해서 엉뚱한 항목만 기본값', () => {
+  const broken = parseSettings(
+    json({
+      preset: 'nebula',
+      count: 12345,
+      brightness: '1.5',
+      speed: null,
+      shape: { ellipticity: 0.3, twist: 'tight' },
+      lens: 'yes',
+      mode: 'webgpu',
+    }),
+  )
+  equal(broken.preset, DEFAULT_SETTINGS.preset, '모르는 프리셋')
+  equal(broken.count, DEFAULT_SETTINGS.count, '단계에 없는 개수')
+  equal(broken.brightness, DEFAULT_SETTINGS.brightness, '글자')
+  equal(broken.speed, DEFAULT_SETTINGS.speed, 'null')
+  equal(broken.shape.ellipticity, 0.3, '멀쩡한 항목은 남음')
+  equal(broken.shape.twist, DEFAULT_SETTINGS.shape.twist)
+  equal(broken.lens, DEFAULT_SETTINGS.lens)
+  equal(broken.mode, DEFAULT_SETTINGS.mode)
+  const partial = parseSettings(json({ preset: 'galaxy', shape: 7 }))
+  equal(partial.preset, 'galaxy')
+  equal(partial.count, DEFAULT_SETTINGS.count, '없는 항목')
+  equal(json(partial.shape), json(DEFAULT_SETTINGS.shape), '객체가 아닌 모양')
+  // 유한하지 않은 수(1e999 는 Infinity 로 읽힌다)는 기본값
+  equal(parseSettings('{"speed": 1e999}').speed, DEFAULT_SETTINGS.speed, 'Infinity')
+})
+
+check('settings: 범위를 벗어난 숫자는 가까운 범위 끝으로', () => {
+  const high = parseSettings(
+    json({ brightness: 99, speed: 99, shape: { ellipticity: 9, twist: 99 } }),
+  )
+  equal(high.brightness, MAX_BRIGHTNESS)
+  equal(high.speed, MAX_SPEED)
+  equal(high.shape.ellipticity, MAX_ELLIPTICITY)
+  equal(high.shape.twist, MAX_TWIST)
+  const low = parseSettings(
+    json({ brightness: -1, speed: -1, shape: { ellipticity: -1, twist: -1 } }),
+  )
+  equal(low.brightness, MIN_BRIGHTNESS)
+  equal(low.speed, MIN_SPEED)
+  equal(low.shape.ellipticity, MIN_ELLIPTICITY)
+  equal(low.shape.twist, MIN_TWIST)
+})
+
+check(
+  'settings: 기본값과 다른 항목만 저장 — 코드의 기본값을 바꾸면 손대지 않은 항목은 새 기본값을 따름',
+  () => {
+    const storage = fakeStorage()
+    const stored = () => storage.data.get(STORAGE_KEY)
+    saveSettings(storage, DEFAULT_SETTINGS)
+    equal(stored(), '{}', '모두 기본값이면 빈 객체')
+    saveSettings(storage, { ...DEFAULT_SETTINGS, count: 1000 })
+    equal(stored(), json({ count: 1000 }))
+    saveSettings(storage, {
+      ...DEFAULT_SETTINGS,
+      shape: { ...DEFAULT_SETTINGS.shape, twist: MAX_TWIST },
+    })
+    equal(stored(), json({ shape: { twist: MAX_TWIST } }), '모양도 바뀐 값만')
+    // 다시 기본값으로 돌리면 지난 값이 남지 않는다
+    saveSettings(storage, DEFAULT_SETTINGS)
+    equal(stored(), '{}')
+  },
+)
+
+check('settings: 저장소가 읽기·쓰기에서 오류를 내도 기본값으로 계속 동작', () => {
+  const blocked: SettingsStorage = {
+    getItem: () => {
+      throw new Error('blocked')
+    },
+    setItem: () => {
+      throw new Error('quota')
+    },
+  }
+  equal(json(loadSettings(blocked)), json(DEFAULT_SETTINGS))
+  saveSettings(blocked, CHANGED)
+  saveSettings(null, CHANGED)
 })
 
 report()

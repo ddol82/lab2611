@@ -1,13 +1,27 @@
-/** 입자 수 슬라이더의 단계(슬라이더는 이 배열의 번호를 고른다) */
-export const COUNT_STEPS = [1000, 10000, 50000, 100000, 500000, 1000000] as const
-/** 처음 고른 단계(10만 개) */
-export const DEFAULT_COUNT_INDEX = 3
+import type { SpiralShape } from './orbit.ts'
 
-/** 입자 수를 짧은 글자로: 1천, 1만, 5만, 10만, 50만, 100만 */
+/** 입자 수 슬라이더의 단계(슬라이더는 이 배열의 번호를 고른다): 1천부터 100만까지 1·2·5 간격 */
+export const COUNT_STEPS = [
+  1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000,
+] as const
+/** 처음 고른 단계(10만 개) */
+export const DEFAULT_COUNT_INDEX = 6
+
+/** 입자 수를 짧은 글자로: 1천, 2천, …, 10만, …, 100만 */
 export function countLabel(count: number): string {
   if (count >= 10000) return `${count / 10000}만`
   if (count >= 1000) return `${count / 1000}천`
   return String(count)
+}
+
+/** 입자 구역을 접었을 때 보이는 요약: 개수, 밝기 배율, 속도 배율 */
+export function particleSummary(count: number, brightness: number, speed: number): string {
+  return `${countLabel(count)}개 · 밝기 ×${brightness.toFixed(1)} · 속도 ×${speed.toFixed(1)}`
+}
+
+/** 타원 구역(나선 은하)을 접었을 때 보이는 요약: 타원 정도, 비틀림 */
+export function spiralSummary(shape: SpiralShape): string {
+  return `타원 정도 ${shape.ellipticity.toFixed(2)} · 비틀림 ${shape.twist.toFixed(1)}`
 }
 
 /** 위치를 어디서 갱신하는가: CPU(JS 가 매 프레임 계산해서 올림) / GPU(정점 셰이더가 시간으로 계산) */
