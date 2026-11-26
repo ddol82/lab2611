@@ -24,12 +24,20 @@ import {
 import {
   DEFAULT_PRESET,
   DEFAULT_SPEED,
+  DEFAULT_SPIRAL,
+  ELLIPTICITY_STEP,
+  MAX_ELLIPTICITY,
   MAX_SPEED,
+  MAX_TWIST,
+  MIN_ELLIPTICITY,
   MIN_SPEED,
+  MIN_TWIST,
   PRESETS,
   SPEED_STEP,
+  TWIST_STEP,
   advanceTime,
   type Preset,
+  type SpiralShape,
 } from './orbit.ts'
 import { OrbitRenderer } from './renderer.ts'
 import styles from './OrbitParticles.module.css'
@@ -50,43 +58,64 @@ const MAX_FRAME_MS = 500
 const REDUCED_MOTION_SCALE = 0.25
 
 const MODE_LABEL: Record<UpdateMode, string> = { cpu: 'CPU 갱신', gpu: 'GPU 갱신' }
-/** 프리셋 이름: 1 은 처음 만든 원반 모양, 2 는 은하 모양 */
-const PRESET_LABEL: Record<Preset, string> = { disk: '1 · 원반', galaxy: '2 · 은하' }
+/** 프리셋 이름: 1 은 처음 만든 원반 모양, 2 는 은하 모양, 3 은 나선팔이 있는 은하 */
+const PRESET_LABEL: Record<Preset, string> = {
+  disk: '1 · 원반',
+  galaxy: '2 · 은하',
+  spiral: '3 · 나선 은하',
+}
 /** 프리셋 설명: 칸에 마우스를 올리면 보인다 */
 const PRESET_INFO: Record<Preset, string> = {
   disk: '처음 만든 모양. 블랙홀 둘레를 도는 두꺼운 원반이고, 입자가 바깥으로 갈수록 위아래로 더 두꺼워져요. 가장 안쪽 궤도는 블랙홀에서 조금 떨어져 있어요.',
   galaxy:
-    '입자의 4분의 1은 중심에 빽빽하게 모여 있다가 바깥으로 서서히 옅어지는 팽대부이고, 나머지는 바깥으로 갈수록 성기고 얇아지는 원반이에요. 블랙홀 가까이까지 입자가 차 있어서 중심이 밝아요. 나선팔은 아직 없어요.',
+    '입자의 4분의 1은 중심에 빽빽하게 모여 있다가 바깥으로 서서히 옅어지는 팽대부이고, 나머지는 바깥으로 갈수록 성기고 얇아지는 원반이에요. 블랙홀 가까이까지 입자가 차 있어서 중심이 밝아요. 나선팔은 없어요.',
+  spiral:
+    '2번 은하와 같은 입자인데, 원반의 입자가 조금씩 돌아간 타원 궤도를 돌아서 나선팔 두 개가 생겨요. 팔은 모양을 유지한 채 천천히 돌고 입자는 팔을 지나가요. 팔 모양은 타원 정도와 비틀림 막대로 바꿔요.',
 }
 
-/** 프리셋 칸의 작은 그림: 원반은 가운데가 빈 타원, 은하는 가운데가 밝게 모인 타원 */
+/** 프리셋 칸의 작은 그림: 원반은 가운데가 빈 타원, 은하는 가운데가 밝게 모인 타원, 나선 은하는 가운데에서 뻗는 두 팔 */
 function PresetIcon({ preset }: { preset: Preset }) {
   return (
     <svg className={styles.tileIcon} viewBox="0 0 32 32" aria-hidden="true">
-      <ellipse
-        cx="16"
-        cy="16"
-        rx="14"
-        ry="7"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        opacity="0.7"
-      />
-      {preset === 'disk' ? (
-        <ellipse
-          cx="16"
-          cy="16"
-          rx="6"
-          ry="3"
-          fill="#0b0d14"
-          stroke="currentColor"
-          strokeWidth="1.5"
-        />
+      {preset === 'spiral' ? (
+        <>
+          <path
+            d="M13 15.5C15 9 27 8.5 29.5 17M19 16.5C17 23 5 23.5 2.5 15"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+          />
+          <circle cx="16" cy="16" r="3.2" fill="currentColor" />
+        </>
       ) : (
         <>
-          <ellipse cx="16" cy="16" rx="9" ry="4.5" fill="currentColor" opacity="0.25" />
-          <circle cx="16" cy="16" r="3.2" fill="currentColor" />
+          <ellipse
+            cx="16"
+            cy="16"
+            rx="14"
+            ry="7"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            opacity="0.7"
+          />
+          {preset === 'disk' ? (
+            <ellipse
+              cx="16"
+              cy="16"
+              rx="6"
+              ry="3"
+              fill="#0b0d14"
+              stroke="currentColor"
+              strokeWidth="1.5"
+            />
+          ) : (
+            <>
+              <ellipse cx="16" cy="16" rx="9" ry="4.5" fill="currentColor" opacity="0.25" />
+              <circle cx="16" cy="16" r="3.2" fill="currentColor" />
+            </>
+          )}
         </>
       )}
     </svg>
@@ -120,14 +149,16 @@ export default function OrbitParticles() {
   const [speed, setSpeed] = useState(DEFAULT_SPEED)
   // 중력 렌즈: 처음엔 꺼 둔다(켜면 입자를 두 배로 그린다)
   const [lens, setLens] = useState(false)
+  // 나선팔 모양(나선 은하 프리셋에서만 쓰고, 그때만 막대가 보인다)
+  const [shape, setShape] = useState<SpiralShape>(DEFAULT_SPIRAL)
   const count = COUNT_STEPS[countIndex]
 
   const rendererRef = useRef<OrbitRenderer | null>(null)
   const camera = useRef<OrbitCamera>(DEFAULT_CAMERA)
   // 프레임 루프는 렌더가 아니라 이 ref 로 최신 설정을 읽는다
-  const settings = useRef({ mode, preset, count, brightness, speed, lens })
+  const settings = useRef({ mode, preset, count, brightness, speed, lens, shape })
   useEffect(() => {
-    settings.current = { mode, preset, count, brightness, speed, lens }
+    settings.current = { mode, preset, count, brightness, speed, lens, shape }
   })
   // 측정값: 최근 프레임들만 기억한다
   const stats = useRef({
@@ -184,6 +215,7 @@ export default function OrbitParticles() {
     changeCount(DEFAULT_COUNT_INDEX)
     setBrightness(1)
     setSpeed(DEFAULT_SPEED)
+    setShape(DEFAULT_SPIRAL)
     camera.current = DEFAULT_CAMERA
   }
 
@@ -214,6 +246,7 @@ export default function OrbitParticles() {
       intensity,
       pointScale: POINT_SIZE_PX * DEFAULT_CAMERA.distance * (window.devicePixelRatio || 1),
       lens,
+      shape: settings.current.shape,
     })
 
     /** 측정값을 화면에 쓴다 */
@@ -396,6 +429,51 @@ export default function OrbitParticles() {
                   ))}
                 </div>
               </div>
+              {preset === 'spiral' && (
+                // 팔 모양 막대: 위치를 다시 만들지 않고 계산 식의 값만 바꾼다
+                <>
+                  <label className={styles.slider}>
+                    <span className={styles.sliderHead}>
+                      타원 정도
+                      <span className={styles.value} data-testid="value-ellipticity">
+                        {shape.ellipticity.toFixed(2)}
+                      </span>
+                    </span>
+                    <input
+                      type="range"
+                      min={MIN_ELLIPTICITY}
+                      max={MAX_ELLIPTICITY}
+                      step={ELLIPTICITY_STEP}
+                      value={shape.ellipticity}
+                      data-testid="slider-ellipticity"
+                      onChange={(e) => {
+                        const ellipticity = Number(e.target.value)
+                        setShape((value) => ({ ...value, ellipticity }))
+                      }}
+                    />
+                  </label>
+                  <label className={styles.slider}>
+                    <span className={styles.sliderHead}>
+                      비틀림
+                      <span className={styles.value} data-testid="value-twist">
+                        {shape.twist.toFixed(1)}
+                      </span>
+                    </span>
+                    <input
+                      type="range"
+                      min={MIN_TWIST}
+                      max={MAX_TWIST}
+                      step={TWIST_STEP}
+                      value={shape.twist}
+                      data-testid="slider-twist"
+                      onChange={(e) => {
+                        const twist = Number(e.target.value)
+                        setShape((value) => ({ ...value, twist }))
+                      }}
+                    />
+                  </label>
+                </>
+              )}
               <label className={styles.slider}>
                 <span className={styles.sliderHead}>
                   입자 수

@@ -4,10 +4,13 @@ import type { UpdateMode } from './metrics.ts'
 import {
   DEFAULT_PRESET,
   GRAVITY,
+  PATTERN_SPEED,
+  activeSpiral,
   colorRadiusRange,
   makeOrbits,
   writePositions,
   type Preset,
+  type SpiralShape,
 } from './orbit.ts'
 import { HOLE_FRAGMENT, HOLE_VERTEX, PARTICLE_FRAGMENT, particleVertexSource } from './shaders.ts'
 
@@ -27,6 +30,8 @@ export interface RenderParams {
   pointScale: number
   /** 중력 렌즈: 켜면 입자를 인스턴스 둘(주 상, 부 상)로 그린다 */
   lens: boolean
+  /** 나선팔 모양. 나선 은하 프리셋에서만 쓴다 */
+  shape: SpiralShape
 }
 
 /** 한 프레임에 JS 가 쓴 시간(ms). GPU 가 쓴 시간은 `GpuTimer` 가 따로 잰다 */
@@ -98,6 +103,9 @@ const PARTICLE_UNIFORMS = [
   'uAspect',
   'uHoleRadius',
   'uLens',
+  'uSpiral',
+  'uShape',
+  'uPatternSpeed',
 ]
 
 /**
@@ -216,6 +224,7 @@ export class OrbitRenderer {
     if (active === null) throw new Error('방식이 정해지지 않았어요. setMode 를 먼저 불러요.')
     const { resources } = active
     const count = Math.min(params.count, this.capacity)
+    const spiral = activeSpiral(this.currentPreset, params.shape)
 
     let computeMs = 0
     let uploadMs = 0
@@ -226,7 +235,7 @@ export class OrbitRenderer {
       resources.positionBuffer
     ) {
       const t0 = performance.now()
-      writePositions(resources.positions, resources.orbits, count, params.time)
+      writePositions(resources.positions, resources.orbits, count, params.time, spiral)
       const t1 = performance.now()
       gl.bindBuffer(gl.ARRAY_BUFFER, resources.positionBuffer)
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, resources.positions, 0, count * 3)
@@ -269,6 +278,9 @@ export class OrbitRenderer {
     gl.uniform1f(program.uniforms.uAspect, aspect)
     gl.uniform1f(program.uniforms.uHoleRadius, radius)
     gl.uniform1f(program.uniforms.uLens, params.lens ? 1 : 0)
+    gl.uniform1f(program.uniforms.uSpiral, spiral ? 1 : 0)
+    gl.uniform2f(program.uniforms.uShape, spiral?.ellipticity ?? 0, spiral?.twist ?? 0)
+    gl.uniform1f(program.uniforms.uPatternSpeed, PATTERN_SPEED)
     gl.bindVertexArray(resources.vao)
     // 렌즈를 켜면 입자 하나를 두 상으로 그리므로 점이 두 배다
     gl.drawArraysInstanced(gl.POINTS, 0, count, params.lens ? 2 : 1)

@@ -10,8 +10,11 @@ export const INNER_RADIUS = 2.5
 export const OUTER_RADIUS = 14
 /** 궤도 기울기의 최대(라디안, ±). 작을수록 얇은 원반 */
 export const MAX_TILT = 0.12
-/** 프리셋(장면의 모양): 1 원반(처음 만든 모양), 2 은하(중심 팽대부 + 바깥으로 얇아지는 원반) */
-export const PRESETS = ['disk', 'galaxy'] as const
+/**
+ * 프리셋(장면의 모양): 1 원반(처음 만든 모양), 2 은하(중심 팽대부 + 바깥으로 얇아지는 원반),
+ * 3 나선 은하(2 와 같은 입자인데 원반의 입자가 타원 궤도를 돌아 두 나선팔이 생김)
+ */
+export const PRESETS = ['disk', 'galaxy', 'spiral'] as const
 export type Preset = (typeof PRESETS)[number]
 export const DEFAULT_PRESET: Preset = 'disk'
 
@@ -35,7 +38,7 @@ export const MAX_DISK_TILT = 0.3
 
 /** 프리셋에서 입자 색을 정하는 반지름 범위(안쪽, 바깥쪽): 안쪽은 따뜻한 색, 바깥쪽은 푸른색. 가장 안쪽 궤도부터 가장 바깥 궤도까지 */
 export function colorRadiusRange(preset: Preset): [number, number] {
-  return [preset === 'galaxy' ? GALAXY_INNER_RADIUS : INNER_RADIUS, OUTER_RADIUS]
+  return [preset === 'disk' ? INNER_RADIUS : GALAXY_INNER_RADIUS, OUTER_RADIUS]
 }
 
 /** 입자 속도 옵션(시뮬레이션 시간이 흐르는 배율)의 범위와 단계, 기본값 */
@@ -73,14 +76,57 @@ export function angularSpeed(r: number, gm: number = GRAVITY): number {
   return Math.sqrt(gm / (r * r * r))
 }
 
+/** 나선 은하(3번 프리셋)의 팔 모양을 정하는 값. 옵션 패널의 막대 두 개로 바꾼다 */
+export interface SpiralShape {
+  /** 타원 정도: 짧은 반지름 = 긴 반지름 × (1 − ellipticity). 0 이면 원이라 팔이 없다 */
+  ellipticity: number
+  /** 비틀림: 타원의 긴 축이 반지름이 e 배(약 2.7배)가 될 때마다 돌아가는 각도(라디안). 클수록 팔이 촘촘히 감긴다 */
+  twist: number
+}
+/** 타원 정도 막대의 범위, 단계, 기본값 */
+export const MIN_ELLIPTICITY = 0
+export const MAX_ELLIPTICITY = 0.4
+export const ELLIPTICITY_STEP = 0.01
+export const DEFAULT_ELLIPTICITY = 0.2
+/** 비틀림 막대의 범위, 단계, 기본값 */
+export const MIN_TWIST = 0
+export const MAX_TWIST = 6
+export const TWIST_STEP = 0.1
+export const DEFAULT_TWIST = 2
+export const DEFAULT_SPIRAL: SpiralShape = {
+  ellipticity: DEFAULT_ELLIPTICITY,
+  twist: DEFAULT_TWIST,
+}
+/** 이 반지름의 입자는 팔과 같은 속도로 돈다. 안쪽 입자는 팔을 앞질러 가고 바깥 입자는 팔에 뒤처진다 */
+export const PATTERN_COROTATION_RADIUS = 9
+/**
+ * 나선팔(타원들의 긴 축)이 통째로 도는 속도(rad/s). 모든 반지름에서 같아서 팔이 감겨 사라지지 않는다.
+ * 중력에서 나오는 값이 아니라 모양을 위해 정한 값이다.
+ */
+export const PATTERN_SPEED = angularSpeed(PATTERN_COROTATION_RADIUS)
+/**
+ * 타원 궤도를 도는 궤도면의 기울기 상한(라디안, ±). 이보다 얇게 누운 궤도(원반 전부)만 타원이고, 나머지(팽대부)는 원 궤도라 둥글게 남는다.
+ * 원반의 가장 큰 기울기(`MAX_DISK_TILT`)에 float32 반올림을 감당할 여유를 더한 값이다.
+ */
+export const SPIRAL_TILT_LIMIT = MAX_DISK_TILT + 0.001
+
+/** 프리셋에 적용할 나선 모양. 나선 은하가 아니면 null(원 궤도) */
+export function activeSpiral(preset: Preset, shape: SpiralShape): SpiralShape | null {
+  return preset === 'spiral' ? shape : null
+}
+
 /** 반지름 r 의 원 궤도 주기(초) = 2π ÷ 각속도 */
 export function orbitalPeriod(r: number, gm: number = GRAVITY): number {
   return TAU / angularSpeed(r, gm)
 }
 
 /**
- * 시각 t(초)의 입자 위치를 `out[offset..offset+2]` 에 쓴다. 입자는 중심(블랙홀)에서 r 만큼 떨어진 원 궤도를 돈다.
- * 궤도면은 처음 XZ 평면이고 Y 가 위쪽이다. 입자는 +X 쪽에서 +Z 쪽으로 돈다: 각도 θ = 시작 각도 + 각속도 × t 일 때 (r cos θ, 0, r sin θ).
+ * 시각 t(초)의 입자 위치를 `out[offset..offset+2]` 에 쓴다. 궤도면은 처음 XZ 평면이고 Y 가 위쪽이며, 입자는 +X 쪽에서 +Z 쪽으로 돈다.
+ * - 원 궤도(`spiral` 이 null 이거나 궤도면이 `SPIRAL_TILT_LIMIT` 보다 많이 기운 경우): 중심(블랙홀)에서 r 만큼 떨어져 돈다.
+ *   각도 θ = 시작 각도 + 각속도 × t 일 때 (r cos θ, 0, r sin θ).
+ * - 타원 궤도(나선 은하의 원반): 중심이 블랙홀인 타원(긴 반지름 r, 짧은 반지름 r × (1 − 타원 정도))을 돈다. 긴 축의 방향은
+ *   비틀림 × ln(r ÷ `GALAXY_INNER_RADIUS`) + `PATTERN_SPEED` × t 이고, 타원 위의 각도는 시작 각도 + (각속도 − `PATTERN_SPEED`) × t 라서
+ *   타원 정도가 0 이면 원 궤도와 같은 속도로 돈다. 반지름마다 긴 축이 조금씩 돌아가 타원들이 몰리는 자리가 두 개의 나선팔로 보인다.
  * 그 평면을 X 축 둘레로 `tilt` 만큼 기울이고, Y 축 둘레로 `node` 만큼 돌린다.
  * GLSL 의 정점 셰이더(`shaders.ts`)가 같은 식을 쓰므로, 식을 바꾸면 셰이더도 같이 바꾼다.
  */
@@ -92,19 +138,36 @@ export function orbitPosition(
   tilt: number,
   node: number,
   t: number,
+  spiral: SpiralShape | null = null,
   gm: number = GRAVITY,
 ): void {
-  const theta = theta0 + angularSpeed(r, gm) * t
-  const x = r * Math.cos(theta)
-  const z = r * Math.sin(theta)
+  const cosNode = Math.cos(node)
+  const sinNode = Math.sin(node)
+  let x: number
+  let z: number
+  if (spiral !== null && Math.abs(tilt) <= SPIRAL_TILT_LIMIT) {
+    const phase = theta0 + (angularSpeed(r, gm) - PATTERN_SPEED) * t
+    const u = r * Math.cos(phase)
+    const v = r * (1 - spiral.ellipticity) * Math.sin(phase)
+    const axis = spiral.twist * Math.log(r / GALAXY_INNER_RADIUS) + PATTERN_SPEED * t
+    const cosAxis = Math.cos(axis)
+    const sinAxis = Math.sin(axis)
+    const planeX = u * cosAxis - v * sinAxis
+    const planeZ = u * sinAxis + v * cosAxis
+    // 아래의 노드 회전은 평면 안의 방향도 돌려서, 그대로 두면 입자마다 긴 축이 제멋대로가 되어 팔이 사라진다. 미리 반대로 돌려 둔다
+    x = planeX * cosNode - planeZ * sinNode
+    z = planeX * sinNode + planeZ * cosNode
+  } else {
+    const theta = theta0 + angularSpeed(r, gm) * t
+    x = r * Math.cos(theta)
+    z = r * Math.sin(theta)
+  }
   // X 축 둘레 기울기 (y 는 0 이라 항이 줄어든다)
   const cosTilt = Math.cos(tilt)
   const sinTilt = Math.sin(tilt)
   const y1 = -z * sinTilt
   const z1 = z * cosTilt
   // Y 축 둘레 노드 회전
-  const cosNode = Math.cos(node)
-  const sinNode = Math.sin(node)
   out[offset] = x * cosNode + z1 * sinNode
   out[offset + 1] = y1
   out[offset + 2] = -x * sinNode + z1 * cosNode
@@ -165,7 +228,8 @@ function galaxyOrbit(rng: () => number, orbits: Float32Array, base: number): voi
 /**
  * 입자 `count` 개의 궤도 요소 `[반지름, 시작 각도, 기울기, 노드]` 를 한 줄로 이어 붙인 배열을 만든다.
  * 입자를 차례로 하나씩 만들기 때문에 같은 시드·프리셋이면 앞쪽 N개가 개수와 상관없이 똑같다(개수 슬라이더를 올리면 입자가 더해질 뿐 바뀌지 않는다).
- * 프리셋마다 분포가 다르다(`diskOrbit`, `galaxyOrbit`). 프리셋을 생략하면 원반이고, 처음 만든 값과 같다.
+ * 분포는 원반(`diskOrbit`)과 은하(`galaxyOrbit`) 둘이고, 나선 은하는 은하와 같은 분포를 쓴다(움직이는 방식만 다르다).
+ * 프리셋을 생략하면 원반이고, 처음 만든 값과 같다.
  */
 export function makeOrbits(
   count: number,
@@ -174,7 +238,7 @@ export function makeOrbits(
 ): Float32Array {
   const orbits = new Float32Array(count * FLOATS_PER_ORBIT)
   const rng = mulberry32(seed)
-  const make = preset === 'galaxy' ? galaxyOrbit : diskOrbit
+  const make = preset === 'disk' ? diskOrbit : galaxyOrbit
   for (let i = 0; i < count; i++) make(rng, orbits, i * FLOATS_PER_ORBIT)
   return orbits
 }
@@ -188,6 +252,7 @@ export function writePositions(
   orbits: Float32Array,
   count: number,
   t: number,
+  spiral: SpiralShape | null = null,
   gm: number = GRAVITY,
 ): void {
   for (let i = 0; i < count; i++) {
@@ -200,6 +265,7 @@ export function writePositions(
       orbits[base + 2],
       orbits[base + 3],
       t,
+      spiral,
       gm,
     )
   }
