@@ -37,6 +37,7 @@ import {
   type Preset,
   type SpiralShape,
 } from './orbit.ts'
+import { sectionAfterPresetChange, toggleSection, type OptionSection } from './panels.ts'
 import { OrbitRenderer } from './renderer.ts'
 import {
   BRIGHTNESS_STEP,
@@ -147,9 +148,8 @@ export default function OrbitParticles() {
   const { canvasRef } = useCanvas()
   const [open, setOpen] = useState(true)
   // 입자·타원·성능 구역은 처음에 접어 둔다(패널이 길어져서). 접은 동안에도 요약 한 줄은 머리줄에 보이고, 누르면 오른쪽에 패널이 붙는다.
-  // 셋은 따로 열고 닫는다: 입자 수를 바꾸면서 성능을 같이 볼 수 있다
-  const [particlesOpen, setParticlesOpen] = useState(false)
-  const [shapeOpen, setShapeOpen] = useState(false)
+  // 입자와 타원은 한 번에 하나만 펼치고, 성능은 따로 열고 닫는다: 입자 수를 바꾸면서 성능을 같이 볼 수 있다
+  const [section, setSection] = useState<OptionSection | null>(null)
   const [metricsOpen, setMetricsOpen] = useState(false)
   // 옵션 값은 지난 방문에 고른 값으로 시작한다(처음 한 번만 읽는다). 패널을 열고 닫은 상태와 카메라는 저장하지 않는다
   const [saved] = useState(() => loadSettings(browserStorage()))
@@ -165,7 +165,8 @@ export default function OrbitParticles() {
   // 나선팔 모양(나선 은하 프리셋에서만 쓰고, 그때만 타원 구역이 보인다)
   const [shape, setShape] = useState<SpiralShape>(saved.shape)
   const count = COUNT_STEPS[countIndex]
-  const shapePanelOpen = preset === 'spiral' && shapeOpen
+  const particlesOpen = section === 'particles'
+  const shapeOpen = section === 'shape'
 
   const rendererRef = useRef<OrbitRenderer | null>(null)
   const camera = useRef<OrbitCamera>(DEFAULT_CAMERA)
@@ -217,8 +218,7 @@ export default function OrbitParticles() {
   function changePreset(next: Preset) {
     if (next === preset) return
     setPreset(next)
-    // 타원 구역은 나선 은하에서만 보인다. 다른 프리셋에 다녀오면 다시 접힌 채로 시작한다
-    setShapeOpen(false)
+    setSection(sectionAfterPresetChange)
     rendererRef.current?.setPreset(next)
     clearStats()
   }
@@ -403,8 +403,7 @@ export default function OrbitParticles() {
             onClick={() => {
               // 옵션 패널을 닫았다 열면 입자·타원·성능 패널은 늘 접힌 상태로 돌아간다
               setOpen((value) => !value)
-              setParticlesOpen(false)
-              setShapeOpen(false)
+              setSection(null)
               setMetricsOpen(false)
             }}
           >
@@ -458,7 +457,7 @@ export default function OrbitParticles() {
                   data-testid="particles-toggle"
                   aria-expanded={particlesOpen}
                   aria-controls="orbit-particles-panel"
-                  onClick={() => setParticlesOpen((value) => !value)}
+                  onClick={() => setSection((value) => toggleSection(value, 'particles'))}
                 >
                   <span>입자</span>
                   <span aria-hidden="true">{particlesOpen ? '◂' : '▸'}</span>
@@ -476,7 +475,7 @@ export default function OrbitParticles() {
                     data-testid="shape-toggle"
                     aria-expanded={shapeOpen}
                     aria-controls="orbit-shape-panel"
-                    onClick={() => setShapeOpen((value) => !value)}
+                    onClick={() => setSection((value) => toggleSection(value, 'shape'))}
                   >
                     <span>타원</span>
                     <span aria-hidden="true">{shapeOpen ? '◂' : '▸'}</span>
@@ -557,8 +556,8 @@ export default function OrbitParticles() {
             </div>
           )}
         </div>
-        {open && (particlesOpen || shapePanelOpen || metricsOpen) && (
-          // 옵션 패널 오른쪽의 패널 열: 위에서부터 입자, 타원, 성능. 옵션 패널을 닫으면 같이 사라지고, 다시 열면 접힌 채로 시작한다
+        {open && (section !== null || metricsOpen) && (
+          // 옵션 패널 오른쪽의 패널 열: 위에 입자나 타원 가운데 하나, 아래에 성능. 옵션 패널을 닫으면 같이 사라지고, 다시 열면 접힌 채로 시작한다
           <div className={styles.sideColumn}>
             {particlesOpen && (
               <aside id="orbit-particles-panel" className={styles.sidePanel} aria-label="입자">
@@ -616,7 +615,7 @@ export default function OrbitParticles() {
                 </label>
               </aside>
             )}
-            {shapePanelOpen && (
+            {shapeOpen && (
               // 팔 모양 막대: 위치를 다시 만들지 않고 계산 식의 값만 바꾼다
               <aside id="orbit-shape-panel" className={styles.sidePanel} aria-label="타원">
                 <p className={styles.sideTitle}>타원</p>
