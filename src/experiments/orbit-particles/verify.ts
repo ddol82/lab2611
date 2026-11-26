@@ -42,6 +42,7 @@ import {
   jsBufferBytes,
   particleSummary,
   percentile,
+  spiralSummary,
 } from './metrics.ts'
 import {
   BULGE_FRACTION,
@@ -1095,6 +1096,19 @@ check('metrics: 입자 요약 — 접었을 때 개수·밝기·속도를 한 �
     '100만개 · 밝기 ×1.5 · 속도 ×0.3',
   )
 })
+
+check(
+  'metrics: 타원 요약 — 접었을 때 타원 정도(소수 두 자리)와 비틀림(소수 한 자리)을 한 줄로',
+  () => {
+    equal(spiralSummary({ ellipticity: 0.2, twist: 2 }), '타원 정도 0.20 · 비틀림 2.0')
+    equal(spiralSummary({ ellipticity: 0, twist: 6 }), '타원 정도 0.00 · 비틀림 6.0')
+    // 슬라이더 값의 부동소수 꼬리는 보이지 않는다
+    equal(
+      spiralSummary({ ellipticity: 0.35000000000000003, twist: 0.30000000000000004 }),
+      '타원 정도 0.35 · 비틀림 0.3',
+    )
+  },
+)
 
 check('metrics: percentile — 정렬된 값에서 순위 보간', () => {
   const values = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
