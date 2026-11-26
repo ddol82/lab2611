@@ -18,17 +18,17 @@ export const PRESETS = ['disk', 'galaxy', 'spiral'] as const
 export type Preset = (typeof PRESETS)[number]
 export const DEFAULT_PRESET: Preset = 'disk'
 
-/** 은하 프리셋의 가장 안쪽 궤도 반지름. 원반(2.5)보다 더 안쪽까지 채워서 블랙홀 둘레에 빈 띠가 없다 */
-export const GALAXY_INNER_RADIUS = 1.4
+/** 은하 프리셋의 가장 안쪽 궤도 반지름. 원반(`INNER_RADIUS`)보다 안쪽까지 채워서 블랙홀 둘레의 빈 곳이 원반 프리셋보다 작다 */
+export const GALAXY_INNER_RADIUS = 1.8
 /** 은하의 중심 팽대부: 입자 중 이 비율이 구 모양으로 모인다 */
 export const BULGE_FRACTION = 0.25
 /**
  * 팽대부의 크기 척도: 헌퀴스트 분포의 `a`. 팽대부 입자의 밀도는 ∝ 1/(r·(r + a)³) 이라서 중심(r ≪ a)에서는 1/r 로 뾰족하게 몰리고
  * 바깥(r ≫ a)에서는 r⁻⁴ 로 빠르게 옅어진다. 작을수록 중심에 더 몰린다.
  */
-export const BULGE_SCALE_RADIUS = 1
-/** 팽대부가 닿는 가장 바깥 반지름. 끝(반지름 8)의 밀도는 중심 가까이의 0.3% 쯤이라 끊긴 자리가 눈에 띄지 않고, 희미한 꼬리가 여기까지 이어진다 */
-export const BULGE_OUTER_RADIUS = 8
+export const BULGE_SCALE_RADIUS = 2
+/** 팽대부가 닿는 가장 바깥 반지름. 끝의 밀도는 가장 안쪽의 1% 에도 못 미쳐서 끊긴 자리가 눈에 띄지 않고, 희미한 꼬리가 여기까지 이어진다 */
+export const BULGE_OUTER_RADIUS = 10
 /** 은하 원반의 크기 척도: 반지름이 이 값쯤일 때 입자가 가장 많고, 그 바깥으로는 지수적으로 줄어든다(면적당 밀도 ∝ e^(−r/h)) */
 export const DISK_SCALE_LENGTH = 3.2
 /** 은하 원반의 두께: 위아래 폭(r × 기울기)의 최대. 반지름에 상관없이 비슷해서 바깥으로 갈수록 얇다(기울기 ∝ 1/r) */

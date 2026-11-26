@@ -469,21 +469,22 @@ check(
       `가장 먼 팽대부 입자 ${max}`,
     )
     assert(BULGE_OUTER_RADIUS > 6, '팽대부가 예전(반지름 6)보다 넓게 퍼짐')
-    // 중심이 훨씬 빽빽하다: 반지름 둘의 부피 밀도 비(안쪽/바깥쪽)가 예전(∝ 1/r², 1.4 대 6 에서 약 18배)보다 큼
+    // 중심에 몰린다: 가장 안쪽 껍질과 바깥 껍질(5~7)의 부피 밀도 비가, 1/r² 로 옅어질 때의 비보다 크다
     const density = (lo: number, hi: number) =>
       radii.filter((r) => r >= lo && r < hi).length / ((4 / 3) * Math.PI * (hi ** 3 - lo ** 3))
-    assert(
-      density(1.4, 2) / density(5, 7) > 40,
-      `중심 대 바깥 밀도 ${density(1.4, 2) / density(5, 7)}`,
-    )
+    const inner = GALAXY_INNER_RADIUS
+    const ratio = density(inner, inner + 0.6) / density(5, 7)
+    const inverseSquare = (6 / (inner + 0.3)) ** 2
+    assert(ratio > inverseSquare, `중심 대 바깥 밀도 ${ratio} (1/r² 이면 ${inverseSquare})`)
   },
 )
 
 check('preset: 은하는 중심이 가장 빽빽하고 바깥으로 갈수록 면적당 밀도가 줄어듦', () => {
   const orbits = makeOrbits(300_000, undefined, 'galaxy')
+  const inner = GALAXY_INNER_RADIUS
   const bands: [number, number][] = [
-    [1.4, 2.4],
-    [3, 4],
+    [inner, inner + 1],
+    [inner + 1.5, inner + 2.5],
     [6, 7],
     [10, 11],
   ]
@@ -498,7 +499,7 @@ check('preset: 은하는 중심이 가장 빽빽하고 바깥으로 갈수록 �
   for (let k = 1; k < density.length; k++) {
     assert(density[k] < density[k - 1], `밀도 ${density.map((d) => d.toFixed(0)).join(' > ')}`)
   }
-  assert(density[0] > density[3] * 20, '중심이 바깥보다 훨씬 빽빽함')
+  assert(density[0] > density[3] * 10, '중심이 바깥보다 훨씬 빽빽함')
 })
 
 check('preset: 은하의 원반은 바깥으로 갈수록 얇고, 원반 프리셋은 반대로 바깥이 더 두꺼움', () => {
@@ -545,14 +546,17 @@ check(
   },
 )
 
-check('preset: 색을 정하는 반지름 범위 — 원반은 그대로(2.5~14), 은하는 더 안쪽(1.4~14)부터', () => {
-  const disk = colorRadiusRange('disk')
-  equal(disk[0], INNER_RADIUS)
-  equal(disk[1], OUTER_RADIUS)
-  const galaxy = colorRadiusRange('galaxy')
-  equal(galaxy[0], GALAXY_INNER_RADIUS)
-  equal(galaxy[1], OUTER_RADIUS)
-})
+check(
+  'preset: 색을 정하는 반지름 범위 — 원반은 그대로(2.5~14), 은하는 은하의 가장 안쪽 궤도부터',
+  () => {
+    const disk = colorRadiusRange('disk')
+    equal(disk[0], INNER_RADIUS)
+    equal(disk[1], OUTER_RADIUS)
+    const galaxy = colorRadiusRange('galaxy')
+    equal(galaxy[0], GALAXY_INNER_RADIUS)
+    equal(galaxy[1], OUTER_RADIUS)
+  },
+)
 
 // ---- 나선 은하(3번 프리셋): 원반 입자가 중심이 같은 타원을 돌고, 타원의 긴 축이 반지름에 따라 비틀려 있다 ----
 /** 위에서 본 평면(XZ)의 점을 각도 `angle` 만큼 되돌린 좌표 */

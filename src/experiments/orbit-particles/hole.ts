@@ -3,7 +3,7 @@ import type { Preset } from './orbit.ts'
 
 /**
  * 블랙홀의 반지름(월드 단위). 프리셋마다 다르다: 은하는 중심의 초대질량 블랙홀이라 원반 프리셋보다 작게 둔다.
- * 나선 은하는 은하와 같다. 가장 안쪽 궤도(원반 2.5, 은하 1.4, 나선 은하는 타원이라 더 가까워짐)보다 작아야 입자가 블랙홀 안으로 들어가지 않는다.
+ * 나선 은하는 은하와 같다. 가장 안쪽 궤도(원반 `INNER_RADIUS`, 은하 `GALAXY_INNER_RADIUS`, 나선 은하는 타원이라 더 가까워짐)보다 작아야 입자가 블랙홀 안으로 들어가지 않는다.
  */
 export function holeRadius(preset: Preset): number {
   return preset === 'disk' ? 0.8 : 0.55
