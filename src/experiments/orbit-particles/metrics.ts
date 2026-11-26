@@ -4,7 +4,7 @@ import type { SpiralShape } from './orbit.ts'
 export const COUNT_STEPS = [
   1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000,
 ] as const
-/** 처음 고른 단계(10만 개) */
+/** 기본 단계(10만 개) */
 export const DEFAULT_COUNT_INDEX = 6
 
 /** 입자 수를 짧은 글자로: 1천, 2천, …, 10만, …, 100만 */

@@ -22,8 +22,8 @@ export const FADE_OUTER = 1.1
 /** 블랙홀 둘레의 따뜻한 빛무리가 닿는 거리(구 반지름의 몇 배) */
 export const HOLE_HALO = 1.4
 /**
- * 블랙홀 둘레 빛무리(갈색 고리)의 세기(0~1). 0 이면 고리를 그리지 않아서 블랙홀의 위치가 어두운 얼룩으로만 보인다.
- * 이전에는 0.14 였다(고리를 다시 보려면 그 값으로 되돌린다).
+ * 블랙홀 둘레 빛무리(갈색 고리)의 세기(0~1). 0 이면 고리를 그리지 않아서 블랙홀이 어두운 얼룩으로만 보인다(2·3번은 중심 빛이 그 위를 덮는다).
+ * 0.14 쯤이면 옅은 고리가 보인다.
  */
 export const HOLE_GLOW = 0
 
@@ -35,11 +35,11 @@ export function holeQuadExtent(glow: number): number {
   return glow > 0 ? HOLE_HALO : 1
 }
 
-/** 블랙홀이 화면에서 차지하는 자리: 중심(클립 공간 → 화면 좌표 −1~1), 깊이 `w`, 세로·가로 반지름(화면 좌표) */
+/** 원점에 놓인 구(블랙홀, 중심 빛)가 화면에서 차지하는 자리: 중심(클립 공간 → 화면 좌표 −1~1), 깊이 `w`, 세로·가로 반지름(화면 좌표) */
 export interface HoleScreen {
   x: number
   y: number
-  /** 카메라에서 블랙홀 중심까지의 깊이(= 클립 공간의 w). 입자가 앞인지 뒤인지 가를 때 쓴다 */
+  /** 카메라에서 원점까지의 깊이(= 클립 공간의 w). 입자가 블랙홀의 앞인지 뒤인지 가를 때 쓴다 */
   w: number
   /** 세로 반지름: 반지름 × 초점 ÷ 깊이 */
   ry: number
@@ -47,7 +47,7 @@ export interface HoleScreen {
   rx: number
 }
 
-/** 뷰×투영 행렬로 본 블랙홀(원점, 반지름 `radius`)의 화면 속 자리. `aspect` 는 캔버스 가로 ÷ 세로 */
+/** 뷰×투영 행렬로 본, 원점에 놓인 반지름 `radius` 인 구의 화면 속 자리. `aspect` 는 캔버스 가로 ÷ 세로 */
 export function holeScreen(viewProj: Mat4, radius: number, aspect: number): HoleScreen {
   const [cx, cy, , cw] = transformPoint(viewProj, [0, 0, 0])
   const focal = 1 / Math.tan(FOV_Y / 2)

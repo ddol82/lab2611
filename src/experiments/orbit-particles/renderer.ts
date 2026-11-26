@@ -119,7 +119,7 @@ const PARTICLE_UNIFORMS = [
 
 /**
  * 공전 파티클을 WebGL2 로 그린다. 위치를 어디서 갱신하느냐에 따라 두 방식이 있다(`setMode`):
- * - GPU: 궤도 요소(입자당 4 float)를 한 번 올려 두고, 정점 셰이더가 시간으로 위치를 계산한다. 프레임마다 JS 가 하는 일은 uniform 몇 개와 그리기 한 번뿐이다.
+ * - GPU: 궤도 요소(입자당 4 float)를 한 번 올려 두고, 정점 셰이더가 시간으로 위치를 계산한다. 프레임마다 JS 가 하는 일은 uniform 몇 개를 넘기고 그리기를 몇 번 부르는 것뿐이다.
  * - CPU: JS 가 매 프레임 모든 위치를 계산해서(`writePositions`) `bufferSubData` 로 올린다.
  * 버퍼는 최대 입자 수(`capacity`)만큼 한 번만 잡고, 입자 수를 바꾸면 앞쪽 N개만 그린다(버퍼를 다시 만들지 않는다).
  * 방식을 바꾸면 쓰지 않는 쪽의 자원은 해제한다.
@@ -154,7 +154,7 @@ export class OrbitRenderer {
     this.current = { mode, resources: mode === 'gpu' ? this.buildGpu() : this.buildCpu() }
   }
 
-  /** 프리셋(장면의 모양)을 바꾼다. 입자의 궤도 요소가 달라지므로 지금 방식의 자원을 새 프리셋의 궤도로 다시 만든다 */
+  /** 프리셋(장면의 모양)을 바꾼다. 지금 방식의 자원을 새 프리셋의 궤도로 다시 만든다(2·3번은 궤도가 같지만 구분하지 않고 다시 만든다) */
   setPreset(preset: Preset): void {
     if (this.currentPreset === preset) return
     this.currentPreset = preset
@@ -198,7 +198,7 @@ export class OrbitRenderer {
     const posLocation = gl.getAttribLocation(program.program, 'aPos')
     gl.enableVertexAttribArray(posLocation)
     gl.vertexAttribPointer(posLocation, 3, gl.FLOAT, false, 12, 0)
-    // 색을 정할 반지름만 따로 한 번 올린다(궤도 요소 4개 중 첫 값)
+    // 색과 안쪽 흐림을 정하는 반지름만 따로 한 번 올린다(궤도 요소 4개 중 첫 값)
     const radii = new Float32Array(capacity)
     for (let i = 0; i < capacity; i++) radii[i] = orbits[i * 4]
     gl.bindBuffer(gl.ARRAY_BUFFER, radiusBuffer)
@@ -228,7 +228,7 @@ export class OrbitRenderer {
     this.current = null
   }
 
-  /** 한 프레임을 그린다. 방식에 따라 위치를 계산·업로드하고, 블랙홀과 입자를 그린다 */
+  /** 한 프레임을 그린다. 방식에 따라 위치를 계산·업로드하고, 블랙홀, 중심 빛(있는 프리셋), 입자를 그린다 */
   render(params: RenderParams): FrameTimings {
     const { gl } = this
     const active = this.current

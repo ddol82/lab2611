@@ -14,7 +14,7 @@ import {
   type SpiralShape,
 } from './orbit.ts'
 
-/** 처음 갱신 방식 */
+/** 기본 갱신 방식 */
 export const DEFAULT_MODE: UpdateMode = 'gpu'
 /** 입자 밝기 막대의 범위, 단계, 기본값 */
 export const MIN_BRIGHTNESS = 0.2
