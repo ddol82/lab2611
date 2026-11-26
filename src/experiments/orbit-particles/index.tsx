@@ -496,23 +496,6 @@ export default function OrbitParticles() {
                   )}
                 </button>
               </div>
-              <div className={styles.modes} role="group" aria-label="위치 갱신 방식">
-                <span>위치 갱신</span>
-                <div className={styles.modeButtons}>
-                  {(['cpu', 'gpu'] as const).map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      className={`${styles.mode} ${m === mode ? styles.modeSelected : ''}`}
-                      aria-pressed={m === mode}
-                      data-testid={`mode-${m}`}
-                      onClick={() => changeMode(m)}
-                    >
-                      {MODE_LABEL[m]}
-                    </button>
-                  ))}
-                </div>
-              </div>
               <div className={styles.modes} role="group" aria-label="중력 렌즈">
                 <span>중력 렌즈</span>
                 <div className={styles.modeButtons}>
@@ -553,6 +536,23 @@ export default function OrbitParticles() {
                     </span>
                   )}
                 </button>
+              </div>
+              <div className={styles.modes} role="group" aria-label="위치 갱신 방식">
+                <span>위치 갱신</span>
+                <div className={styles.modeButtons}>
+                  {(['cpu', 'gpu'] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      className={`${styles.mode} ${m === mode ? styles.modeSelected : ''}`}
+                      aria-pressed={m === mode}
+                      data-testid={`mode-${m}`}
+                      onClick={() => changeMode(m)}
+                    >
+                      {MODE_LABEL[m]}
+                    </button>
+                  ))}
+                </div>
               </div>
               <button
                 type="button"
