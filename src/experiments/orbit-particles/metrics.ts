@@ -10,6 +10,11 @@ export function countLabel(count: number): string {
   return String(count)
 }
 
+/** 입자 구역을 접었을 때 보이는 요약: 개수, 밝기 배율, 속도 배율 */
+export function particleSummary(count: number, brightness: number, speed: number): string {
+  return `${countLabel(count)}개 · 밝기 ×${brightness.toFixed(1)} · 속도 ×${speed.toFixed(1)}`
+}
+
 /** 위치를 어디서 갱신하는가: CPU(JS 가 매 프레임 계산해서 올림) / GPU(정점 셰이더가 시간으로 계산) */
 export type UpdateMode = 'cpu' | 'gpu'
 

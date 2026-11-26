@@ -40,6 +40,7 @@ import {
   gpuBufferBytes,
   intensityFor,
   jsBufferBytes,
+  particleSummary,
   percentile,
 } from './metrics.ts'
 import {
@@ -1079,6 +1080,16 @@ check('metrics: 개수 단계는 1천·1만·5만·10만·50만·100만이고 �
   equal(
     JSON.stringify(COUNT_STEPS.map(countLabel)),
     JSON.stringify(['1천', '1만', '5만', '10만', '50만', '100만']),
+  )
+})
+
+check('metrics: 입자 요약 — 접었을 때 개수·밝기·속도를 한 줄로 (배율은 소수 한 자리)', () => {
+  equal(particleSummary(100000, 1, 1), '10만개 · 밝기 ×1.0 · 속도 ×1.0')
+  equal(particleSummary(1000, 0.2, 4), '1천개 · 밝기 ×0.2 · 속도 ×4.0')
+  // 슬라이더 값의 부동소수 꼬리는 보이지 않는다
+  equal(
+    particleSummary(1000000, 1.5000000000000002, 0.30000000000000004),
+    '100만개 · 밝기 ×1.5 · 속도 ×0.3',
   )
 })
 
