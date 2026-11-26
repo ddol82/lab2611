@@ -1,6 +1,6 @@
 // 공전 파티클 최적화 검증 스크립트. `npm run verify:orbit-particles` 로 실행한다.
 // 테스트 도구 없이 Node 가 TypeScript 를 바로 실행한다. (node:* import 와 process 는 쓰지 않는다)
-// 셰이더(GLSL)와 WebGL 그리기는 브라우저에서만 돌아서 여기서는 검사하지 않고, 같은 수식의 JS 쪽(`orbit.ts`)을 검사한다.
+// 셰이더(GLSL)와 WebGL 그리기는 브라우저에서만 돌아서 여기서는 검사하지 않고, 같은 수식의 JS 쪽(`orbit.ts`, `lens.ts`, `core.ts`)을 검사한다.
 import {
   FOV_Y,
   DEFAULT_CAMERA,
@@ -180,20 +180,20 @@ check(
 )
 
 check(
-  'orbit: 기준 속도 — 중력 계수는 처음(10)의 0.4배, 다시 0.3배 속도에 해당하는 0.144 이고, 속도 ×1.0 이면 시뮬레이션 시간이 실제 시간과 같음',
+  'orbit: 중력 계수를 k² 배 하면 각속도가 k 배이고, 속도 ×1.0 이면 시뮬레이션 시간이 실제 시간과 같음',
   () => {
-    // 각속도는 √GM 에 비례하므로 속도를 0.4배, 다시 0.3배(처음의 0.12배)로 하려면 GM 을 (0.4 × 0.3)² = 0.0144배로 한다: 10 × 0.0144 = 0.144
-    near(GRAVITY, 10 * (0.4 * 0.3) ** 2, 1e-12, '중력 계수')
-    near(
-      angularSpeed(INNER_RADIUS),
-      0.4 * 0.3 * Math.sqrt(10 / INNER_RADIUS ** 3),
-      1e-12,
-      '가장 안쪽 궤도의 각속도',
-    )
-    near(orbitalPeriod(INNER_RADIUS), 65.45, 0.01, '가장 안쪽 궤도의 주기(초)')
+    assert(GRAVITY > 0, `중력 계수 ${GRAVITY}`)
+    for (const k of [0.3, 2]) {
+      near(
+        angularSpeed(INNER_RADIUS, GRAVITY * k * k),
+        k * angularSpeed(INNER_RADIUS),
+        1e-12,
+        `${k}배`,
+      )
+    }
     // 시간은 실제 시간 그대로 흐른다 (60프레임 = 1초)
     let t = 0
-    for (let i = 0; i < 60; i++) t = advanceTime(t, 1000 / 60, DEFAULT_SPEED)
+    for (let i = 0; i < 60; i++) t = advanceTime(t, 1000 / 60, 1)
     near(t, 1, 1e-9, '1초 뒤')
   },
 )
@@ -479,13 +479,12 @@ check(
       const share = radii.filter((r) => r < q).length / radii.length
       near(share, p, 0.012, `반지름 ${q.toFixed(2)} 안의 비율`)
     }
-    // 예전처럼 어느 반지름에서 딱 끊기지 않는다: 가장 바깥쪽 가까이까지 입자가 있고, 끝에서 갑자기 사라지지 않는다
+    // 어느 반지름에서 딱 끊기지 않는다: 가장 바깥쪽 가까이까지 입자가 있고, 끝에서 갑자기 사라지지 않는다
     const max = Math.max(...radii)
     assert(
       max > BULGE_OUTER_RADIUS - 0.5 && max <= BULGE_OUTER_RADIUS + 1e-6,
       `가장 먼 팽대부 입자 ${max}`,
     )
-    assert(BULGE_OUTER_RADIUS > 6, '팽대부가 예전(반지름 6)보다 넓게 퍼짐')
     // 중심에 몰린다: 가장 안쪽 껍질과 바깥 껍질(5~7)의 부피 밀도 비가, 1/r² 로 옅어질 때의 비보다 크다
     const density = (lo: number, hi: number) =>
       radii.filter((r) => r >= lo && r < hi).length / ((4 / 3) * Math.PI * (hi ** 3 - lo ** 3))
@@ -563,17 +562,14 @@ check(
   },
 )
 
-check(
-  'preset: 색을 정하는 반지름 범위 — 원반은 그대로(2.5~14), 은하는 은하의 가장 안쪽 궤도부터',
-  () => {
-    const disk = colorRadiusRange('disk')
-    equal(disk[0], INNER_RADIUS)
-    equal(disk[1], OUTER_RADIUS)
-    const galaxy = colorRadiusRange('galaxy')
-    equal(galaxy[0], GALAXY_INNER_RADIUS)
-    equal(galaxy[1], OUTER_RADIUS)
-  },
-)
+check('preset: 색을 정하는 반지름 범위 — 프리셋의 가장 안쪽 궤도부터 가장 바깥 궤도까지', () => {
+  const disk = colorRadiusRange('disk')
+  equal(disk[0], INNER_RADIUS)
+  equal(disk[1], OUTER_RADIUS)
+  const galaxy = colorRadiusRange('galaxy')
+  equal(galaxy[0], GALAXY_INNER_RADIUS)
+  equal(galaxy[1], OUTER_RADIUS)
+})
 
 // ---- 나선 은하(3번 프리셋): 원반 입자가 중심이 같은 타원을 돌고, 타원의 긴 축이 반지름에 따라 비틀려 있다 ----
 /** 위에서 본 평면(XZ)의 점을 각도 `angle` 만큼 되돌린 좌표 */

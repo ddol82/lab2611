@@ -65,7 +65,7 @@ const MAX_FRAME_MS = 500
 const REDUCED_MOTION_SCALE = 0.25
 
 const MODE_LABEL: Record<UpdateMode, string> = { cpu: 'CPU 갱신', gpu: 'GPU 갱신' }
-/** 프리셋 이름: 1 은 처음 만든 원반 모양, 2 는 은하 모양, 3 은 나선팔이 있는 은하 */
+/** 프리셋 이름(번호는 프리셋 칸의 번호와 같다) */
 const PRESET_LABEL: Record<Preset, string> = {
   disk: '1 · 원반',
   galaxy: '2 · 은하',
@@ -73,7 +73,7 @@ const PRESET_LABEL: Record<Preset, string> = {
 }
 /** 프리셋 설명: 칸에 마우스를 올리면 보인다 */
 const PRESET_INFO: Record<Preset, string> = {
-  disk: '처음 만든 모양. 블랙홀 둘레를 도는 두꺼운 원반이고, 입자가 바깥으로 갈수록 위아래로 더 두꺼워져요. 가장 안쪽 궤도는 블랙홀에서 조금 떨어져 있어요.',
+  disk: '블랙홀 둘레를 도는 두꺼운 원반이고, 입자가 바깥으로 갈수록 위아래로 더 두꺼워져요. 가장 안쪽 궤도는 블랙홀에서 조금 떨어져 있어요.',
   galaxy:
     '입자의 4분의 1은 중심에 빽빽하게 모여 있다가 바깥으로 서서히 옅어지는 팽대부이고, 나머지는 바깥으로 갈수록 성기고 얇아지는 원반이에요. 중심에는 별빛이 뭉친 듯한 환한 빛이 있어요. 나선팔은 없어요.',
   spiral:
@@ -147,8 +147,8 @@ interface OrbitDebug {
 export default function OrbitParticles() {
   const { canvasRef } = useCanvas()
   const [open, setOpen] = useState(true)
-  // 입자·타원·성능 구역은 처음에 접어 둔다(패널이 길어져서). 접은 동안에도 요약 한 줄은 머리줄에 보이고, 누르면 오른쪽에 패널이 붙는다.
-  // 입자와 타원은 한 번에 하나만 펼치고, 성능은 따로 열고 닫는다: 입자 수를 바꾸면서 성능을 같이 볼 수 있다
+  // 입자·타원·성능 구역은 접힌 채로 시작한다. 접은 동안에는 머리줄에 요약 한 줄이 보이고, 펼치면 오른쪽에 패널이 붙는다.
+  // 입자와 타원은 한 번에 하나만 펼치고, 성능은 따로 열고 닫아서 입자 수를 바꾸며 성능을 볼 수 있다
   const [section, setSection] = useState<OptionSection | null>(null)
   const [metricsOpen, setMetricsOpen] = useState(false)
   // 옵션 값은 지난 방문에 고른 값으로 시작한다(처음 한 번만 읽는다). 패널을 열고 닫은 상태와 카메라는 저장하지 않는다
@@ -160,7 +160,7 @@ export default function OrbitParticles() {
   )
   const [brightness, setBrightness] = useState(saved.brightness)
   const [speed, setSpeed] = useState(saved.speed)
-  // 중력 렌즈: 처음엔 꺼 둔다(켜면 입자를 두 배로 그린다)
+  // 중력 렌즈(기본은 꺼짐): 켜면 입자를 두 배로 그린다
   const [lens, setLens] = useState(saved.lens)
   // 나선팔 모양(나선 은하 프리셋에서만 쓰고, 그때만 타원 구역이 보인다)
   const [shape, setShape] = useState<SpiralShape>(saved.shape)
@@ -188,7 +188,7 @@ export default function OrbitParticles() {
   })
   const gpuMs = useRef<number | null>(null)
   const gpuSupported = useRef(false)
-  // 측정값을 쓰는 자리(펼쳤을 때만 있음). 프레임마다 React 를 거치지 않고 글자만 바꾼다
+  // 측정값을 쓰는 자리(성능 패널과 접힌 머리줄 가운데 화면에 있는 것만). 프레임마다 React 를 거치지 않고 글자만 바꾼다
   const slots = useRef<Record<string, HTMLElement | null>>({})
   const slot = (key: string) => (el: HTMLElement | null) => {
     slots.current[key] = el
@@ -517,7 +517,7 @@ export default function OrbitParticles() {
                   {/* 오른쪽에 성능 패널이 붙는다: 닫혀 있으면 ▸(열기), 열려 있으면 ◂(닫기) */}
                   <span aria-hidden="true">{metricsOpen ? '◂' : '▸'}</span>
                   {!metricsOpen && (
-                    // 접었을 때도 가장 중요한 숫자 하나는 보이게 한다
+                    // 접었을 때도 FPS 와 프레임 시간 한 줄은 보이게 한다
                     <span
                       className={styles.summaryLine}
                       ref={slot('perfSummary')}
