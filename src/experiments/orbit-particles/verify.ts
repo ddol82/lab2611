@@ -1074,12 +1074,15 @@ check(
 )
 
 // ---- 측정과 표시 ----
-check('metrics: 개수 단계는 1천·1만·5만·10만·50만·100만이고 기본은 10만', () => {
-  equal(JSON.stringify(COUNT_STEPS), JSON.stringify([1000, 10000, 50000, 100000, 500000, 1000000]))
+check('metrics: 개수 단계는 1천부터 100만까지 1·2·5 간격의 10단계이고 기본은 10만', () => {
+  equal(
+    JSON.stringify(COUNT_STEPS),
+    JSON.stringify([1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000]),
+  )
   equal(COUNT_STEPS[DEFAULT_COUNT_INDEX], 100000)
   equal(
     JSON.stringify(COUNT_STEPS.map(countLabel)),
-    JSON.stringify(['1천', '1만', '5만', '10만', '50만', '100만']),
+    JSON.stringify(['1천', '2천', '5천', '1만', '2만', '5만', '10만', '20만', '50만', '100만']),
   )
 })
 
@@ -1179,10 +1182,7 @@ check('metrics: 입자 하나의 밝기는 개수가 늘수록 줄고(전체 밝
     assert(v <= previous, `${count}개: 개수가 늘면 같거나 줄어야 함`)
     previous = v
   }
-  assert(
-    intensityFor(COUNT_STEPS[5]) < intensityFor(COUNT_STEPS[2]) / 2,
-    '100만 개는 5만 개의 절반보다 어두움',
-  )
+  assert(intensityFor(1_000_000) < intensityFor(50_000) / 2, '100만 개는 5만 개의 절반보다 어두움')
 })
 
 report()
