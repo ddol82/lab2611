@@ -84,6 +84,7 @@ import {
   writePositions,
   type SpiralShape,
 } from './orbit.ts'
+import { sectionAfterPresetChange, toggleSection } from './panels.ts'
 import {
   DEFAULT_BRIGHTNESS,
   DEFAULT_MODE,
@@ -1214,6 +1215,22 @@ check('metrics: 입자 하나의 밝기는 개수가 늘수록 줄고(전체 밝
     previous = v
   }
   assert(intensityFor(1_000_000) < intensityFor(50_000) / 2, '100만 개는 5만 개의 절반보다 어두움')
+})
+
+// ---- 펼치는 구역(성능 제외) ----
+check('panels: 입자·타원 구역은 많아야 하나만 펼쳐지고, 펼친 것을 다시 누르면 접힘', () => {
+  equal(toggleSection(null, 'particles'), 'particles', '닫힌 상태에서 입자')
+  equal(toggleSection(null, 'shape'), 'shape', '닫힌 상태에서 타원')
+  equal(toggleSection('particles', 'particles'), null, '입자를 다시 누름')
+  equal(toggleSection('shape', 'shape'), null, '타원을 다시 누름')
+  equal(toggleSection('particles', 'shape'), 'shape', '타원을 누르면 입자는 접힘')
+  equal(toggleSection('shape', 'particles'), 'particles', '입자를 누르면 타원은 접힘')
+})
+
+check('panels: 프리셋을 바꾸면 타원 구역만 접히고 입자 구역은 그대로', () => {
+  equal(sectionAfterPresetChange('shape'), null)
+  equal(sectionAfterPresetChange('particles'), 'particles')
+  equal(sectionAfterPresetChange(null), null)
 })
 
 // ---- 옵션 저장 ----
