@@ -19,6 +19,22 @@ import {
   type Mat4,
 } from './camera.ts'
 import {
+  CORE_CENTER_COLOR,
+  CORE_COLOR_RADIUS,
+  CORE_EDGE_COLOR,
+  CORE_EDGE_FLOOR,
+  CORE_EDGE_WIDTH,
+  CORE_FADE_START,
+  CORE_FALLOFF,
+  CORE_RADIUS,
+  CORE_SCALE,
+  CORE_STRENGTH,
+  coreIntensity,
+  coreRadius,
+  innerSoftening,
+  softenedBrightness,
+} from './core.ts'
+import {
   FADE_INNER,
   FADE_OUTER,
   HOLE_DARKNESS,
@@ -1014,6 +1030,72 @@ check(
     near(near_.ry / far_.ry, 2, 1e-4, '거리가 절반이면 반지름은 두 배')
   },
 )
+
+// ---- 중심 빛 (은하 중심의 낱개로 안 보이는 별빛) ----
+check('core: 중심 빛은 은하(2)·나선 은하(3)에만 있고 원반(1)에는 없음', () => {
+  equal(coreRadius('disk'), null)
+  equal(coreRadius('galaxy'), CORE_RADIUS)
+  equal(coreRadius('spiral'), CORE_RADIUS)
+})
+
+check(
+  'core: 밝기는 가운데가 CORE_STRENGTH 이고 바깥으로 갈수록 줄어서 CORE_RADIUS 부터는 0',
+  () => {
+    near(coreIntensity(0), CORE_STRENGTH, 1e-12, '가운데')
+    let previous = coreIntensity(0)
+    for (let i = 1; i <= 200; i++) {
+      const value = coreIntensity((i / 200) * CORE_RADIUS)
+      assert(value <= previous && value >= 0, `반지름 ${(i / 200) * CORE_RADIUS}: ${value}`)
+      previous = value
+    }
+    equal(coreIntensity(CORE_RADIUS), 0, '가장자리')
+    equal(coreIntensity(CORE_RADIUS * 2), 0, '바깥')
+    // 가장자리 구간 전까지는 exp(−(r ÷ 척도)^감쇠) 를 따른다
+    const r = CORE_RADIUS * CORE_FADE_START * 0.8
+    near(coreIntensity(r), CORE_STRENGTH * Math.exp(-((r / CORE_SCALE) ** CORE_FALLOFF)), 1e-12)
+    // 경계에서 뚝 끊기지 않는다
+    assert(coreIntensity(CORE_RADIUS * 0.999) < 0.001, '끝 바로 안쪽은 거의 0')
+  },
+)
+
+check('core: 값의 범위 — 타지 않는 밝기, 가장 안쪽 궤도보다 넓은 빛, 가장자리 구간과 색', () => {
+  assert(CORE_STRENGTH > 0 && CORE_STRENGTH <= 1, `밝기 ${CORE_STRENGTH}`)
+  assert(CORE_SCALE > 0 && CORE_FALLOFF > 0, '척도와 감쇠')
+  assert(CORE_FADE_START > 0 && CORE_FADE_START < 1, '가장자리 구간')
+  assert(CORE_RADIUS > GALAXY_INNER_RADIUS, '중심 공동보다 넓어야 공동이 밝게 채워짐')
+  assert(CORE_COLOR_RADIUS > 0 && CORE_COLOR_RADIUS <= CORE_RADIUS, '색이 바뀌는 거리')
+  for (const color of [CORE_CENTER_COLOR, CORE_EDGE_COLOR]) {
+    assert(color.length === 3 && color.every((v) => v >= 0 && v <= 1), `색 ${color.join()}`)
+  }
+})
+
+check(
+  'core: 중심 공동의 테두리를 지우려고, 중심 빛이 있는 프리셋은 안쪽 가장자리의 입자를 서서히 어둡게 함',
+  () => {
+    assert(CORE_EDGE_WIDTH > 0 && CORE_EDGE_FLOOR >= 0 && CORE_EDGE_FLOOR < 1, '폭과 바닥 밝기')
+    for (const preset of ['galaxy', 'spiral'] as const) {
+      const soft = innerSoftening(preset)
+      near(soft.from, GALAXY_INNER_RADIUS, 1e-12, `${preset} 시작`)
+      near(soft.to, GALAXY_INNER_RADIUS + CORE_EDGE_WIDTH, 1e-12, `${preset} 끝`)
+      equal(soft.floor, CORE_EDGE_FLOOR)
+      near(softenedBrightness(soft.from, soft), CORE_EDGE_FLOOR, 1e-12, '가장 안쪽')
+      near(softenedBrightness((soft.from + soft.to) / 2, soft), (1 + CORE_EDGE_FLOOR) / 2, 1e-12)
+      equal(softenedBrightness(soft.to, soft), 1, '끝부터는 그대로')
+      equal(softenedBrightness(OUTER_RADIUS, soft), 1, '바깥')
+      let previous = softenedBrightness(0, soft)
+      for (let r = 0; r <= soft.to + 1; r += 0.05) {
+        const value = softenedBrightness(r, soft)
+        assert(value >= previous - 1e-12, `반지름 ${r}`)
+        previous = value
+      }
+    }
+  },
+)
+
+check('core: 중심 빛이 없는 원반(1)은 어느 반지름의 입자도 어둡게 하지 않음', () => {
+  const soft = innerSoftening('disk')
+  for (const r of [0, 1, INNER_RADIUS, 5, OUTER_RADIUS]) equal(softenedBrightness(r, soft), 1)
+})
 
 // ---- 중력 렌즈 (점 질량 렌즈) ----
 // 블랙홀 뒤쪽 입자는 화면에서 두 개의 상으로 보인다: 원래 자리 바깥쪽으로 밀린 상과, 중심 반대편 안쪽에 맺히는 상.

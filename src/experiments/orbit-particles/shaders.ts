@@ -1,4 +1,14 @@
 import {
+  CORE_CENTER_COLOR,
+  CORE_COLOR_RADIUS,
+  CORE_EDGE_COLOR,
+  CORE_FADE_START,
+  CORE_FALLOFF,
+  CORE_RADIUS,
+  CORE_SCALE,
+  CORE_STRENGTH,
+} from './core.ts'
+import {
   DARK_FEATHER_START,
   FADE_INNER,
   FADE_OUTER,
@@ -42,6 +52,7 @@ uniform float uLens;       // 1 이면 중력 렌즈 켬(인스턴스 둘), 0 �
 uniform float uSpiral;     // 1 이면 나선 은하(원반 입자가 타원 궤도), 0 이면 모두 원 궤도
 uniform vec2 uShape;       // 나선 모양: 타원 정도, 비틀림
 uniform float uPatternSpeed; // 나선팔이 통째로 도는 속도
+uniform vec3 uInnerFade;   // 중심 빛이 있을 때 안쪽 입자 흐림: 시작 반지름, 끝 반지름, 바닥 밝기(1 이면 흐림 없음)
 #ifdef GPU_UPDATE
 in vec4 aOrbit; // 반지름, 시작 각도, 기울기, 노드
 #else
@@ -109,7 +120,9 @@ void main() {
   }
   // 블랙홀에 가려지는 정도: 화면에서 구 가까이 있는 뒤쪽 입자일수록 어둡게 한다(깊이 버퍼의 칼 같은 가림 대신 이렇게 해서 블랙홀 가장자리가 흐리다)
   float cover = 1.0 - smoothstep(${glsl(FADE_INNER)}, ${glsl(FADE_OUTER)}, length(rel));
-  vColor = mix(warm, cool, smoothstep(0.0, 1.0, k)) * uIntensity * weight * (1.0 - behind * cover);
+  // 중심 공동의 테두리가 보이지 않게 안쪽 입자를 서서히 어둡게 한다(core.ts 의 softenedBrightness 와 같은 식)
+  float soft = mix(uInnerFade.z, 1.0, smoothstep(uInnerFade.x, uInnerFade.y, r));
+  vColor = mix(warm, cool, smoothstep(0.0, 1.0, k)) * uIntensity * weight * soft * (1.0 - behind * cover);
 }`
 }
 
@@ -155,4 +168,36 @@ void main() {
   float dark = (1.0 - smoothstep(${glsl(DARK_FEATHER_START)}, 1.0, d)) * ${glsl(HOLE_DARKNESS)};
   float ring = smoothstep(0.7, 1.0, d) * (1.0 - smoothstep(1.0, ${glsl(HOLE_HALO)}, d));
   outColor = vec4(vec3(1.0, 0.6, 0.3) * ring * ${glsl(HOLE_GLOW)}, dark);
+}`
+
+/**
+ * 중심 빛 정점 셰이더: 블랙홀과 같은 자리에, 중심 빛 반지름(`CORE_RADIUS`)을 투영한 크기의 사각형 하나(정점 4개).
+ * 화면 속 자리(`uCore`)는 JS 가 프레임마다 `holeScreen(…, CORE_RADIUS, …)` 로 구해서 넘긴다.
+ */
+export const CORE_VERTEX = `#version 300 es
+precision highp float;
+uniform vec4 uCore;    // 중심 x, y, 깊이 w, 세로 반지름
+uniform float uAspect; // 가로 ÷ 세로
+out vec2 vLocal;       // 중심 빛 반지름을 1 로 한 자리
+void main() {
+  vec2 corner = vec2(float(gl_VertexID & 1), float((gl_VertexID >> 1) & 1)) * 2.0 - 1.0;
+  vLocal = corner;
+  gl_Position = vec4(uCore.xy + corner * vec2(uCore.w / uAspect, uCore.w), 0.0, 1.0);
+}`
+
+/** 중심 빛 조각 셰이더: 밝기는 `core.ts` 의 `coreIntensity` 와 같은 식(바꾸면 같이 바꾼다). 스크린 혼합으로 겹쳐 그린다 */
+export const CORE_FRAGMENT = `#version 300 es
+precision highp float;
+in vec2 vLocal;
+out vec4 outColor;
+void main() {
+  float d = length(vLocal);
+  if (d >= 1.0) discard;
+  float r = d * ${glsl(CORE_RADIUS)};
+  float fade = 1.0 - smoothstep(${glsl(CORE_FADE_START)}, 1.0, d);
+  float light = ${glsl(CORE_STRENGTH)} * exp(-pow(r / ${glsl(CORE_SCALE)}, ${glsl(CORE_FALLOFF)})) * fade;
+  vec3 center = vec3(${CORE_CENTER_COLOR.map(glsl).join(', ')});
+  vec3 edge = vec3(${CORE_EDGE_COLOR.map(glsl).join(', ')});
+  vec3 color = mix(center, edge, smoothstep(0.0, ${glsl(CORE_COLOR_RADIUS)}, r));
+  outColor = vec4(color * light, 1.0);
 }`

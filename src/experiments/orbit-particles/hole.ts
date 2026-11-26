@@ -6,7 +6,7 @@ import type { Preset } from './orbit.ts'
  * 나선 은하는 은하와 같다. 가장 안쪽 궤도(원반 `INNER_RADIUS`, 은하 `GALAXY_INNER_RADIUS`, 나선 은하는 타원이라 더 가까워짐)보다 작아야 입자가 블랙홀 안으로 들어가지 않는다.
  */
 export function holeRadius(preset: Preset): number {
-  return preset === 'disk' ? 0.8 : 0.55
+  return preset === 'disk' ? 0.8 : 0.4
 }
 
 /** 블랙홀 중심이 얼마나 어두운가(0~1). 1 이면 새까맣고, 작을수록 배경이 비쳐서 존재감이 줄어든다 */

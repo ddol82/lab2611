@@ -1,4 +1,5 @@
 import type { Mat4 } from './camera.ts'
+import { CORE_OVER_HOLE, coreRadius, innerSoftening } from './core.ts'
 import { holeRadius, holeScreen } from './hole.ts'
 import type { UpdateMode } from './metrics.ts'
 import {
@@ -12,7 +13,14 @@ import {
   type Preset,
   type SpiralShape,
 } from './orbit.ts'
-import { HOLE_FRAGMENT, HOLE_VERTEX, PARTICLE_FRAGMENT, particleVertexSource } from './shaders.ts'
+import {
+  CORE_FRAGMENT,
+  CORE_VERTEX,
+  HOLE_FRAGMENT,
+  HOLE_VERTEX,
+  PARTICLE_FRAGMENT,
+  particleVertexSource,
+} from './shaders.ts'
 
 /** 한 프레임을 그릴 때 정하는 값 */
 export interface RenderParams {
@@ -106,6 +114,7 @@ const PARTICLE_UNIFORMS = [
   'uSpiral',
   'uShape',
   'uPatternSpeed',
+  'uInnerFade',
 ]
 
 /**
@@ -119,6 +128,7 @@ export class OrbitRenderer {
   readonly capacity: number
   private readonly gl: WebGL2RenderingContext
   private readonly hole: Program
+  private readonly core: Program
   private current: { mode: UpdateMode; resources: ModeResources } | null = null
   private currentPreset: Preset = DEFAULT_PRESET
 
@@ -126,6 +136,7 @@ export class OrbitRenderer {
     this.gl = gl
     this.capacity = capacity
     this.hole = link(gl, HOLE_VERTEX, HOLE_FRAGMENT, ['uHole', 'uAspect'])
+    this.core = link(gl, CORE_VERTEX, CORE_FRAGMENT, ['uCore', 'uAspect'])
   }
 
   get mode(): UpdateMode | null {
@@ -254,6 +265,8 @@ export class OrbitRenderer {
     const radius = holeRadius(this.currentPreset)
     const hole = holeScreen(params.viewProj, radius, aspect)
 
+    if (!CORE_OVER_HOLE) this.drawCore(params.viewProj, aspect)
+
     // 블랙홀: 중심이 어둡고 가장자리가 흐린 어두움 + 따뜻한 빛무리를 곱해진 알파로 한 번에 그린다(깊이 버퍼는 쓰지 않는다)
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
     gl.useProgram(this.hole.program)
@@ -261,6 +274,8 @@ export class OrbitRenderer {
     gl.uniform1f(this.hole.uniforms.uAspect, aspect)
     gl.bindVertexArray(null)
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+
+    if (CORE_OVER_HOLE) this.drawCore(params.viewProj, aspect)
 
     // 입자: 스크린 혼합(1 − (1 − 바닥) × (1 − 입자))으로 겹쳐 그린다. 그리는 순서와 상관없고, 단순히 더하는 것과 달리 겹쳐도
     // 1 에서 서서히 포화해서 빽빽한 곳이 하얗게 타 버리지 않는다. 블랙홀 뒤쪽 입자가 가려지는 것은 정점 셰이더가 서서히 어둡게 해서 한다
@@ -281,12 +296,28 @@ export class OrbitRenderer {
     gl.uniform1f(program.uniforms.uSpiral, spiral ? 1 : 0)
     gl.uniform2f(program.uniforms.uShape, spiral?.ellipticity ?? 0, spiral?.twist ?? 0)
     gl.uniform1f(program.uniforms.uPatternSpeed, PATTERN_SPEED)
+    const soft = innerSoftening(this.currentPreset)
+    gl.uniform3f(program.uniforms.uInnerFade, soft.from, soft.to, soft.floor)
     gl.bindVertexArray(resources.vao)
     // 렌즈를 켜면 입자 하나를 두 상으로 그리므로 점이 두 배다
     gl.drawArraysInstanced(gl.POINTS, 0, count, params.lens ? 2 : 1)
     gl.bindVertexArray(null)
     const drawMs = performance.now() - d0 // 위쪽 CPU 갱신 시간은 포함하지 않는다
     return { computeMs, uploadMs, drawMs }
+  }
+
+  /** 중심 빛이 있는 프리셋이면 원점에 빛 한 겹을 스크린 혼합으로 그린다(입자와의 순서는 결과에 상관없다) */
+  private drawCore(viewProj: Mat4, aspect: number): void {
+    const radius = coreRadius(this.currentPreset)
+    if (radius === null) return
+    const { gl } = this
+    const screen = holeScreen(viewProj, radius, aspect)
+    gl.blendFunc(gl.ONE_MINUS_DST_COLOR, gl.ONE)
+    gl.useProgram(this.core.program)
+    gl.uniform4f(this.core.uniforms.uCore, screen.x, screen.y, screen.w, screen.ry)
+    gl.uniform1f(this.core.uniforms.uAspect, aspect)
+    gl.bindVertexArray(null)
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
   }
 
   /** 지금 화면(그린 직후의 캔버스)의 픽셀을 읽는다. 검사용 */
@@ -301,7 +332,9 @@ export class OrbitRenderer {
   dispose(): void {
     const { gl } = this
     this.releaseMode()
-    gl.deleteProgram(this.hole.program)
-    for (const shader of this.hole.shaders) gl.deleteShader(shader)
+    for (const { program, shaders } of [this.hole, this.core]) {
+      gl.deleteProgram(program)
+      for (const shader of shaders) gl.deleteShader(shader)
+    }
   }
 }
