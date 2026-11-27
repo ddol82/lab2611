@@ -6,7 +6,8 @@ import '@/index.css'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <BrowserRouter>
+    {/* 빌드할 때 정한 기준 경로(vite 의 base). 로컬에서는 /, GitHub Pages 에서는 /lab2611/ */}
+    <BrowserRouter basename={import.meta.env.BASE_URL}>
       <App />
     </BrowserRouter>
   </StrictMode>,

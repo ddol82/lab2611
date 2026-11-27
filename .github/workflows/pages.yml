@@ -1,0 +1,42 @@
+# main 에 push 하면 전체 검사를 하고, 통과하면 GitHub Pages 에 배포한다. (저장소 Settings → Pages → Source: GitHub Actions)
+name: GitHub Pages 배포
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: # Actions 탭에서 직접 다시 돌릴 때
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    # 액션은 태그가 아니라 커밋으로 고정한다(태그는 옮겨질 수 있다). 올릴 때는 뒤의 버전 표시와 같이 바꾼다
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      # 사이트가 https://<계정>.github.io/lab2611/ 아래에 놓이므로 기준 경로를 저장소 이름으로 빌드한다
+      - run: npm run build -- --base=/${{ github.event.repository.name }}/
+      # 없는 파일 주소(/lab/<실험> 을 직접 열거나 새로고침)에도 앱이 뜨게 한다. 이때 상태 코드는 404 다
+      - run: cp dist/index.html dist/404.html
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: dist
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
