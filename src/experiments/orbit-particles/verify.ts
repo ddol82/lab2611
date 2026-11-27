@@ -1184,13 +1184,12 @@ check(
 
 // ---- 측정과 표시 ----
 check(
-  'metrics: 개수 단계는 1천부터 100만까지 1·2·5 간격, 그 위는 100만 간격으로 500만까지 14단계이고 기본은 10만',
+  'metrics: 개수 단계는 1천부터 100만까지 1·2·5 간격, 그 위는 100만 간격으로 300만까지 12단계이고 기본은 10만',
   () => {
     equal(
       JSON.stringify(COUNT_STEPS),
       JSON.stringify([
         1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000, 2000000, 3000000,
-        4000000, 5000000,
       ]),
     )
     equal(COUNT_STEPS[DEFAULT_COUNT_INDEX], 100000)
@@ -1209,8 +1208,6 @@ check(
         '100만',
         '200만',
         '300만',
-        '400만',
-        '500만',
       ]),
     )
   },
@@ -1543,6 +1540,15 @@ check('settings: 방식의 한계를 넘게 저장된 개수는 한계로 — CP
   equal(parseSettings(json({ mode: 'gpu', count: most })).count, most, 'GPU')
   equal(parseSettings(json({ count: most })).count, most, '방식이 없으면 기본 방식(GPU)')
   equal(parseSettings(json({ mode: 'cpu', count: 1000 })).count, 1000, '한계 안')
+  // 최대를 줄이기 전에 저장한 값처럼, 지금의 단계에 없어도 한계보다 크면 한계로
+  const beyond = MAX_COUNT.gpu * 2
+  equal(parseSettings(json({ mode: 'gpu', count: beyond })).count, MAX_COUNT.gpu, '단계보다 큼')
+  equal(
+    parseSettings(json({ mode: 'cpu', count: beyond })).count,
+    MAX_COUNT.cpu,
+    'CPU, 단계보다 큼',
+  )
+  equal(parseSettings('{"count": 1e999}').count, DEFAULT_SETTINGS.count, 'Infinity 는 기본값')
 })
 
 check('settings: 범위를 벗어난 숫자는 가까운 범위 끝으로', () => {

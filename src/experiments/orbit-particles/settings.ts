@@ -81,8 +81,19 @@ function oneOf<T>(value: unknown, choices: readonly T[], fallback: T): T {
 }
 
 /**
+ * 저장된 입자 수: 그 방식의 한계(`MAX_COUNT`)보다 크면 한계로(최대를 줄이기 전에 저장해서 지금의 단계에 없는 개수도),
+ * 그 아래에서는 지금의 단계에 있는 값만 받는다
+ */
+function savedCount(value: unknown, mode: UpdateMode, fallback: number): number {
+  if (typeof value === 'number' && Number.isFinite(value) && value > MAX_COUNT[mode]) {
+    return MAX_COUNT[mode]
+  }
+  return oneOf<number>(value, COUNT_STEPS, fallback)
+}
+
+/**
  * 저장된 글자를 설정으로 되돌린다. 항목마다 따로 검사해서, 없거나 망가진 항목은 기본값이 되고 범위를 벗어난 숫자는 범위 끝으로 맞춘다.
- * 입자 수는 지금의 단계에 있는 값만 받고, 저장된 갱신 방식의 한계(`MAX_COUNT`)를 넘으면 한계로 맞춘다. 돌려주는 객체는 늘 새것이다.
+ * 입자 수를 읽는 법은 `savedCount`. 돌려주는 객체는 늘 새것이다.
  */
 export function parseSettings(raw: string | null): Settings {
   let value: unknown = null
@@ -97,7 +108,7 @@ export function parseSettings(raw: string | null): Settings {
   const mode = oneOf<UpdateMode>(saved.mode, ['cpu', 'gpu'], base.mode)
   return {
     preset: oneOf(saved.preset, PRESETS, base.preset),
-    count: Math.min(oneOf<number>(saved.count, COUNT_STEPS, base.count), MAX_COUNT[mode]),
+    count: savedCount(saved.count, mode, base.count),
     brightness: numberIn(saved.brightness, MIN_BRIGHTNESS, MAX_BRIGHTNESS, base.brightness),
     speed: numberIn(saved.speed, MIN_SPEED, MAX_SPEED, base.speed),
     shape: {

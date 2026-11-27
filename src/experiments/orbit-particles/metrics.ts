@@ -1,17 +1,16 @@
 import type { SpiralShape } from './orbit.ts'
 
 /**
- * 입자 수 슬라이더의 단계(슬라이더는 이 배열의 번호를 고른다): 1천부터 100만까지 1·2·5 간격, 그 위는 100만 간격으로 500만까지.
+ * 입자 수 슬라이더의 단계(슬라이더는 이 배열의 번호를 고른다): 1천부터 100만까지 1·2·5 간격, 그 위는 100만 간격으로 300만까지.
  * 갱신 방식마다 고를 수 있는 한계는 `MAX_COUNT`
  */
 export const COUNT_STEPS = [
-  1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000, 2000000, 3000000, 4000000,
-  5000000,
+  1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000, 2000000, 3000000,
 ] as const
 /** 기본 단계(10만 개) */
 export const DEFAULT_COUNT_INDEX = 6
 
-/** 입자 수를 짧은 글자로: 1천, 2천, …, 10만, …, 500만 */
+/** 입자 수를 짧은 글자로: 1천, 2천, …, 10만, …, 300만 */
 export function countLabel(count: number): string {
   if (count >= 10000) return `${count / 10000}만`
   if (count >= 1000) return `${count / 1000}천`
@@ -35,7 +34,7 @@ export type UpdateMode = 'cpu' | 'gpu'
  * 방식마다 고를 수 있는 가장 많은 입자 수(`COUNT_STEPS` 에 있는 값). 렌더러의 버퍼도 방식별로 이만큼 잡는다.
  * CPU 갱신은 100만 개에서도 한 프레임에 100ms 안팎이 걸려서 그 위를 막는다
  */
-export const MAX_COUNT: Readonly<Record<UpdateMode, number>> = { cpu: 1000000, gpu: 5000000 }
+export const MAX_COUNT: Readonly<Record<UpdateMode, number>> = { cpu: 1000000, gpu: 3000000 }
 /** 갱신 방식을 바꿀 때 이보다 많이 고른 상태면 이 개수로 낮춘다(`COUNT_STEPS` 에 있고 두 방식의 한계 안) */
 export const MODE_SWITCH_COUNT = 500000
 
