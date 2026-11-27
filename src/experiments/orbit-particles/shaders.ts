@@ -138,6 +138,22 @@ void main() {
   outColor = vec4(vColor * a * a, 1.0);
 }`
 
+/** 화면 옮기기 정점 셰이더: 화면 전체를 덮는 삼각형 하나(정점 3개) */
+export const COPY_VERTEX = `#version 300 es
+void main() {
+  vec2 corner = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+  gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
+}`
+
+/** 화면 옮기기 조각 셰이더: 16비트 버퍼에 그린 그림을 화소 그대로 화면에 옮긴다(크기가 같아서 보간하지 않는다) */
+export const COPY_FRAGMENT = `#version 300 es
+precision highp float;
+uniform highp sampler2D uImage;
+out vec4 outColor;
+void main() {
+  outColor = vec4(texelFetch(uImage, ivec2(gl_FragCoord.xy), 0).rgb, 1.0);
+}`
+
 /**
  * 블랙홀 정점 셰이더: 화면 속 중심 둘레를 덮는 사각형 하나(정점 4개). 구의 반지름을 투영한 만큼 + 빛무리 몫을 더 키운다.
  * 블랙홀의 화면 속 자리(`uHole`)는 JS 가 프레임마다 `holeScreen` 으로 구해서 넘긴다.

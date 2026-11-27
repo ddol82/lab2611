@@ -48,7 +48,12 @@ import { LENS_EINSTEIN, MAX_MAGNIFICATION, lensImages } from './lens.ts'
 import {
   COUNT_STEPS,
   DEFAULT_COUNT_INDEX,
+  MAX_COUNT,
+  MODE_SWITCH_COUNT,
   RingStats,
+  STEADY_LIGHT_COUNT,
+  countAfterModeSwitch,
+  countIndexOf,
   countLabel,
   formatBytes,
   formatMs,
@@ -56,10 +61,16 @@ import {
   gpuBufferBytes,
   intensityFor,
   jsBufferBytes,
+  limitCountIndex,
+  limitNotice,
+  maxCountIndex,
   particleSummary,
   percentile,
+  screenBufferBytes,
   spiralSummary,
+  usableDepth,
 } from './metrics.ts'
+import { rangeFraction } from './slider.ts'
 import {
   BULGE_FRACTION,
   BULGE_OUTER_RADIUS,
@@ -103,6 +114,7 @@ import {
 import { sectionAfterPresetChange, toggleSection } from './panels.ts'
 import {
   DEFAULT_BRIGHTNESS,
+  DEFAULT_COLOR_DEPTH,
   DEFAULT_MODE,
   DEFAULT_SETTINGS,
   MAX_BRIGHTNESS,
@@ -1171,16 +1183,93 @@ check(
 )
 
 // ---- 측정과 표시 ----
-check('metrics: 개수 단계는 1천부터 100만까지 1·2·5 간격의 10단계이고 기본은 10만', () => {
-  equal(
-    JSON.stringify(COUNT_STEPS),
-    JSON.stringify([1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000]),
-  )
-  equal(COUNT_STEPS[DEFAULT_COUNT_INDEX], 100000)
-  equal(
-    JSON.stringify(COUNT_STEPS.map(countLabel)),
-    JSON.stringify(['1천', '2천', '5천', '1만', '2만', '5만', '10만', '20만', '50만', '100만']),
-  )
+check(
+  'metrics: 개수 단계는 1천부터 100만까지 1·2·5 간격, 그 위는 100만 간격으로 300만까지 12단계이고 기본은 10만',
+  () => {
+    equal(
+      JSON.stringify(COUNT_STEPS),
+      JSON.stringify([
+        1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000, 2000000, 3000000,
+      ]),
+    )
+    equal(COUNT_STEPS[DEFAULT_COUNT_INDEX], 100000)
+    equal(
+      JSON.stringify(COUNT_STEPS.map(countLabel)),
+      JSON.stringify([
+        '1천',
+        '2천',
+        '5천',
+        '1만',
+        '2만',
+        '5만',
+        '10만',
+        '20만',
+        '50만',
+        '100만',
+        '200만',
+        '300만',
+      ]),
+    )
+  },
+)
+
+// ---- 방식별 입자 수 규칙 ----
+check(
+  'counts: 방식마다 고를 수 있는 한계는 단계에 있는 값이고, GPU 는 마지막 단계까지이며 CPU 는 그보다 적음',
+  () => {
+    for (const mode of ['cpu', 'gpu'] as const) {
+      assert(
+        (COUNT_STEPS as readonly number[]).includes(MAX_COUNT[mode]),
+        `${mode} 한계가 단계에 없음`,
+      )
+      equal(COUNT_STEPS[maxCountIndex(mode)], MAX_COUNT[mode], `${mode} 한계의 번호`)
+    }
+    equal(MAX_COUNT.gpu, COUNT_STEPS[COUNT_STEPS.length - 1])
+    assert(MAX_COUNT.cpu < MAX_COUNT.gpu, 'CPU 의 한계가 더 낮음')
+    COUNT_STEPS.forEach((count, index) => equal(countIndexOf(count), index, `${count}개의 번호`))
+  },
+)
+
+check('counts: 막대에서 고른 번호는 방식의 한계까지만 받고, 넘기려 했는지 알려 줌', () => {
+  for (const mode of ['cpu', 'gpu'] as const) {
+    COUNT_STEPS.forEach((count, index) => {
+      const picked = limitCountIndex(mode, index)
+      equal(picked.index, Math.min(index, maxCountIndex(mode)), `${mode} ${count}개`)
+      equal(picked.blocked, count > MAX_COUNT[mode], `${mode} ${count}개를 막았는가`)
+    })
+  }
+})
+
+check(
+  'counts: 갱신 방식을 바꿀 때 MODE_SWITCH_COUNT 를 넘게 골랐으면 그만큼으로 낮추고, 아니면 그대로',
+  () => {
+    assert(
+      (COUNT_STEPS as readonly number[]).includes(MODE_SWITCH_COUNT),
+      '낮추는 값이 단계에 있음',
+    )
+    assert(MODE_SWITCH_COUNT <= MAX_COUNT.cpu, '낮춘 값은 어느 방식에서도 고를 수 있음')
+    for (const count of COUNT_STEPS) {
+      equal(
+        countAfterModeSwitch(count),
+        count > MODE_SWITCH_COUNT ? MODE_SWITCH_COUNT : count,
+        `${count}개`,
+      )
+    }
+  },
+)
+
+check('counts: 한계를 넘기려 할 때의 안내 문구는 그 방식의 한계를 알려 줌', () => {
+  equal(limitNotice('cpu'), `CPU 갱신은 ${countLabel(MAX_COUNT.cpu)}개까지예요.`)
+})
+
+check('slider: 값이 막대에서 차지하는 자리는 0~1 이고, 범위를 벗어나면 끝', () => {
+  equal(rangeFraction(0, 0, 13), 0)
+  equal(rangeFraction(13, 0, 13), 1)
+  near(rangeFraction(9, 0, 13), 9 / 13, 1e-12, '가운데 값')
+  near(rangeFraction(1, 0.2, 2), 0.8 / 1.8, 1e-12, '0 이 아닌 최솟값')
+  equal(rangeFraction(-1, 0, 4), 0, '아래로 벗어남')
+  equal(rangeFraction(9, 0, 4), 1, '위로 벗어남')
+  equal(rangeFraction(3, 3, 3), 0, '범위가 없으면 0')
 })
 
 check('metrics: 입자 요약 — 접었을 때 개수·밝기·속도를 한 줄로 (배율은 소수 한 자리)', () => {
@@ -1285,15 +1374,54 @@ check(
 )
 
 check('metrics: 입자 하나의 밝기는 개수가 늘수록 줄고(전체 밝기가 폭발하지 않게), 0~1 안', () => {
-  let previous = Infinity
-  for (const count of COUNT_STEPS) {
-    const v = intensityFor(count)
-    assert(v > 0 && v <= 1, `${count}개 밝기 ${v}`)
-    assert(v <= previous, `${count}개: 개수가 늘면 같거나 줄어야 함`)
-    previous = v
+  for (const depth of [8, 16] as const) {
+    let previous = Infinity
+    for (const count of COUNT_STEPS) {
+      const v = intensityFor(count, depth)
+      assert(v > 0 && v <= 1, `${depth}비트 ${count}개 밝기 ${v}`)
+      assert(v <= previous, `${depth}비트 ${count}개: 개수가 늘면 같거나 줄어야 함`)
+      previous = v
+    }
+    assert(
+      intensityFor(1_000_000, depth) < intensityFor(50_000, depth) / 2,
+      `${depth}비트: 100만 개는 5만 개의 절반보다 어두움`,
+    )
   }
-  assert(intensityFor(1_000_000) < intensityFor(50_000) / 2, '100만 개는 5만 개의 절반보다 어두움')
+  near(intensityFor(40_000, 8), intensityFor(10_000, 8) / 2, 1e-12, '8비트는 제곱근에 반비례')
 })
+
+check(
+  'metrics: 16비트의 밝기는 STEADY_LIGHT_COUNT 까지 8비트와 같고, 그 위로는 개수에 반비례해 빛의 총량이 그대로',
+  () => {
+    assert(
+      (COUNT_STEPS as readonly number[]).includes(STEADY_LIGHT_COUNT),
+      '기준 개수가 단계에 있음',
+    )
+    const total = intensityFor(STEADY_LIGHT_COUNT, 8) * STEADY_LIGHT_COUNT
+    for (const count of COUNT_STEPS) {
+      if (count <= STEADY_LIGHT_COUNT) {
+        equal(intensityFor(count, 16), intensityFor(count, 8), `${count}개`)
+      } else {
+        near(intensityFor(count, 16) * count, total, 1e-6, `${count}개의 총량`)
+      }
+    }
+  },
+)
+
+check('metrics: 16비트를 지원하지 않으면 고른 값과 상관없이 8비트', () => {
+  equal(usableDepth(16, true), 16)
+  equal(usableDepth(8, true), 8)
+  equal(usableDepth(16, false), 8)
+  equal(usableDepth(8, false), 8)
+})
+
+check(
+  'metrics: 화면 버퍼 — 16비트는 화소당 8바이트를 더 쓰고, 8비트는 화면에 바로 그려서 더 쓰지 않음',
+  () => {
+    equal(screenBufferBytes(16, 1920, 1080), 16_588_800)
+    equal(screenBufferBytes(8, 1920, 1080), 0)
+  },
+)
 
 // ---- 펼치는 구역(성능 제외) ----
 check('panels: 입자·타원 구역은 많아야 하나만 펼쳐지고, 펼친 것을 다시 누르면 접힘', () => {
@@ -1327,12 +1455,13 @@ const json = (value: unknown) => JSON.stringify(value)
 /** 모든 항목이 기본값과 다른 설정 */
 const CHANGED: Settings = {
   preset: 'spiral',
-  count: COUNT_STEPS[COUNT_STEPS.length - 1],
+  count: MAX_COUNT.cpu,
   brightness: MAX_BRIGHTNESS,
   speed: MIN_SPEED,
   shape: { ellipticity: MAX_ELLIPTICITY, twist: MIN_TWIST },
   lens: true,
   mode: 'cpu',
+  colorDepth: 8,
 }
 
 check('settings: 기본값은 처음 화면의 값이고 각 막대의 범위 안', () => {
@@ -1343,6 +1472,8 @@ check('settings: 기본값은 처음 화면의 값이고 각 막대의 범위 �
   equal(json(DEFAULT_SETTINGS.shape), json(DEFAULT_SPIRAL))
   equal(DEFAULT_SETTINGS.lens, false)
   equal(DEFAULT_SETTINGS.mode, DEFAULT_MODE)
+  equal(DEFAULT_SETTINGS.colorDepth, DEFAULT_COLOR_DEPTH)
+  equal(DEFAULT_COLOR_DEPTH, 16, '지원하면 16비트로 시작')
   assert(
     MIN_BRIGHTNESS <= DEFAULT_BRIGHTNESS && DEFAULT_BRIGHTNESS <= MAX_BRIGHTNESS,
     '밝기 기본값',
@@ -1382,6 +1513,7 @@ check('settings: 항목마다 따로 검사해서 엉뚱한 항목만 기본값'
       shape: { ellipticity: 0.3, twist: 'tight' },
       lens: 'yes',
       mode: 'webgpu',
+      colorDepth: '8',
     }),
   )
   equal(broken.preset, DEFAULT_SETTINGS.preset, '모르는 프리셋')
@@ -1392,12 +1524,31 @@ check('settings: 항목마다 따로 검사해서 엉뚱한 항목만 기본값'
   equal(broken.shape.twist, DEFAULT_SETTINGS.shape.twist)
   equal(broken.lens, DEFAULT_SETTINGS.lens)
   equal(broken.mode, DEFAULT_SETTINGS.mode)
+  equal(broken.colorDepth, DEFAULT_SETTINGS.colorDepth, '글자로 적은 정밀도')
+  equal(parseSettings(json({ colorDepth: 32 })).colorDepth, DEFAULT_SETTINGS.colorDepth, '없는 값')
   const partial = parseSettings(json({ preset: 'galaxy', shape: 7 }))
   equal(partial.preset, 'galaxy')
   equal(partial.count, DEFAULT_SETTINGS.count, '없는 항목')
   equal(json(partial.shape), json(DEFAULT_SETTINGS.shape), '객체가 아닌 모양')
   // 유한하지 않은 수(1e999 는 Infinity 로 읽힌다)는 기본값
   equal(parseSettings('{"speed": 1e999}').speed, DEFAULT_SETTINGS.speed, 'Infinity')
+})
+
+check('settings: 방식의 한계를 넘게 저장된 개수는 한계로 — CPU 만 줄고 GPU 는 그대로', () => {
+  const most = COUNT_STEPS[COUNT_STEPS.length - 1]
+  equal(parseSettings(json({ mode: 'cpu', count: most })).count, MAX_COUNT.cpu, 'CPU')
+  equal(parseSettings(json({ mode: 'gpu', count: most })).count, most, 'GPU')
+  equal(parseSettings(json({ count: most })).count, most, '방식이 없으면 기본 방식(GPU)')
+  equal(parseSettings(json({ mode: 'cpu', count: 1000 })).count, 1000, '한계 안')
+  // 최대를 줄이기 전에 저장한 값처럼, 지금의 단계에 없어도 한계보다 크면 한계로
+  const beyond = MAX_COUNT.gpu * 2
+  equal(parseSettings(json({ mode: 'gpu', count: beyond })).count, MAX_COUNT.gpu, '단계보다 큼')
+  equal(
+    parseSettings(json({ mode: 'cpu', count: beyond })).count,
+    MAX_COUNT.cpu,
+    'CPU, 단계보다 큼',
+  )
+  equal(parseSettings('{"count": 1e999}').count, DEFAULT_SETTINGS.count, 'Infinity 는 기본값')
 })
 
 check('settings: 범위를 벗어난 숫자는 가까운 범위 끝으로', () => {

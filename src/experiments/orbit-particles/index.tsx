@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { useCanvas } from '@/hooks/useCanvas'
 import {
   DEFAULT_CAMERA,
@@ -10,7 +10,10 @@ import {
 import { GpuTimer } from './gpuTimer.ts'
 import {
   COUNT_STEPS,
+  MAX_COUNT,
   RingStats,
+  countAfterModeSwitch,
+  countIndexOf,
   countLabel,
   formatBytes,
   formatMs,
@@ -18,8 +21,14 @@ import {
   gpuBufferBytes,
   intensityFor,
   jsBufferBytes,
+  limitCountIndex,
+  limitNotice,
+  maxCountIndex,
   particleSummary,
+  screenBufferBytes,
   spiralSummary,
+  usableDepth,
+  type ColorDepth,
   type UpdateMode,
 } from './metrics.ts'
 import {
@@ -38,6 +47,7 @@ import {
   type SpiralShape,
 } from './orbit.ts'
 import { sectionAfterPresetChange, toggleSection, type OptionSection } from './panels.ts'
+import { RangeSlider } from './RangeSlider.tsx'
 import { OrbitRenderer } from './renderer.ts'
 import {
   BRIGHTNESS_STEP,
@@ -51,8 +61,13 @@ import {
 } from './settings.ts'
 import styles from './OrbitParticles.module.css'
 
-/** 버퍼를 한 번에 잡는 입자 수 = 슬라이더의 가장 큰 단계 */
-const CAPACITY = COUNT_STEPS[COUNT_STEPS.length - 1]
+/** 입자 수 강조가 그대로 보이는 시간(ms)과 그 뒤 서서히 사라지는 시간(ms) */
+const FLASH_HOLD_MS = 500
+const FLASH_FADE_MS = 500
+const FLASH_STYLE = {
+  '--flash-hold': `${FLASH_HOLD_MS}ms`,
+  '--flash-fade': `${FLASH_FADE_MS}ms`,
+} as CSSProperties
 /** 입자 하나의 크기(CSS px, 기본 카메라 거리에서) */
 const POINT_SIZE_PX = 1.6
 /** 측정값을 화면에 쓰는 간격(ms). 프레임마다 쓰지 않아 측정이 흔들리지 않는다 */
@@ -65,6 +80,8 @@ const MAX_FRAME_MS = 500
 const REDUCED_MOTION_SCALE = 0.25
 
 const MODE_LABEL: Record<UpdateMode, string> = { cpu: 'CPU 갱신', gpu: 'GPU 갱신' }
+/** 16비트를 지원하지 않을 때 색 정밀도 버튼 아래에 보이는 안내 */
+const DEPTH_UNSUPPORTED = '이 브라우저는 16비트를 지원하지 않아요.'
 /** 프리셋 이름(번호는 프리셋 칸의 번호와 같다) */
 const PRESET_LABEL: Record<Preset, string> = {
   disk: '1 · 원반',
@@ -155,30 +172,48 @@ export default function OrbitParticles() {
   const [saved] = useState(() => loadSettings(browserStorage()))
   const [mode, setMode] = useState<UpdateMode>(saved.mode)
   const [preset, setPreset] = useState<Preset>(saved.preset)
-  const [countIndex, setCountIndex] = useState(() =>
-    (COUNT_STEPS as readonly number[]).indexOf(saved.count),
-  )
+  const [countIndex, setCountIndex] = useState(() => countIndexOf(saved.count))
+  // 방식을 바꾸며 입자 수를 낮추면 잠깐 강조한다. 0 이면 강조 없음이고, 값이 바뀌면 처음부터 다시 보인다
+  const [flash, setFlash] = useState(0)
+  // 지금 방식의 한계를 넘기려 한 뒤의 안내. 입자 수 막대 밖을 누르거나 막대에서 포커스가 나가면 지운다
+  const [limitShown, setLimitShown] = useState(false)
+  const countFieldRef = useRef<HTMLDivElement>(null)
   const [brightness, setBrightness] = useState(saved.brightness)
   const [speed, setSpeed] = useState(saved.speed)
   // 중력 렌즈(기본은 꺼짐): 켜면 입자를 두 배로 그린다
   const [lens, setLens] = useState(saved.lens)
+  // 고른 색 정밀도. 16비트를 지원하지 않으면 8비트로 그리지만 고른 값은 그대로 저장한다
+  const [colorDepth, setColorDepth] = useState<ColorDepth>(saved.colorDepth)
+  // 지원 여부는 렌더러를 만들어 봐야 안다
+  const [highSupported, setHighSupported] = useState(true)
+  const shownDepth = usableDepth(colorDepth, highSupported)
   // 나선팔 모양(나선 은하 프리셋에서만 쓰고, 그때만 타원 구역이 보인다)
   const [shape, setShape] = useState<SpiralShape>(saved.shape)
-  const count = COUNT_STEPS[countIndex]
+  const count: number = COUNT_STEPS[countIndex]
   const particlesOpen = section === 'particles'
   const shapeOpen = section === 'shape'
 
   const rendererRef = useRef<OrbitRenderer | null>(null)
   const camera = useRef<OrbitCamera>(DEFAULT_CAMERA)
   // 프레임 루프는 렌더가 아니라 이 ref 로 최신 설정을 읽는다
-  const settings = useRef({ mode, preset, count, brightness, speed, lens, shape })
+  const settings = useRef({ mode, preset, count, brightness, speed, lens, shape, colorDepth })
   useEffect(() => {
-    settings.current = { mode, preset, count, brightness, speed, lens, shape }
+    settings.current = { mode, preset, count, brightness, speed, lens, shape, colorDepth }
   })
   // 옵션 값이 바뀔 때마다 저장한다
   useEffect(() => {
-    saveSettings(browserStorage(), { preset, count, brightness, speed, shape, lens, mode })
-  }, [preset, count, brightness, speed, shape, lens, mode])
+    const values = { preset, count, brightness, speed, shape, lens, mode, colorDepth }
+    saveSettings(browserStorage(), values)
+  }, [preset, count, brightness, speed, shape, lens, mode, colorDepth])
+  useEffect(() => {
+    if (!limitShown) return
+    // 캡처 단계에서 듣는다: 다른 곳에서 전파를 막아도 안내는 지워진다
+    const dismiss = (e: PointerEvent) => {
+      if (!countFieldRef.current?.contains(e.target as Node)) setLimitShown(false)
+    }
+    document.addEventListener('pointerdown', dismiss, true)
+    return () => document.removeEventListener('pointerdown', dismiss, true)
+  }, [limitShown])
   // 측정값: 최근 프레임들만 기억한다
   const stats = useRef({
     frame: new RingStats(WINDOW),
@@ -202,17 +237,43 @@ export default function OrbitParticles() {
     s.draw.clear()
   }
 
+  /** 펼친 구역을 바꾼다. 입자 패널이 닫히면 강조는 끝난 것으로 해서, 다시 열 때 되살아나지 않게 한다 */
+  function openSection(next: OptionSection | null) {
+    setSection(next)
+    if (next !== 'particles') setFlash(0)
+  }
+
   function changeLens(next: boolean) {
     if (next === lens) return
     setLens(next)
     clearStats()
   }
 
-  function changeMode(next: UpdateMode) {
-    if (next === mode) return
+  function changeDepth(next: ColorDepth) {
+    if (next === colorDepth) return
+    setColorDepth(next)
+    clearStats()
+  }
+
+  /** 갱신 방식과 입자 수를 함께 바꾼다. 개수를 먼저 반영한다: 그리기 루프가 새 방식을 예전 개수로 그리는 일이 없게 */
+  function applyMode(next: UpdateMode, nextCount: number) {
+    settings.current = { ...settings.current, count: nextCount, mode: next }
+    setCountIndex(countIndexOf(nextCount))
     setMode(next)
+    setLimitShown(false)
     rendererRef.current?.setMode(next)
     clearStats()
+  }
+
+  /** 갱신 방식 버튼: 많이 고른 상태면 개수를 낮추고, 입자 패널을 펼쳐 강조해서 알린다 */
+  function changeMode(next: UpdateMode) {
+    if (next === mode) return
+    const nextCount = countAfterModeSwitch(count)
+    if (nextCount !== count) {
+      setSection('particles')
+      setFlash((value) => value + 1)
+    }
+    applyMode(next, nextCount)
   }
 
   function changePreset(next: Preset) {
@@ -223,16 +284,21 @@ export default function OrbitParticles() {
     clearStats()
   }
 
-  function changeCount(index: number) {
-    setCountIndex(index)
+  /** 입자 수 막대: 지금 방식의 한계까지만 받고, 넘기려 하면 안내를 보인다 */
+  function pickCount(index: number) {
+    const picked = limitCountIndex(mode, index)
+    if (picked.blocked) setLimitShown(true)
+    if (picked.index === countIndex) return
+    setCountIndex(picked.index)
     clearStats()
   }
 
   function resetAll() {
-    changeMode(DEFAULT_SETTINGS.mode)
     changeLens(DEFAULT_SETTINGS.lens)
     changePreset(DEFAULT_SETTINGS.preset)
-    changeCount((COUNT_STEPS as readonly number[]).indexOf(DEFAULT_SETTINGS.count))
+    // 기본값은 방식 버튼의 보정(낮추기와 강조) 없이 개수와 방식을 바로 되돌린다
+    applyMode(DEFAULT_SETTINGS.mode, DEFAULT_SETTINGS.count)
+    changeDepth(DEFAULT_SETTINGS.colorDepth)
     setBrightness(DEFAULT_SETTINGS.brightness)
     setSpeed(DEFAULT_SETTINGS.speed)
     setShape(DEFAULT_SETTINGS.shape)
@@ -248,10 +314,13 @@ export default function OrbitParticles() {
       powerPreference: 'high-performance',
     })
     if (!gl) throw new Error('이 브라우저는 WebGL2 를 지원하지 않아요.')
-    const renderer = new OrbitRenderer(gl, CAPACITY)
+    const renderer = new OrbitRenderer(gl, MAX_COUNT)
     renderer.setPreset(settings.current.preset)
     renderer.setMode(settings.current.mode)
     rendererRef.current = renderer
+    setHighSupported(renderer.supportsHighPrecision)
+    /** 지금 실제로 그리는 색 정밀도 */
+    const depth = () => usableDepth(settings.current.colorDepth, renderer.supportsHighPrecision)
     const timer = new GpuTimer(gl)
     gpuSupported.current = timer.supported
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -267,6 +336,7 @@ export default function OrbitParticles() {
       pointScale: POINT_SIZE_PX * DEFAULT_CAMERA.distance * (window.devicePixelRatio || 1),
       lens,
       shape: settings.current.shape,
+      colorDepth: depth(),
     })
 
     /** 측정값을 화면에 쓴다 */
@@ -292,12 +362,14 @@ export default function OrbitParticles() {
       write('draw', formatMs(mean(s.draw)))
       write('gpu', gpuSupported.current ? formatMs(gpuMs.current) : '지원 안 함')
       write('heap', formatBytes(usedJsHeap()))
-      write('js', formatBytes(jsBufferBytes(m, CAPACITY)))
-      const gpuBytes = gpuBufferBytes(m, CAPACITY)
+      const capacity = MAX_COUNT[m] // 버퍼는 방식마다 그 방식의 한계만큼 잡는다
+      write('js', formatBytes(jsBufferBytes(m, capacity)))
+      const gpuBytes = gpuBufferBytes(m, capacity)
       write(
         'gpuBuffer',
-        `${formatBytes(gpuBytes)} (사용 ${formatBytes((gpuBytes * n) / CAPACITY)})`,
+        `${formatBytes(gpuBytes)} (사용 ${formatBytes((gpuBytes * n) / capacity)})`,
       )
+      write('screenBuffer', formatBytes(screenBufferBytes(depth(), canvas.width, canvas.height)))
       write('size', `${canvas.width}×${canvas.height}`)
       write(
         'points',
@@ -317,7 +389,7 @@ export default function OrbitParticles() {
 
       const { count: n, brightness: b, lens: l } = settings.current
       timer.begin()
-      const timings = renderer.render(params(simTime, n, intensityFor(n) * b, l))
+      const timings = renderer.render(params(simTime, n, intensityFor(n, depth()) * b, l))
       timer.end()
       timer.poll()
       gpuMs.current = timer.last
@@ -341,7 +413,8 @@ export default function OrbitParticles() {
 
     if (import.meta.env.DEV) {
       const debug: OrbitDebug = {
-        compareModes(n, time, withLens = false) {
+        compareModes(requested, time, withLens = false) {
+          const n = Math.min(requested, MAX_COUNT.cpu) // 두 방식 모두 그릴 수 있는 개수까지만 견준다
           const original = renderer.mode ?? DEFAULT_MODE
           const read = (m: UpdateMode) => {
             renderer.setMode(m)
@@ -403,7 +476,7 @@ export default function OrbitParticles() {
             onClick={() => {
               // 옵션 패널을 닫았다 열면 입자·타원·성능 패널은 늘 접힌 상태로 돌아간다
               setOpen((value) => !value)
-              setSection(null)
+              openSection(null)
               setMetricsOpen(false)
             }}
           >
@@ -457,7 +530,7 @@ export default function OrbitParticles() {
                   data-testid="particles-toggle"
                   aria-expanded={particlesOpen}
                   aria-controls="orbit-particles-panel"
-                  onClick={() => setSection((value) => toggleSection(value, 'particles'))}
+                  onClick={() => openSection(toggleSection(section, 'particles'))}
                 >
                   <span>입자</span>
                   <span aria-hidden="true">{particlesOpen ? '◂' : '▸'}</span>
@@ -475,7 +548,7 @@ export default function OrbitParticles() {
                     data-testid="shape-toggle"
                     aria-expanded={shapeOpen}
                     aria-controls="orbit-shape-panel"
-                    onClick={() => setSection((value) => toggleSection(value, 'shape'))}
+                    onClick={() => openSection(toggleSection(section, 'shape'))}
                   >
                     <span>타원</span>
                     <span aria-hidden="true">{shapeOpen ? '◂' : '▸'}</span>
@@ -545,6 +618,30 @@ export default function OrbitParticles() {
                   ))}
                 </div>
               </div>
+              <div className={styles.modes} role="group" aria-label="색 정밀도">
+                <span>색 정밀도</span>
+                <div className={styles.modeButtons}>
+                  {([8, 16] as const).map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      className={`${styles.mode} ${d === shownDepth ? styles.modeSelected : ''}`}
+                      aria-pressed={d === shownDepth}
+                      aria-describedby={d === 16 && !highSupported ? 'orbit-depth-note' : undefined}
+                      disabled={d === 16 && !highSupported}
+                      data-testid={`depth-${d}`}
+                      onClick={() => changeDepth(d)}
+                    >
+                      {d}비트
+                    </button>
+                  ))}
+                </div>
+                {!highSupported && (
+                  <p id="orbit-depth-note" className={styles.notice} data-testid="depth-note">
+                    {DEPTH_UNSUPPORTED}
+                  </p>
+                )}
+              </div>
               <button
                 type="button"
                 className={styles.button}
@@ -562,23 +659,43 @@ export default function OrbitParticles() {
             {particlesOpen && (
               <aside id="orbit-particles-panel" className={styles.sidePanel} aria-label="입자">
                 <p className={styles.sideTitle}>입자</p>
-                <label className={styles.slider}>
-                  <span className={styles.sliderHead}>
-                    입자 수
-                    <span className={styles.value} data-testid="value-count">
-                      {countLabel(count)}개 ({count.toLocaleString()})
+                <div className={styles.countField} ref={countFieldRef}>
+                  {flash > 0 && (
+                    // key 가 바뀌면 새로 붙어서 처음부터 다시 보인다. 지우는 때는 타이머가 아니라 애니메이션의 끝이다:
+                    // CPU 갱신처럼 프레임이 느리면 애니메이션이 늦게 시작해서, 타이머로는 흐려지기 전에 지워진다
+                    <span
+                      key={flash}
+                      className={styles.countFlash}
+                      style={FLASH_STYLE}
+                      onAnimationEnd={() => setFlash(0)}
+                      aria-hidden="true"
+                      data-testid="count-flash"
+                    />
+                  )}
+                  <label className={styles.slider}>
+                    <span className={styles.sliderHead}>
+                      입자 수
+                      <span className={styles.value} data-testid="value-count">
+                        {countLabel(count)}개 ({count.toLocaleString()})
+                      </span>
                     </span>
-                  </span>
-                  <input
-                    type="range"
-                    min={0}
-                    max={COUNT_STEPS.length - 1}
-                    step={1}
-                    value={countIndex}
-                    data-testid="slider-count"
-                    onChange={(e) => changeCount(Number(e.target.value))}
-                  />
-                </label>
+                    <RangeSlider
+                      min={0}
+                      max={COUNT_STEPS.length - 1}
+                      step={1}
+                      value={countIndex}
+                      limit={maxCountIndex(mode)}
+                      data-testid="slider-count"
+                      onChange={(e) => pickCount(Number(e.target.value))}
+                      onBlur={() => setLimitShown(false)}
+                    />
+                  </label>
+                  {mode === 'cpu' && (
+                    <p className={styles.notice} role="status" data-testid="count-notice">
+                      {limitShown ? limitNotice(mode) : ''}
+                    </p>
+                  )}
+                </div>
                 <label className={styles.slider}>
                   <span className={styles.sliderHead}>
                     입자 밝기
@@ -586,8 +703,7 @@ export default function OrbitParticles() {
                       ×{brightness.toFixed(1)}
                     </span>
                   </span>
-                  <input
-                    type="range"
+                  <RangeSlider
                     min={MIN_BRIGHTNESS}
                     max={MAX_BRIGHTNESS}
                     step={BRIGHTNESS_STEP}
@@ -603,8 +719,7 @@ export default function OrbitParticles() {
                       ×{speed.toFixed(1)}
                     </span>
                   </span>
-                  <input
-                    type="range"
+                  <RangeSlider
                     min={MIN_SPEED}
                     max={MAX_SPEED}
                     step={SPEED_STEP}
@@ -626,8 +741,7 @@ export default function OrbitParticles() {
                       {shape.ellipticity.toFixed(2)}
                     </span>
                   </span>
-                  <input
-                    type="range"
+                  <RangeSlider
                     min={MIN_ELLIPTICITY}
                     max={MAX_ELLIPTICITY}
                     step={ELLIPTICITY_STEP}
@@ -646,8 +760,7 @@ export default function OrbitParticles() {
                       {shape.twist.toFixed(1)}
                     </span>
                   </span>
-                  <input
-                    type="range"
+                  <RangeSlider
                     min={MIN_TWIST}
                     max={MAX_TWIST}
                     step={TWIST_STEP}
@@ -716,6 +829,12 @@ export default function OrbitParticles() {
                     <dd ref={slot('gpuBuffer')}>-</dd>
                   </div>
                   <div>
+                    <dt>화면 버퍼 (추가)</dt>
+                    <dd ref={slot('screenBuffer')} data-testid="metric-screen">
+                      -
+                    </dd>
+                  </div>
+                  <div>
                     <dt>해상도</dt>
                     <dd ref={slot('size')}>-</dd>
                   </div>
@@ -728,7 +847,8 @@ export default function OrbitParticles() {
                 </dl>
                 <p className={styles.note}>
                   JS 시간은 명령을 넣는 시간일 뿐이라 GPU 가 실제로 쓴 시간(GPU 시간)과 다릅니다.
-                  메모리의 GPU 버퍼는 개수로 계산한 값이고, JS 힙은 Chrome 에서만 보입니다.
+                  메모리의 GPU 버퍼는 개수로, 화면 버퍼는 해상도로 계산한 값이고, JS 힙은 Chrome
+                  에서만 보입니다.
                 </p>
               </aside>
             )}

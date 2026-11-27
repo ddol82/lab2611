@@ -1,4 +1,10 @@
-import { COUNT_STEPS, DEFAULT_COUNT_INDEX, type UpdateMode } from './metrics.ts'
+import {
+  COUNT_STEPS,
+  DEFAULT_COUNT_INDEX,
+  MAX_COUNT,
+  type ColorDepth,
+  type UpdateMode,
+} from './metrics.ts'
 import {
   DEFAULT_PRESET,
   DEFAULT_SPEED,
@@ -16,6 +22,8 @@ import {
 
 /** 기본 갱신 방식 */
 export const DEFAULT_MODE: UpdateMode = 'gpu'
+/** 기본 색 정밀도. 16비트를 지원하지 않는 곳에서는 8비트로 그린다(`usableDepth`) */
+export const DEFAULT_COLOR_DEPTH: ColorDepth = 16
 /** 입자 밝기 막대의 범위, 단계, 기본값 */
 export const MIN_BRIGHTNESS = 0.2
 export const MAX_BRIGHTNESS = 2
@@ -31,6 +39,8 @@ export interface Settings {
   shape: SpiralShape
   lens: boolean
   mode: UpdateMode
+  /** 고른 색 정밀도. 지원하지 않아 8비트로 그리더라도 고른 값은 그대로 둔다 */
+  colorDepth: ColorDepth
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -41,6 +51,7 @@ export const DEFAULT_SETTINGS: Settings = {
   shape: DEFAULT_SPIRAL,
   lens: false,
   mode: DEFAULT_MODE,
+  colorDepth: DEFAULT_COLOR_DEPTH,
 }
 
 export const STORAGE_KEY = 'lab2611:orbit-particles:settings'
@@ -70,8 +81,19 @@ function oneOf<T>(value: unknown, choices: readonly T[], fallback: T): T {
 }
 
 /**
+ * 저장된 입자 수: 그 방식의 한계(`MAX_COUNT`)보다 크면 한계로(최대를 줄이기 전에 저장해서 지금의 단계에 없는 개수도),
+ * 그 아래에서는 지금의 단계에 있는 값만 받는다
+ */
+function savedCount(value: unknown, mode: UpdateMode, fallback: number): number {
+  if (typeof value === 'number' && Number.isFinite(value) && value > MAX_COUNT[mode]) {
+    return MAX_COUNT[mode]
+  }
+  return oneOf<number>(value, COUNT_STEPS, fallback)
+}
+
+/**
  * 저장된 글자를 설정으로 되돌린다. 항목마다 따로 검사해서, 없거나 망가진 항목은 기본값이 되고 범위를 벗어난 숫자는 범위 끝으로 맞춘다.
- * 입자 수는 지금의 단계에 있는 값만 받는다. 돌려주는 객체는 늘 새것이다.
+ * 입자 수를 읽는 법은 `savedCount`. 돌려주는 객체는 늘 새것이다.
  */
 export function parseSettings(raw: string | null): Settings {
   let value: unknown = null
@@ -83,9 +105,10 @@ export function parseSettings(raw: string | null): Settings {
   const saved = asRecord(value)
   const shape = asRecord(saved.shape)
   const base = DEFAULT_SETTINGS
+  const mode = oneOf<UpdateMode>(saved.mode, ['cpu', 'gpu'], base.mode)
   return {
     preset: oneOf(saved.preset, PRESETS, base.preset),
-    count: oneOf<number>(saved.count, COUNT_STEPS, base.count),
+    count: savedCount(saved.count, mode, base.count),
     brightness: numberIn(saved.brightness, MIN_BRIGHTNESS, MAX_BRIGHTNESS, base.brightness),
     speed: numberIn(saved.speed, MIN_SPEED, MAX_SPEED, base.speed),
     shape: {
@@ -98,7 +121,8 @@ export function parseSettings(raw: string | null): Settings {
       twist: numberIn(shape.twist, MIN_TWIST, MAX_TWIST, base.shape.twist),
     },
     lens: typeof saved.lens === 'boolean' ? saved.lens : base.lens,
-    mode: oneOf<UpdateMode>(saved.mode, ['cpu', 'gpu'], base.mode),
+    mode,
+    colorDepth: oneOf<ColorDepth>(saved.colorDepth, [8, 16], base.colorDepth),
   }
 }
 
