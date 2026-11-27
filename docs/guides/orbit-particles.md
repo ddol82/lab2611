@@ -19,6 +19,7 @@
 11. [소스 읽는 순서](#11-소스-읽는-순서)
 12. [값을 바꾸고 싶을 때](#12-값을-바꾸고-싶을-때)
 13. [용어](#13-용어)
+14. [참고 자료](#14-참고-자료)
 
 ## 1. 한눈에 보기
 
@@ -413,3 +414,48 @@ JS 는 GPU 에 일을 시키고 바로 돌아오므로 "그리기"가 짧아도 
 | 스크린 혼합     | 겹칠수록 밝아지되 1 을 넘지 않게 섞는 방법               |
 | 원근 투영       | 먼 것이 작게 보이도록 3차원을 화면에 옮기기              |
 | 아인슈타인 고리 | 렌즈의 정확히 뒤에 있는 빛이 만드는 둥근 고리            |
+
+## 14. 참고 자료
+
+이 실험의 식과 방법이 원래 어디에서 온 것인지 정리했다. **만들 때 이 자료를 펴 놓고 구현한 것은 아니다.** 널리 알려진 식을 AI(Claude)가 학습한 지식으로 구현했고, 2026-11-27 에 아래 자료를 찾아 대조했다.
+
+괄호 안은 확인한 범위다.
+
+- **원문 확인:** 자료의 본문이나 코드를 읽고 대조했다.
+- **서지 확인:** 제목, 학술지, 쪽수 같은 목록 정보와 검색 결과의 요약만 확인했다. 본문은 읽지 않았다.
+
+### 궤도와 은하
+
+- **케플러 제3법칙** (4장, `angularSpeed`)
+  [NASA, Orbits and Kepler's Laws](https://science.nasa.gov/solar-system/orbits-and-keplers-laws). 케플러가 1619년에 발표한 "주기의 제곱은 궤도 긴 반지름의 세제곱에 비례한다"이다. 원 궤도에서는 `각속도² × 거리³ = 일정` 과 같다. (검색 결과의 설명으로 확인)
+- **헌퀴스트 분포** (5장, 팽대부)
+  L. Hernquist, "An Analytical Model for Spherical Galaxies and Bulges", [_ApJ_ 356, 359–364 (1990)](https://ui.adsabs.harvard.edu/abs/1990ApJ...356..359H/abstract). (서지 확인)
+  식 `밀도 ∝ 1 ÷ (r (r + a)³)` 은 이 모델을 다시 적은 S. Tremaine 외, "A Family of Models for Spherical Stellar Systems", [_AJ_ 107, 634 (1994)](https://arxiv.org/abs/astro-ph/9309044) 의 식 (2)와 대조했다. (원문 확인)
+- **지수 원반** (5장, 은하 원반)
+  K. C. Freeman, "On the Disks of Spiral and S0 Galaxies", [_ApJ_ 160, 811 (1970)](https://ui.adsabs.harvard.edu/abs/1970ApJ...160..811F/abstract). 원반의 밝기가 거리에 따라 지수적으로 줄어드는 것을 정리한 논문이다. 난수 두 개로 거리를 뽑는 식은 그 분포에서 확률 계산으로 얻은 것이다. (서지 확인)
+- **밀도파 이론** (6장, 나선팔)
+  C. C. Lin, F. H. Shu, "On the Spiral Structure of Disk Galaxies", [_ApJ_ 140, 646 (1964)](https://ui.adsabs.harvard.edu/abs/1964ApJ...140..646L/abstract). 나선팔을 감기지 않는 밀도의 물결로 설명한다. (서지 확인)
+  A. J. Kalnajs, "Spiral Structure Viewed as a Density Wave", [_Proc. Astron. Soc. Australia_ 2, 174–177 (1973)](https://doi.org/10.1017/S1323358000013461). 타원의 방향이 거리에 따라 조금씩 돌아가 팔이 생기는 그림은 이 논문과 함께 소개되곤 한다. (서지 확인)
+- **타원을 비틀어 나선 은하 그리기** (6장)
+  Ingo Berg, [Rendering a Galaxy with the density wave theory](https://beltoforion.de/en/spiral_galaxy_renderer) 와 [공개 코드](https://github.com/beltoforion/Galaxy-Renderer)(BSD-2-Clause). 같은 발상을 설명하는 해설이다. 페이지 본문은 은하 중심을 타원의 초점이라고 적었지만, 코드는 **중심이 같은 타원**을 쓴다. 이 실험도 중심이 같은 타원이다. 다만 그 코드는 긴 축을 거리에 비례해 돌리고, 이 실험은 거리의 로그에 비례해 돌린다(로그 나선). 코드를 가져오지는 않았다. (원문 확인)
+
+### 중력 렌즈
+
+- R. Narayan, M. Bartelmann, [Lectures on Gravitational Lensing](https://arxiv.org/abs/astro-ph/9606001) 2.1.5절. 렌즈 방정식(식 23), 두 상의 자리(식 24), 상 하나의 밝기 배율(식 27)이 `lens.ts` 와 같다. 배율의 상한(`MAX_MAGNIFICATION`)은 화면을 위해 더한 것이다. (원문 확인)
+- A. Einstein, "Lens-Like Action of a Star by the Deviation of Light in the Gravitational Field", [_Science_ 84, 506 (1936)](https://ui.adsabs.harvard.edu/abs/1936Sci....84..506E/abstract). 별이 렌즈처럼 작용해 빛의 고리가 보이는 현상을 다룬 글이다. (서지 확인)
+- B. Paczyński, "Gravitational Microlensing by the Galactic Halo", [_ApJ_ 304, 1 (1986)](https://ui.adsabs.harvard.edu/abs/1986ApJ...304....1P/abstract). 은하 헤일로에 있을지 모를 무거운 천체가 일으키는 작은 중력 렌즈(미시 중력 렌즈)를 다룬 논문이다. (서지 확인)
+
+### 코드와 그래픽
+
+- **난수 `mulberry32`** (5장, `orbit.ts`)
+  Tommy Ettinger 의 [C 원본](https://gist.github.com/tommyettinger/46a874533244883189143505d203312c)(2017, CC0 로 공개)이 원래 코드다. 이 실험의 것은 [bryc 의 PRNG 모음](https://github.com/bryc/code/blob/master/jshash/PRNGs.md)(public domain)에 실린 JavaScript 이식과 쓰는 방식만 조금 다르고, 시드 5개로 뽑은 값 100만 개가 모두 같았다. 만든 이는 이 난수가 32비트 값의 3분의 1가량을 만들지 못한다고 밝혔다. 입자를 뿌리는 데는 문제없지만 통계나 보안에는 쓰지 않는다. (원문 확인)
+- **스크린 혼합** (8장)
+  W3C, [Compositing and Blending Level 1](https://www.w3.org/TR/compositing-1/) 10.1.3절. (문서 확인. 식은 페이지 요약으로 확인)
+- **카메라 행렬** (8장, `camera.ts`)
+  Khronos OpenGL 2.1 참조 문서의 [gluPerspective](https://registry.khronos.org/OpenGL-Refpages/gl2.1/xhtml/gluPerspective.xml), [gluLookAt](https://registry.khronos.org/OpenGL-Refpages/gl2.1/xhtml/gluLookAt.xml). 같은 행렬을 직접 계산한다. (원문 확인)
+- **GPU 시간 재기** (10장, `gpuTimer.ts`)
+  Khronos, [EXT_disjoint_timer_query_webgl2 명세](https://registry.khronos.org/webgl/extensions/EXT_disjoint_timer_query_webgl2/). (원문 확인)
+
+### 문헌에서 가져오지 않은 값
+
+팽대부의 비율과 크기, 원반의 두께, 팔이 도는 속도, 블랙홀의 크기, 중심 빛의 식과 색, 점의 밝기는 **화면을 보며 정한 값**이다. 천문 관측값이 아니다.
