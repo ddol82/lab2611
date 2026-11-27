@@ -3,6 +3,8 @@
 Canvas / WebGL / 게임 등 웹 실험을 모아두는 실험실 사이트입니다.
 실험마다 폴더 하나를 추가하면 목록과 주소가 자동으로 생깁니다.
 
+**바로 열어 보기:** <https://ddol82.github.io/lab2611/>
+
 **스택:** Vite · React · TypeScript · react-router
 
 ## 실행
@@ -15,6 +17,11 @@ npm run dev     # http://localhost:5173
 npm run build   # 타입 체크 + 프로덕션 빌드
 npm run check   # 린트, 서식, 실험별 계산 검증, 빌드를 한 번에
 ```
+
+## 배포
+
+`main` 에 push 하면 GitHub Actions([pages.yml](.github/workflows/pages.yml))가 `npm run check` 를 실행하고, 통과하면 GitHub Pages 에 배포합니다.
+사이트는 `/lab2611/` 아래에 놓이므로 배포할 때만 기준 경로를 붙여 빌드합니다. 로컬 개발 주소는 그대로입니다.
 
 ## 실험
 
