@@ -121,20 +121,20 @@ const PARTICLE_UNIFORMS = [
  * 공전 파티클을 WebGL2 로 그린다. 위치를 어디서 갱신하느냐에 따라 두 방식이 있다(`setMode`):
  * - GPU: 궤도 요소(입자당 4 float)를 한 번 올려 두고, 정점 셰이더가 시간으로 위치를 계산한다. 프레임마다 JS 가 하는 일은 uniform 몇 개를 넘기고 그리기를 몇 번 부르는 것뿐이다.
  * - CPU: JS 가 매 프레임 모든 위치를 계산해서(`writePositions`) `bufferSubData` 로 올린다.
- * 버퍼는 최대 입자 수(`capacity`)만큼 한 번만 잡고, 입자 수를 바꾸면 앞쪽 N개만 그린다(버퍼를 다시 만들지 않는다).
+ * 버퍼는 그 방식의 최대 입자 수(`capacities`)만큼 한 번만 잡고, 입자 수를 바꾸면 앞쪽 N개만 그린다(버퍼를 다시 만들지 않는다).
  * 방식을 바꾸면 쓰지 않는 쪽의 자원은 해제한다.
  */
 export class OrbitRenderer {
-  readonly capacity: number
+  private readonly capacities: Readonly<Record<UpdateMode, number>>
   private readonly gl: WebGL2RenderingContext
   private readonly hole: Program
   private readonly core: Program
   private current: { mode: UpdateMode; resources: ModeResources } | null = null
   private currentPreset: Preset = DEFAULT_PRESET
 
-  constructor(gl: WebGL2RenderingContext, capacity: number) {
+  constructor(gl: WebGL2RenderingContext, capacities: Readonly<Record<UpdateMode, number>>) {
     this.gl = gl
-    this.capacity = capacity
+    this.capacities = capacities
     this.hole = link(gl, HOLE_VERTEX, HOLE_FRAGMENT, ['uHole', 'uAspect'])
     this.core = link(gl, CORE_VERTEX, CORE_FRAGMENT, ['uCore', 'uAspect'])
   }
@@ -165,7 +165,8 @@ export class OrbitRenderer {
   }
 
   private buildGpu(): ModeResources {
-    const { gl, capacity } = this
+    const { gl } = this
+    const capacity = this.capacities.gpu
     const program = link(gl, particleVertexSource('gpu'), PARTICLE_FRAGMENT, PARTICLE_UNIFORMS)
     const vao = gl.createVertexArray()
     const orbitBuffer = gl.createBuffer()
@@ -185,7 +186,8 @@ export class OrbitRenderer {
   }
 
   private buildCpu(): ModeResources {
-    const { gl, capacity } = this
+    const { gl } = this
+    const capacity = this.capacities.cpu
     const program = link(gl, particleVertexSource('cpu'), PARTICLE_FRAGMENT, PARTICLE_UNIFORMS)
     const vao = gl.createVertexArray()
     const orbits = makeOrbits(capacity, undefined, this.currentPreset)
@@ -234,7 +236,7 @@ export class OrbitRenderer {
     const active = this.current
     if (active === null) throw new Error('방식이 정해지지 않았어요. setMode 를 먼저 불러요.')
     const { resources } = active
-    const count = Math.min(params.count, this.capacity)
+    const count = Math.min(params.count, this.capacities[active.mode])
     const spiral = activeSpiral(this.currentPreset, params.shape)
 
     let computeMs = 0
