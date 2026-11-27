@@ -1,7 +1,7 @@
 import type { Mat4 } from './camera.ts'
 import { CORE_OVER_HOLE, coreRadius, innerSoftening } from './core.ts'
 import { holeRadius, holeScreen } from './hole.ts'
-import type { UpdateMode } from './metrics.ts'
+import { usableDepth, type ColorDepth, type UpdateMode } from './metrics.ts'
 import {
   DEFAULT_PRESET,
   GRAVITY,
@@ -14,6 +14,8 @@ import {
   type SpiralShape,
 } from './orbit.ts'
 import {
+  COPY_FRAGMENT,
+  COPY_VERTEX,
   CORE_FRAGMENT,
   CORE_VERTEX,
   HOLE_FRAGMENT,
@@ -40,6 +42,8 @@ export interface RenderParams {
   lens: boolean
   /** 나선팔 모양. 나선 은하 프리셋에서만 쓴다 */
   shape: SpiralShape
+  /** 겹쳐 그리는 버퍼의 색 정밀도. 16비트를 지원하지 않으면 8비트로 그린다 */
+  colorDepth: ColorDepth
 }
 
 /** 한 프레임에 JS 가 쓴 시간(ms). GPU 가 쓴 시간은 `GpuTimer` 가 따로 잰다 */
@@ -89,6 +93,49 @@ function link(
   return { program, shaders: [vs, fs], uniforms }
 }
 
+/** 화면에 옮기기 전에 겹쳐 그리는 16비트 소수(RGBA16F) 버퍼 */
+interface Target {
+  texture: WebGLTexture
+  framebuffer: WebGLFramebuffer
+  width: number
+  height: number
+}
+
+function deleteTarget(gl: WebGL2RenderingContext, target: Target): void {
+  gl.deleteFramebuffer(target.framebuffer)
+  gl.deleteTexture(target.texture)
+}
+
+/** 16비트 버퍼를 만든다. 그릴 수 있는 버퍼가 되지 않으면 만든 것을 지우고 null */
+function createTarget(gl: WebGL2RenderingContext, width: number, height: number): Target | null {
+  const texture = gl.createTexture()
+  gl.bindTexture(gl.TEXTURE_2D, texture)
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA16F, width, height)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+  const framebuffer = gl.createFramebuffer()
+  gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer)
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0)
+  const complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+  gl.bindTexture(gl.TEXTURE_2D, null)
+  const target = { texture, framebuffer, width, height }
+  if (complete) return target
+  deleteTarget(gl, target)
+  return null
+}
+
+/** 16비트 버퍼에 그릴 수 있는지: 확장을 켜고 작은 버퍼를 실제로 만들어 본다 */
+function canRenderHalfFloat(gl: WebGL2RenderingContext): boolean {
+  const extension =
+    gl.getExtension('EXT_color_buffer_float') ?? gl.getExtension('EXT_color_buffer_half_float')
+  if (!extension) return false
+  const probe = createTarget(gl, 1, 1)
+  if (probe === null) return false
+  deleteTarget(gl, probe)
+  return true
+}
+
 /** 방식 하나가 쓰는 GPU·JS 자원 */
 interface ModeResources {
   program: Program
@@ -123,12 +170,18 @@ const PARTICLE_UNIFORMS = [
  * - CPU: JS 가 매 프레임 모든 위치를 계산해서(`writePositions`) `bufferSubData` 로 올린다.
  * 버퍼는 그 방식의 최대 입자 수(`capacities`)만큼 한 번만 잡고, 입자 수를 바꾸면 앞쪽 N개만 그린다(버퍼를 다시 만들지 않는다).
  * 방식을 바꾸면 쓰지 않는 쪽의 자원은 해제한다.
+ * 색 정밀도가 16비트면 화면 크기의 16비트 버퍼에 겹쳐 그린 다음 화면에 옮기고, 8비트면 화면에 바로 그린다.
  */
 export class OrbitRenderer {
+  /** 이 브라우저와 GPU 가 16비트 버퍼에 그릴 수 있는지 */
+  readonly supportsHighPrecision: boolean
   private readonly capacities: Readonly<Record<UpdateMode, number>>
   private readonly gl: WebGL2RenderingContext
   private readonly hole: Program
   private readonly core: Program
+  private readonly copy: Program
+  /** 16비트로 그리는 동안에만 있는 버퍼. 화면 크기가 바뀌면 다시 만든다 */
+  private target: Target | null = null
   private current: { mode: UpdateMode; resources: ModeResources } | null = null
   private currentPreset: Preset = DEFAULT_PRESET
 
@@ -137,6 +190,8 @@ export class OrbitRenderer {
     this.capacities = capacities
     this.hole = link(gl, HOLE_VERTEX, HOLE_FRAGMENT, ['uHole', 'uAspect'])
     this.core = link(gl, CORE_VERTEX, CORE_FRAGMENT, ['uCore', 'uAspect'])
+    this.copy = link(gl, COPY_VERTEX, COPY_FRAGMENT, []) // uImage 는 기본값인 0번 텍스처 자리
+    this.supportsHighPrecision = canRenderHalfFloat(gl)
   }
 
   get mode(): UpdateMode | null {
@@ -257,6 +312,8 @@ export class OrbitRenderer {
     }
 
     const d0 = performance.now()
+    const target = this.prepareTarget(params.colorDepth, params.width, params.height)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target?.framebuffer ?? null)
     gl.viewport(0, 0, params.width, params.height)
     gl.clearColor(0.03, 0.04, 0.06, 1)
     gl.clear(gl.COLOR_BUFFER_BIT)
@@ -304,8 +361,37 @@ export class OrbitRenderer {
     // 렌즈를 켜면 입자 하나를 두 상으로 그리므로 점이 두 배다
     gl.drawArraysInstanced(gl.POINTS, 0, count, params.lens ? 2 : 1)
     gl.bindVertexArray(null)
+    if (target !== null) this.copyToCanvas(target)
     const drawMs = performance.now() - d0 // 위쪽 CPU 갱신 시간은 포함하지 않는다
     return { computeMs, uploadMs, drawMs }
+  }
+
+  /** 이번 프레임에 쓸 16비트 버퍼를 갖춘다. 8비트로 그리거나 크기가 바뀌었으면 있던 것을 해제한다 */
+  private prepareTarget(depth: ColorDepth, width: number, height: number): Target | null {
+    const wanted = usableDepth(depth, this.supportsHighPrecision) === 16 && width > 0 && height > 0
+    const current = this.target
+    if (current !== null && (!wanted || current.width !== width || current.height !== height)) {
+      this.releaseTarget()
+    }
+    if (wanted && this.target === null) this.target = createTarget(this.gl, width, height)
+    return this.target
+  }
+
+  /** 16비트 버퍼의 그림을 화면에 옮긴다. 섞지 않고 그대로 덮는다 */
+  private copyToCanvas(target: Target): void {
+    const { gl } = this
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    gl.disable(gl.BLEND)
+    gl.useProgram(this.copy.program)
+    gl.bindTexture(gl.TEXTURE_2D, target.texture)
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
+    gl.bindTexture(gl.TEXTURE_2D, null) // 다음 프레임에 이 버퍼에 그릴 때 읽는 자리에 남아 있지 않게
+  }
+
+  private releaseTarget(): void {
+    if (this.target === null) return
+    deleteTarget(this.gl, this.target)
+    this.target = null
   }
 
   /** 중심 빛이 있는 프리셋이면 원점에 빛 한 겹을 스크린 혼합으로 그린다(입자와의 순서는 결과에 상관없다) */
@@ -334,7 +420,8 @@ export class OrbitRenderer {
   dispose(): void {
     const { gl } = this
     this.releaseMode()
-    for (const { program, shaders } of [this.hole, this.core]) {
+    this.releaseTarget()
+    for (const { program, shaders } of [this.hole, this.core, this.copy]) {
       gl.deleteProgram(program)
       for (const shader of shaders) gl.deleteShader(shader)
     }

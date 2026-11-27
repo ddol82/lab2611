@@ -1,4 +1,10 @@
-import { COUNT_STEPS, DEFAULT_COUNT_INDEX, MAX_COUNT, type UpdateMode } from './metrics.ts'
+import {
+  COUNT_STEPS,
+  DEFAULT_COUNT_INDEX,
+  MAX_COUNT,
+  type ColorDepth,
+  type UpdateMode,
+} from './metrics.ts'
 import {
   DEFAULT_PRESET,
   DEFAULT_SPEED,
@@ -16,6 +22,8 @@ import {
 
 /** 기본 갱신 방식 */
 export const DEFAULT_MODE: UpdateMode = 'gpu'
+/** 기본 색 정밀도. 16비트를 지원하지 않는 곳에서는 8비트로 그린다(`usableDepth`) */
+export const DEFAULT_COLOR_DEPTH: ColorDepth = 16
 /** 입자 밝기 막대의 범위, 단계, 기본값 */
 export const MIN_BRIGHTNESS = 0.2
 export const MAX_BRIGHTNESS = 2
@@ -31,6 +39,8 @@ export interface Settings {
   shape: SpiralShape
   lens: boolean
   mode: UpdateMode
+  /** 고른 색 정밀도. 지원하지 않아 8비트로 그리더라도 고른 값은 그대로 둔다 */
+  colorDepth: ColorDepth
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -41,6 +51,7 @@ export const DEFAULT_SETTINGS: Settings = {
   shape: DEFAULT_SPIRAL,
   lens: false,
   mode: DEFAULT_MODE,
+  colorDepth: DEFAULT_COLOR_DEPTH,
 }
 
 export const STORAGE_KEY = 'lab2611:orbit-particles:settings'
@@ -100,6 +111,7 @@ export function parseSettings(raw: string | null): Settings {
     },
     lens: typeof saved.lens === 'boolean' ? saved.lens : base.lens,
     mode,
+    colorDepth: oneOf<ColorDepth>(saved.colorDepth, [8, 16], base.colorDepth),
   }
 }
 

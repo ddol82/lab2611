@@ -25,7 +25,10 @@ import {
   limitNotice,
   maxCountIndex,
   particleSummary,
+  screenBufferBytes,
   spiralSummary,
+  usableDepth,
+  type ColorDepth,
   type UpdateMode,
 } from './metrics.ts'
 import {
@@ -77,6 +80,8 @@ const MAX_FRAME_MS = 500
 const REDUCED_MOTION_SCALE = 0.25
 
 const MODE_LABEL: Record<UpdateMode, string> = { cpu: 'CPU 갱신', gpu: 'GPU 갱신' }
+/** 16비트를 지원하지 않을 때 색 정밀도 버튼 아래에 보이는 안내 */
+const DEPTH_UNSUPPORTED = '이 브라우저는 16비트를 지원하지 않아요.'
 /** 프리셋 이름(번호는 프리셋 칸의 번호와 같다) */
 const PRESET_LABEL: Record<Preset, string> = {
   disk: '1 · 원반',
@@ -177,6 +182,11 @@ export default function OrbitParticles() {
   const [speed, setSpeed] = useState(saved.speed)
   // 중력 렌즈(기본은 꺼짐): 켜면 입자를 두 배로 그린다
   const [lens, setLens] = useState(saved.lens)
+  // 고른 색 정밀도. 16비트를 지원하지 않으면 8비트로 그리지만 고른 값은 그대로 저장한다
+  const [colorDepth, setColorDepth] = useState<ColorDepth>(saved.colorDepth)
+  // 지원 여부는 렌더러를 만들어 봐야 안다
+  const [highSupported, setHighSupported] = useState(true)
+  const shownDepth = usableDepth(colorDepth, highSupported)
   // 나선팔 모양(나선 은하 프리셋에서만 쓰고, 그때만 타원 구역이 보인다)
   const [shape, setShape] = useState<SpiralShape>(saved.shape)
   const count: number = COUNT_STEPS[countIndex]
@@ -186,14 +196,15 @@ export default function OrbitParticles() {
   const rendererRef = useRef<OrbitRenderer | null>(null)
   const camera = useRef<OrbitCamera>(DEFAULT_CAMERA)
   // 프레임 루프는 렌더가 아니라 이 ref 로 최신 설정을 읽는다
-  const settings = useRef({ mode, preset, count, brightness, speed, lens, shape })
+  const settings = useRef({ mode, preset, count, brightness, speed, lens, shape, colorDepth })
   useEffect(() => {
-    settings.current = { mode, preset, count, brightness, speed, lens, shape }
+    settings.current = { mode, preset, count, brightness, speed, lens, shape, colorDepth }
   })
   // 옵션 값이 바뀔 때마다 저장한다
   useEffect(() => {
-    saveSettings(browserStorage(), { preset, count, brightness, speed, shape, lens, mode })
-  }, [preset, count, brightness, speed, shape, lens, mode])
+    const values = { preset, count, brightness, speed, shape, lens, mode, colorDepth }
+    saveSettings(browserStorage(), values)
+  }, [preset, count, brightness, speed, shape, lens, mode, colorDepth])
   useEffect(() => {
     if (!limitShown) return
     // 캡처 단계에서 듣는다: 다른 곳에서 전파를 막아도 안내는 지워진다
@@ -235,6 +246,12 @@ export default function OrbitParticles() {
   function changeLens(next: boolean) {
     if (next === lens) return
     setLens(next)
+    clearStats()
+  }
+
+  function changeDepth(next: ColorDepth) {
+    if (next === colorDepth) return
+    setColorDepth(next)
     clearStats()
   }
 
@@ -281,6 +298,7 @@ export default function OrbitParticles() {
     changePreset(DEFAULT_SETTINGS.preset)
     // 기본값은 방식 버튼의 보정(낮추기와 강조) 없이 개수와 방식을 바로 되돌린다
     applyMode(DEFAULT_SETTINGS.mode, DEFAULT_SETTINGS.count)
+    changeDepth(DEFAULT_SETTINGS.colorDepth)
     setBrightness(DEFAULT_SETTINGS.brightness)
     setSpeed(DEFAULT_SETTINGS.speed)
     setShape(DEFAULT_SETTINGS.shape)
@@ -300,6 +318,9 @@ export default function OrbitParticles() {
     renderer.setPreset(settings.current.preset)
     renderer.setMode(settings.current.mode)
     rendererRef.current = renderer
+    setHighSupported(renderer.supportsHighPrecision)
+    /** 지금 실제로 그리는 색 정밀도 */
+    const depth = () => usableDepth(settings.current.colorDepth, renderer.supportsHighPrecision)
     const timer = new GpuTimer(gl)
     gpuSupported.current = timer.supported
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -315,6 +336,7 @@ export default function OrbitParticles() {
       pointScale: POINT_SIZE_PX * DEFAULT_CAMERA.distance * (window.devicePixelRatio || 1),
       lens,
       shape: settings.current.shape,
+      colorDepth: depth(),
     })
 
     /** 측정값을 화면에 쓴다 */
@@ -347,6 +369,7 @@ export default function OrbitParticles() {
         'gpuBuffer',
         `${formatBytes(gpuBytes)} (사용 ${formatBytes((gpuBytes * n) / capacity)})`,
       )
+      write('screenBuffer', formatBytes(screenBufferBytes(depth(), canvas.width, canvas.height)))
       write('size', `${canvas.width}×${canvas.height}`)
       write(
         'points',
@@ -366,7 +389,7 @@ export default function OrbitParticles() {
 
       const { count: n, brightness: b, lens: l } = settings.current
       timer.begin()
-      const timings = renderer.render(params(simTime, n, intensityFor(n) * b, l))
+      const timings = renderer.render(params(simTime, n, intensityFor(n, depth()) * b, l))
       timer.end()
       timer.poll()
       gpuMs.current = timer.last
@@ -595,6 +618,30 @@ export default function OrbitParticles() {
                   ))}
                 </div>
               </div>
+              <div className={styles.modes} role="group" aria-label="색 정밀도">
+                <span>색 정밀도</span>
+                <div className={styles.modeButtons}>
+                  {([8, 16] as const).map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      className={`${styles.mode} ${d === shownDepth ? styles.modeSelected : ''}`}
+                      aria-pressed={d === shownDepth}
+                      aria-describedby={d === 16 && !highSupported ? 'orbit-depth-note' : undefined}
+                      disabled={d === 16 && !highSupported}
+                      data-testid={`depth-${d}`}
+                      onClick={() => changeDepth(d)}
+                    >
+                      {d}비트
+                    </button>
+                  ))}
+                </div>
+                {!highSupported && (
+                  <p id="orbit-depth-note" className={styles.notice} data-testid="depth-note">
+                    {DEPTH_UNSUPPORTED}
+                  </p>
+                )}
+              </div>
               <button
                 type="button"
                 className={styles.button}
@@ -782,6 +829,12 @@ export default function OrbitParticles() {
                     <dd ref={slot('gpuBuffer')}>-</dd>
                   </div>
                   <div>
+                    <dt>화면 버퍼 (추가)</dt>
+                    <dd ref={slot('screenBuffer')} data-testid="metric-screen">
+                      -
+                    </dd>
+                  </div>
+                  <div>
                     <dt>해상도</dt>
                     <dd ref={slot('size')}>-</dd>
                   </div>
@@ -794,7 +847,8 @@ export default function OrbitParticles() {
                 </dl>
                 <p className={styles.note}>
                   JS 시간은 명령을 넣는 시간일 뿐이라 GPU 가 실제로 쓴 시간(GPU 시간)과 다릅니다.
-                  메모리의 GPU 버퍼는 개수로 계산한 값이고, JS 힙은 Chrome 에서만 보입니다.
+                  메모리의 GPU 버퍼는 개수로, 화면 버퍼는 해상도로 계산한 값이고, JS 힙은 Chrome
+                  에서만 보입니다.
                 </p>
               </aside>
             )}

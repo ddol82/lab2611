@@ -334,6 +334,12 @@
   border-color: var(--accent);
 }
 
+.mode:disabled {
+  border-color: var(--border);
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .modeSelected {
   border-color: var(--accent);
   color: var(--accent);
