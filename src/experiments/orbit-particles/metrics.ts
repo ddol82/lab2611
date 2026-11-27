@@ -79,11 +79,37 @@ export function jsBufferBytes(mode: UpdateMode, capacity: number): number {
 }
 
 /**
- * 입자 한 개의 밝기 배율(0~1). 입자는 겹쳐 그려서 개수가 늘수록 전체가 하얗게 되므로,
- * 개수의 제곱근에 반비례해 낮춘다. 개수와 상관없이 비슷한 밝기로 보이고 눈이 편하다.
+ * 색 정밀도: 입자를 겹쳐 그리는 화면 버퍼가 색 하나에 쓰는 비트 수. 8 은 화면에 바로 그리고,
+ * 16 은 더 정밀한 버퍼(16비트 소수)에 그린 다음 화면에 옮긴다(`renderer.ts`)
  */
-export function intensityFor(count: number): number {
+export type ColorDepth = 8 | 16
+
+/** 실제로 쓰는 정밀도: 16비트를 지원하지 않으면 고른 값과 상관없이 8비트 */
+export function usableDepth(chosen: ColorDepth, highSupported: boolean): ColorDepth {
+  return highSupported ? chosen : 8
+}
+
+/** 화면에 바로 그리는 것 말고 더 잡는 화면 버퍼의 바이트. 16비트는 화소마다 4색 × 2바이트 */
+export function screenBufferBytes(depth: ColorDepth, width: number, height: number): number {
+  return depth === 16 ? width * height * 8 : 0
+}
+
+/** 16비트에서 이 개수(`COUNT_STEPS` 에 있는 값)를 넘으면 점의 밝기를 개수에 반비례시켜 빛의 총량을 그대로 둔다 */
+export const STEADY_LIGHT_COUNT = 200000
+
+/** 개수의 제곱근에 반비례하는 밝기(0.02 ~ 1). 빛의 총량은 개수의 제곱근을 따라 늘어난다 */
+function squareRootIntensity(count: number): number {
   return Math.min(1, Math.max(0.02, 0.75 * Math.sqrt(10000 / Math.max(1, count))))
+}
+
+/**
+ * 입자 한 개의 밝기 배율(0~1). 입자는 겹쳐 그려서 개수가 늘수록 전체가 하얗게 되므로 개수에 따라 낮춘다.
+ * - 8비트: 개수의 제곱근에 반비례. 많이 그리면 화면이 점점 밝아지지만, 점이 이보다 어두우면 8비트에서는 색이 깨진다.
+ * - 16비트: `STEADY_LIGHT_COUNT` 까지는 8비트와 같고, 그 위로는 개수에 반비례해서 더 밝아지지 않는다(하한 없음).
+ */
+export function intensityFor(count: number, depth: ColorDepth): number {
+  if (depth === 8 || count <= STEADY_LIGHT_COUNT) return squareRootIntensity(count)
+  return (squareRootIntensity(STEADY_LIGHT_COUNT) * STEADY_LIGHT_COUNT) / count
 }
 
 /** 오름차순으로 정렬된 값에서 p(0~1) 번째 값. 순위 사이는 선형으로 잇는다. 비어 있으면 NaN */

@@ -51,6 +51,7 @@ import {
   MAX_COUNT,
   MODE_SWITCH_COUNT,
   RingStats,
+  STEADY_LIGHT_COUNT,
   countAfterModeSwitch,
   countIndexOf,
   countLabel,
@@ -65,7 +66,9 @@ import {
   maxCountIndex,
   particleSummary,
   percentile,
+  screenBufferBytes,
   spiralSummary,
+  usableDepth,
 } from './metrics.ts'
 import { rangeFraction } from './slider.ts'
 import {
@@ -111,6 +114,7 @@ import {
 import { sectionAfterPresetChange, toggleSection } from './panels.ts'
 import {
   DEFAULT_BRIGHTNESS,
+  DEFAULT_COLOR_DEPTH,
   DEFAULT_MODE,
   DEFAULT_SETTINGS,
   MAX_BRIGHTNESS,
@@ -1373,15 +1377,54 @@ check(
 )
 
 check('metrics: 입자 하나의 밝기는 개수가 늘수록 줄고(전체 밝기가 폭발하지 않게), 0~1 안', () => {
-  let previous = Infinity
-  for (const count of COUNT_STEPS) {
-    const v = intensityFor(count)
-    assert(v > 0 && v <= 1, `${count}개 밝기 ${v}`)
-    assert(v <= previous, `${count}개: 개수가 늘면 같거나 줄어야 함`)
-    previous = v
+  for (const depth of [8, 16] as const) {
+    let previous = Infinity
+    for (const count of COUNT_STEPS) {
+      const v = intensityFor(count, depth)
+      assert(v > 0 && v <= 1, `${depth}비트 ${count}개 밝기 ${v}`)
+      assert(v <= previous, `${depth}비트 ${count}개: 개수가 늘면 같거나 줄어야 함`)
+      previous = v
+    }
+    assert(
+      intensityFor(1_000_000, depth) < intensityFor(50_000, depth) / 2,
+      `${depth}비트: 100만 개는 5만 개의 절반보다 어두움`,
+    )
   }
-  assert(intensityFor(1_000_000) < intensityFor(50_000) / 2, '100만 개는 5만 개의 절반보다 어두움')
+  near(intensityFor(40_000, 8), intensityFor(10_000, 8) / 2, 1e-12, '8비트는 제곱근에 반비례')
 })
+
+check(
+  'metrics: 16비트의 밝기는 STEADY_LIGHT_COUNT 까지 8비트와 같고, 그 위로는 개수에 반비례해 빛의 총량이 그대로',
+  () => {
+    assert(
+      (COUNT_STEPS as readonly number[]).includes(STEADY_LIGHT_COUNT),
+      '기준 개수가 단계에 있음',
+    )
+    const total = intensityFor(STEADY_LIGHT_COUNT, 8) * STEADY_LIGHT_COUNT
+    for (const count of COUNT_STEPS) {
+      if (count <= STEADY_LIGHT_COUNT) {
+        equal(intensityFor(count, 16), intensityFor(count, 8), `${count}개`)
+      } else {
+        near(intensityFor(count, 16) * count, total, 1e-6, `${count}개의 총량`)
+      }
+    }
+  },
+)
+
+check('metrics: 16비트를 지원하지 않으면 고른 값과 상관없이 8비트', () => {
+  equal(usableDepth(16, true), 16)
+  equal(usableDepth(8, true), 8)
+  equal(usableDepth(16, false), 8)
+  equal(usableDepth(8, false), 8)
+})
+
+check(
+  'metrics: 화면 버퍼 — 16비트는 화소당 8바이트를 더 쓰고, 8비트는 화면에 바로 그려서 더 쓰지 않음',
+  () => {
+    equal(screenBufferBytes(16, 1920, 1080), 16_588_800)
+    equal(screenBufferBytes(8, 1920, 1080), 0)
+  },
+)
 
 // ---- 펼치는 구역(성능 제외) ----
 check('panels: 입자·타원 구역은 많아야 하나만 펼쳐지고, 펼친 것을 다시 누르면 접힘', () => {
@@ -1421,6 +1464,7 @@ const CHANGED: Settings = {
   shape: { ellipticity: MAX_ELLIPTICITY, twist: MIN_TWIST },
   lens: true,
   mode: 'cpu',
+  colorDepth: 8,
 }
 
 check('settings: 기본값은 처음 화면의 값이고 각 막대의 범위 안', () => {
@@ -1431,6 +1475,8 @@ check('settings: 기본값은 처음 화면의 값이고 각 막대의 범위 �
   equal(json(DEFAULT_SETTINGS.shape), json(DEFAULT_SPIRAL))
   equal(DEFAULT_SETTINGS.lens, false)
   equal(DEFAULT_SETTINGS.mode, DEFAULT_MODE)
+  equal(DEFAULT_SETTINGS.colorDepth, DEFAULT_COLOR_DEPTH)
+  equal(DEFAULT_COLOR_DEPTH, 16, '지원하면 16비트로 시작')
   assert(
     MIN_BRIGHTNESS <= DEFAULT_BRIGHTNESS && DEFAULT_BRIGHTNESS <= MAX_BRIGHTNESS,
     '밝기 기본값',
@@ -1470,6 +1516,7 @@ check('settings: 항목마다 따로 검사해서 엉뚱한 항목만 기본값'
       shape: { ellipticity: 0.3, twist: 'tight' },
       lens: 'yes',
       mode: 'webgpu',
+      colorDepth: '8',
     }),
   )
   equal(broken.preset, DEFAULT_SETTINGS.preset, '모르는 프리셋')
@@ -1480,6 +1527,8 @@ check('settings: 항목마다 따로 검사해서 엉뚱한 항목만 기본값'
   equal(broken.shape.twist, DEFAULT_SETTINGS.shape.twist)
   equal(broken.lens, DEFAULT_SETTINGS.lens)
   equal(broken.mode, DEFAULT_SETTINGS.mode)
+  equal(broken.colorDepth, DEFAULT_SETTINGS.colorDepth, '글자로 적은 정밀도')
+  equal(parseSettings(json({ colorDepth: 32 })).colorDepth, DEFAULT_SETTINGS.colorDepth, '없는 값')
   const partial = parseSettings(json({ preset: 'galaxy', shape: 7 }))
   equal(partial.preset, 'galaxy')
   equal(partial.count, DEFAULT_SETTINGS.count, '없는 항목')
