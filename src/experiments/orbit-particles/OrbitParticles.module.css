@@ -112,9 +112,101 @@
   gap: 8px;
 }
 
-.slider input {
+/* 막대는 일부 구간만 다르게 칠하려고 직접 그린다(브라우저 기본 막대는 구간별 색을 정할 수 없다).
+   자리는 RangeSlider 가 --fill(채운 곳), --limit(고를 수 있는 끝)으로 넘긴다(0~1) */
+.range {
+  --thumb: 14px;
+  --track: #4a5379;
+  /* 손잡이 중심은 막대 양 끝에서 손잡이 반 개만큼 안쪽까지만 움직인다 */
+  --fill-at: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--fill));
+  --track-image: linear-gradient(
+    to right,
+    var(--accent) var(--fill-at),
+    var(--track) var(--fill-at)
+  );
+  -webkit-appearance: none;
+  appearance: none;
   width: 100%;
-  accent-color: var(--accent);
+  height: var(--thumb);
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+/* 고를 수 없는 구간(--limit 너머)은 빗금 */
+.range[data-limited] {
+  --limit-at: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--limit));
+  --track-image:
+    repeating-linear-gradient(135deg, var(--track) 0 2px, var(--panel) 2px 5px) right /
+      calc(100% - var(--limit-at)) 100% no-repeat,
+    linear-gradient(to right, var(--accent) var(--fill-at), var(--track) var(--fill-at));
+}
+
+.range::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--track-image);
+}
+
+.range::-moz-range-track {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--track-image);
+}
+
+.range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: var(--thumb);
+  height: var(--thumb);
+  margin-top: -4px; /* (6px − 손잡이 14px) ÷ 2: 막대 가운데에 맞춘다 */
+  background: var(--accent);
+  border: none;
+  border-radius: 50%;
+}
+
+.range::-moz-range-thumb {
+  width: var(--thumb);
+  height: var(--thumb);
+  background: var(--accent);
+  border: none;
+  border-radius: 50%;
+}
+
+/* 입자 수: 막대와 그 아래 안내를 한 묶음으로. 강조는 이 묶음의 뒤에 깔린다 */
+.countField {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* CPU 갱신의 한계를 넘기려 하면 보이는 안내. 비어 있어도 한 줄 자리를 차지해서 아래 막대가 밀리지 않는다 */
+.notice {
+  min-height: 1.2em;
+  margin: 0;
+  color: #f0b35a;
+  font-size: 0.8rem;
+  line-height: 1.2;
+}
+
+/* 방식을 바꾸며 입자 수를 낮췄을 때의 강조: --flash-hold 동안 그대로 보이고 --flash-fade 동안 사라진다 */
+.countFlash {
+  position: absolute;
+  inset: -6px -8px;
+  z-index: -1;
+  background: rgba(124, 156, 255, 0.16);
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  pointer-events: none;
+  animation: countFlashFade var(--flash-fade) linear var(--flash-hold) forwards;
+}
+
+@keyframes countFlashFade {
+  to {
+    opacity: 0;
+  }
 }
 
 .value {

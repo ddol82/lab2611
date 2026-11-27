@@ -1,13 +1,17 @@
 import type { SpiralShape } from './orbit.ts'
 
-/** 입자 수 슬라이더의 단계(슬라이더는 이 배열의 번호를 고른다): 1천부터 100만까지 1·2·5 간격 */
+/**
+ * 입자 수 슬라이더의 단계(슬라이더는 이 배열의 번호를 고른다): 1천부터 100만까지 1·2·5 간격, 그 위는 100만 간격으로 500만까지.
+ * 갱신 방식마다 고를 수 있는 한계는 `MAX_COUNT`
+ */
 export const COUNT_STEPS = [
-  1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000,
+  1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000, 2000000, 3000000, 4000000,
+  5000000,
 ] as const
 /** 기본 단계(10만 개) */
 export const DEFAULT_COUNT_INDEX = 6
 
-/** 입자 수를 짧은 글자로: 1천, 2천, …, 10만, …, 100만 */
+/** 입자 수를 짧은 글자로: 1천, 2천, …, 10만, …, 500만 */
 export function countLabel(count: number): string {
   if (count >= 10000) return `${count / 10000}만`
   if (count >= 1000) return `${count / 1000}천`
@@ -26,6 +30,43 @@ export function spiralSummary(shape: SpiralShape): string {
 
 /** 위치를 어디서 갱신하는가: CPU(JS 가 매 프레임 계산해서 올림) / GPU(정점 셰이더가 시간으로 계산) */
 export type UpdateMode = 'cpu' | 'gpu'
+
+/**
+ * 방식마다 고를 수 있는 가장 많은 입자 수(`COUNT_STEPS` 에 있는 값). 렌더러의 버퍼도 방식별로 이만큼 잡는다.
+ * CPU 갱신은 100만 개에서도 한 프레임에 100ms 안팎이 걸려서 그 위를 막는다
+ */
+export const MAX_COUNT: Readonly<Record<UpdateMode, number>> = { cpu: 1000000, gpu: 5000000 }
+/** 갱신 방식을 바꿀 때 이보다 많이 고른 상태면 이 개수로 낮춘다(`COUNT_STEPS` 에 있고 두 방식의 한계 안) */
+export const MODE_SWITCH_COUNT = 500000
+
+/** 개수가 슬라이더의 몇 번째 단계인지. 단계에 없으면 -1 */
+export function countIndexOf(count: number): number {
+  return (COUNT_STEPS as readonly number[]).indexOf(count)
+}
+
+/** 그 방식에서 고를 수 있는 마지막 단계의 번호 */
+export function maxCountIndex(mode: UpdateMode): number {
+  return countIndexOf(MAX_COUNT[mode])
+}
+
+/** 슬라이더에서 고른 단계 번호를 그 방식의 한계까지만 받는다. `blocked` 는 한계를 넘기려 했다는 뜻 */
+export function limitCountIndex(
+  mode: UpdateMode,
+  index: number,
+): { index: number; blocked: boolean } {
+  const max = maxCountIndex(mode)
+  return { index: Math.min(index, max), blocked: index > max }
+}
+
+/** 갱신 방식을 바꾼 뒤의 입자 수 */
+export function countAfterModeSwitch(count: number): number {
+  return Math.min(count, MODE_SWITCH_COUNT)
+}
+
+/** 한계를 넘기려 할 때 입자 수 막대 아래에 보이는 안내 */
+export function limitNotice(mode: UpdateMode): string {
+  return `${mode.toUpperCase()} 갱신은 ${countLabel(MAX_COUNT[mode])}개까지예요.`
+}
 
 /** GPU 쪽 버퍼가 입자 `capacity` 개에 차지하는 바이트. 두 방식 모두 입자당 4 float: GPU 갱신은 궤도 요소 4개, CPU 갱신은 위치 3개 + 반지름 1개 */
 export function gpuBufferBytes(_mode: UpdateMode, capacity: number): number {
