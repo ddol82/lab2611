@@ -22,10 +22,10 @@ import {
   type Big,
 } from './bigNumber.ts'
 import {
-  ATTACK_INTERVAL_NUMERATOR,
+  ATTACK_SPEED_BASE,
   attackIntervalSeconds,
   attackOf,
-  attackSpeedCoefOf,
+  attackSpeedOf,
   critChancePermille,
   critMultiplierPermille,
   expectedDamageOf,
@@ -69,7 +69,7 @@ import {
   formatBigParts,
   formatInternalParts,
   formatPermille,
-  formatSeconds,
+  formatSpeed,
 } from './format.ts'
 import {
   HOLD_CANCEL_DISTANCE_PX,
@@ -962,11 +962,11 @@ check('config: 공격속도 강화 — 관통 강화 바로 아래의 티어 없
     `최대 레벨 ${maxLevel}`,
   )
   assert(stat.ratio > 1, `배율 ${stat.ratio}`)
-  // 공격속도 계수는 정수로 계산하므로 레벨당 계수도 정수여야 한다
-  assert(perLevel !== undefined, '레벨당 계수가 있음')
-  const coef = toNumber(perLevel)
-  assert(Number.isInteger(coef) && coef >= 1, `레벨당 계수 ${coef}`)
-  equal(stat.effect, `공격속도 계수 +${formatBig(perLevel)}`, '효과 글자가 레벨당 계수와 맞음')
+  // 레벨당 효과는 초당 공격 횟수의 증가량이라 소수여도 된다
+  assert(perLevel !== undefined, '레벨당 증가량이 있음')
+  const step = toNumber(perLevel)
+  assert(step > 0, `레벨당 증가량 ${step}`)
+  equal(stat.effect, `공격속도 +${formatSpeed(step)}`, '효과 글자가 레벨당 증가량과 맞음')
   // 마지막 단계 비용도 한계 아래라서 최대 레벨까지 살 수 있다
   equal(levelCap(stat), maxLevel)
   assert(!isLimit(stepCost(stat, maxLevel - 1)), '마지막 단계 비용이 한계 아래')
@@ -1371,7 +1371,7 @@ check('combat: bonusOf — 티어 없는 스탯은 레벨 × 레벨당 효과', 
 })
 
 check(
-  'upgrade: 공격속도 강화 비용은 다음 = 이전 × 배율 + 더하는 값이고, 총비용은 한 단계씩 더한 합 (설정 값을 따름)',
+  'upgrade: 공격속도 강화 비용은 처음 비용에서 레벨마다 × 배율(더하는 값이 있으면 더함)이고, 총비용은 한 단계씩 더한 합 (설정 값을 따름)',
   () => {
     const stat = plain(STATS[5])
     const added = stat.costAdd ?? 0
@@ -1852,72 +1852,76 @@ check('combat: 궁극 공격력은 레벨마다 ×1.1 (0~100000)', () => {
   )
 })
 
-check('combat: 공격속도 계수 — 처음 1, 공격속도 강화 레벨마다 레벨당 계수를 더함', () => {
-  const stat = plain(STATS[5])
-  equal(attackSpeedCoefOf(lv({})), 1, '처음')
-  assert(stat.perLevel !== undefined, '레벨당 계수가 있음')
-  const perLevel = toNumber(stat.perLevel)
-  // 모든 레벨에서 오차 없는 정수여야 한다
-  const top = levelCap(stat)
-  for (let level = 0; level <= top; level++) {
-    equal(
-      attackSpeedCoefOf(lv({ attackSpeed: level })),
-      1 + level * perLevel,
-      `공격속도 강화 ${level}`,
-    )
-  }
-})
+/** 1000 분의 1 단위의 정수를 화면 글자로 쓴 기준값 (끝의 0 은 지움) */
+function thousandthsText(thousandths: number): string {
+  const whole = Math.floor(thousandths / 1000)
+  const fraction = String(thousandths % 1000)
+    .padStart(3, '0')
+    .replace(/0+$/, '')
+  return fraction === '' ? String(whole) : `${whole}.${fraction}`
+}
 
-check('combat: 공격 간격 = 4000 ÷ (4000 + 공격속도 계수)초', () => {
-  equal(ATTACK_INTERVAL_NUMERATOR, 4000)
-  equal(attackIntervalSeconds(0), 1)
-  equal(attackIntervalSeconds(4000), 0.5)
-  equal(attackIntervalSeconds(12000), 0.25)
-  assert(Math.abs(attackIntervalSeconds(1) - 4000 / 4001) < 1e-15, '계수 1')
+check(
+  'combat: 공격속도(초당 공격 횟수) — 처음 1, 공격속도 강화 레벨마다 레벨당 증가량을 더함',
+  () => {
+    const stat = plain(STATS[5])
+    equal(ATTACK_SPEED_BASE, 1)
+    equal(attackSpeedOf(lv({})), 1, '처음')
+    assert(stat.perLevel !== undefined, '레벨당 증가량이 있음')
+    // 증가량을 백만 분의 1 단위의 정수로 바꿔 정수로 계산한 값과 비교한다
+    const millionths = Math.round(toNumber(stat.perLevel) * 1e6)
+    const top = levelCap(stat)
+    for (let level = 0; level <= top; level++) {
+      const expected = 1_000_000 + level * millionths
+      const speed = attackSpeedOf(lv({ attackSpeed: level }))
+      assert(Math.abs(speed - expected / 1e6) <= 1e-9, `레벨 ${level}: ${speed}`)
+      equal(formatSpeed(speed), thousandthsText(Math.floor(expected / 1000)), `레벨 ${level} 글자`)
+    }
+  },
+)
+
+check('combat: 공격 간격(초) = 1 ÷ 공격속도', () => {
+  equal(attackIntervalSeconds(1), 1)
+  equal(attackIntervalSeconds(2), 0.5)
+  equal(attackIntervalSeconds(4), 0.25)
+  equal(attackIntervalSeconds(30), 1 / 30)
   let previous = Infinity
-  for (const coef of [0, 1, 10, 100, 1000, 66001, 1e6]) {
-    const seconds = attackIntervalSeconds(coef)
-    assert((seconds > 0 && seconds < previous) || coef === 0, `계수 ${coef} 의 간격 ${seconds}`)
+  for (const speed of [1, 1.029, 2, 15.5, 30, 60, 1000]) {
+    const seconds = attackIntervalSeconds(speed)
+    assert(seconds > 0 && seconds < previous, `공격속도 ${speed} 의 간격 ${seconds}`)
     previous = seconds
   }
 })
 
-check('format: formatSeconds — 소수점 3자리까지 버림, 끝의 0 은 지우고 단위는 안 붙임', () => {
+check('format: formatSpeed — 소수점 3자리까지 버림, 끝의 0 은 지우고 단위는 안 붙임', () => {
   const table: [number, string][] = [
     [1, '1'],
-    [0.1, '0.1'],
-    [0.5, '0.5'],
-    [0.8, '0.8'],
-    [0.12, '0.12'],
-    [4000 / 4001, '0.999'], // 0.99975…
-    [4000 / 5001, '0.799'], // 0.79984…
-    [4000 / 70001, '0.057'], // 0.05714…
-    [4000 / 5000, '0.8'], // 부동소수로 0.8000000000000000444… 이어도 0.8
-    [1.005, '1.005'], // 1.005 × 1000 = 1004.9999999999999 (보정이 없으면 1.004)
+    [1.029, '1.029'], // 1.029 × 1000 = 1028.9999999999998 (보정이 없으면 1.028)
+    [3.9, '3.9'],
+    [15.5, '15.5'],
+    [29.999999999999996, '30'],
+    [30.000000000000004, '30'],
+    [1.005, '1.005'], // 1.005 × 1000 = 1004.9999999999999
     [4.35, '4.35'],
+    [1.9999, '1.999'],
+    [0.029, '0.029'],
     [0.0005, '0'],
     [0, '0'],
   ]
-  for (const [seconds, text] of table) equal(formatSeconds(seconds), text, `${seconds}`)
+  for (const [speed, text] of table) equal(formatSpeed(speed), text, `${speed}`)
 })
 
-check(
-  'format: formatSeconds 는 정수 계산으로 버림한 값과 같음 (공격속도 계수 0~200000 임의 2000개)',
-  () => {
-    const rng = mulberry32(2625)
-    for (let i = 0; i < 2000; i++) {
-      const coef = Math.floor(rng() * 200001)
-      // 4000 ÷ (4000 + 계수) 를 정수로: floor(4000 × 1000 ÷ (4000 + 계수)) ÷ 1000
-      const thousandths = Math.floor((4000 * 1000) / (4000 + coef))
-      const whole = Math.floor(thousandths / 1000)
-      const fraction = String(thousandths % 1000)
-        .padStart(3, '0')
-        .replace(/0+$/, '')
-      const expected = fraction === '' ? String(whole) : `${whole}.${fraction}`
-      equal(formatSeconds(attackIntervalSeconds(coef)), expected, `계수 ${coef}`)
-    }
-  },
-)
+check('format: formatSpeed 는 정수 계산으로 버림한 값과 같음 (0~200 임의 2000개)', () => {
+  const rng = mulberry32(2625)
+  for (let i = 0; i < 2000; i++) {
+    const millionths = Math.floor(rng() * 200_000_000)
+    equal(
+      formatSpeed(millionths / 1e6),
+      thousandthsText(Math.floor(millionths / 1000)),
+      `${millionths} / 1e6`,
+    )
+  }
+})
 
 // ---- 자동 공격 게이지 ----
 check('gauge: 올려 둔 동안 시간 ÷ 간격 만큼 차고, 1 이 되기 전에는 치지 않음', () => {

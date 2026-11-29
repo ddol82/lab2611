@@ -39,19 +39,17 @@ function statById(id: string): StatSpec {
 const ATTACK_STAT = statById('attack')
 const ATTACK_SPEED_STAT = statById('attackSpeed')
 
-/** 공격속도 계수의 처음 값 (공격속도 강화 레벨 0) */
+/** 강화 전의 공격속도 (초당 공격 횟수) */
 export const ATTACK_SPEED_BASE = 1
-/** 공격 간격(초) = 이 값 ÷ (이 값 + 공격속도 계수) */
-export const ATTACK_INTERVAL_NUMERATOR = 4000
 
-/** 공격속도 계수 = 처음 값 + 공격속도 강화 레벨 × 레벨당 계수. 계수는 정수라서 큰 수 계산의 미세한 오차는 반올림으로 없앤다 */
-export function attackSpeedCoefOf(l: Levels): number {
-  return ATTACK_SPEED_BASE + Math.round(toNumber(bonusOf(ATTACK_SPEED_STAT, l.attackSpeed)))
+/** 공격속도(초당 공격 횟수) = 처음 값 + 공격속도 강화 레벨 × 레벨당 증가량 */
+export function attackSpeedOf(l: Levels): number {
+  return ATTACK_SPEED_BASE + toNumber(bonusOf(ATTACK_SPEED_STAT, l.attackSpeed))
 }
 
-/** 공격 한 번에서 다음 공격까지의 간격(초): 4000 ÷ (4000 + 공격속도 계수). 계수가 클수록 짧다 */
-export function attackIntervalSeconds(coef: number): number {
-  return ATTACK_INTERVAL_NUMERATOR / (ATTACK_INTERVAL_NUMERATOR + coef)
+/** 공격 한 번에서 다음 공격까지의 간격(초): 1 ÷ 공격속도 */
+export function attackIntervalSeconds(speed: number): number {
+  return 1 / speed
 }
 
 /** 무한 공격력 한 레벨마다 공격력에 곱해지는 비율 */

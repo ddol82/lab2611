@@ -31,15 +31,15 @@ export function formatPermille(permille: number): string {
   return `${(permille / 10).toFixed(1)}%`
 }
 
-/** 초 단위 값의 글자 보정: 사람이 0.8 로 읽는 값이 내부 오차(0.79999…)로 0.799 가 되지 않게 한다 */
-const SECONDS_CORRECTION = 1e-12
+/** 공격속도 글자의 보정: 사람이 1.029 로 읽는 값이 내부 오차(1.028999…)로 1.028 이 되지 않게 한다 */
+const SPEED_CORRECTION = 1e-12
 
 /**
- * 초 단위 값을 소수점 셋째 자리까지 버림해서 글자로 쓴다. 끝의 0 은 지우고 단위는 붙이지 않는다(`0.1`, `0.999`, `1`).
+ * 공격속도(초당 공격 횟수)를 소수점 셋째 자리까지 버림해서 글자로 쓴다. 끝의 0 은 지우고 단위는 붙이지 않는다(`1`, `1.029`, `30`).
  * 0 이상의 값만 쓴다.
  */
-export function formatSeconds(seconds: number): string {
-  const thousandths = Math.floor(seconds * 1000 * (1 + SECONDS_CORRECTION))
+export function formatSpeed(speed: number): string {
+  const thousandths = Math.floor(speed * 1000 * (1 + SPEED_CORRECTION))
   const whole = Math.floor(thousandths / 1000)
   const fraction = String(thousandths % 1000)
     .padStart(3, '0')

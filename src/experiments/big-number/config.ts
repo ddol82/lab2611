@@ -39,7 +39,7 @@ interface StatBase {
 /** 티어가 없는 스탯 */
 export interface PlainStat extends StatBase, Pricing {
   /**
-   * 레벨 하나가 올리는 효과의 크기. 생략하면 1 이다. `bonusOf` 로 효과를 구하는 스탯(공격속도 강화: 공격속도 계수, 정수여야 함)만 적는다.
+   * 레벨 하나가 올리는 효과의 크기. 생략하면 1 이다. `bonusOf` 로 효과를 구하는 스탯(공격속도 강화: 초당 공격 횟수의 증가량, 소수도 됨)만 적는다.
    * 다른 스탯은 `combat.ts` 의 공식이 레벨을 직접 써서, 적어도 효과가 달라지지 않는다
    */
   perLevel?: Big
@@ -210,16 +210,15 @@ export const STATS: readonly StatSpec[] = [
     ratio: 1.7,
     maxLevel: 100000,
   },
-  // 공격속도 강화: 레벨당 공격속도 계수 +100. 비용은 처음 100, 다음 = 이전 × 1.05 + 50
+  // 공격속도 강화: 레벨당 공격속도(초당 공격 횟수) +0.029 라서 1000레벨에서 30. 비용은 처음 1.00A, 레벨마다 × 1.85
   {
     id: 'attackSpeed',
     name: '공격속도 강화',
-    effect: '공격속도 계수 +100',
-    baseCost: fromParts(100),
-    ratio: 1.05,
-    costAdd: 50,
+    effect: '공격속도 +0.029',
+    baseCost: fromParts(1, 1), // 1.00A
+    ratio: 1.85,
     maxLevel: 1000,
-    perLevel: fromParts(100),
+    perLevel: fromParts(0.029),
   },
   {
     id: 'infinite',
