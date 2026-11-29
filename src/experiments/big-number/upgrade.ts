@@ -74,11 +74,11 @@ export function stepsLeft(stat: StatSpec, level: number): number {
 }
 
 /**
- * 레벨 level 까지 올린 결과의 효과 합(공격력 강화는 고정 공격력, 공격속도 강화는 공격속도 계수): 티어마다 그 티어에서 올린 레벨 × 티어의 `perLevel` 을 더한다.
- * 티어가 없는 스탯은 레벨 하나가 1 이다.
+ * 레벨 level 까지 올린 결과의 효과 합(공격력 강화는 고정 공격력, 공격속도 강화는 공격속도 계수).
+ * 티어가 있는 스탯은 티어마다 그 티어에서 올린 레벨 × 티어의 `perLevel` 을 더하고, 없는 스탯은 레벨 × `perLevel`(생략하면 1)이다.
  */
 export function bonusOf(stat: StatSpec, level: number): Big {
-  if (stat.tiers === undefined) return fromNumber(level)
+  if (stat.tiers === undefined) return multiply(stat.perLevel ?? ONE, fromNumber(level))
   let total = ZERO
   let start = 0
   for (const tier of stat.tiers) {

@@ -44,7 +44,7 @@ export const ATTACK_SPEED_BASE = 1
 /** 공격 간격(초) = 이 값 ÷ (이 값 + 공격속도 계수) */
 export const ATTACK_INTERVAL_NUMERATOR = 4000
 
-/** 공격속도 계수 = 처음 값 + 공격속도 강화가 티어마다 올린 계수의 합. 계수는 정수라서 큰 수 계산의 미세한 오차는 반올림으로 없앤다 */
+/** 공격속도 계수 = 처음 값 + 공격속도 강화 레벨 × 레벨당 계수. 계수는 정수라서 큰 수 계산의 미세한 오차는 반올림으로 없앤다 */
 export function attackSpeedCoefOf(l: Levels): number {
   return ATTACK_SPEED_BASE + Math.round(toNumber(bonusOf(ATTACK_SPEED_STAT, l.attackSpeed)))
 }

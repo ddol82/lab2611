@@ -25,8 +25,8 @@ export interface TierSpec extends Pricing {
   /** 이 티어에서 올릴 수 있는 레벨 수 (티어마다 처음부터 센다) */
   maxLevel: number
   /**
-   * 이 티어의 레벨 하나가 올리는 효과의 크기(스탯마다 뜻이 다르다: 공격력 강화는 고정 공격력, 공격속도 강화는 공격속도 계수).
-   * 큰 수라서 일반 정수의 한계를 넘는 값도 적는다. 공격속도 계수는 정수여야 한다
+   * 이 티어의 레벨 하나가 올리는 효과의 크기(공격력 강화는 고정 공격력).
+   * 큰 수라서 일반 정수의 한계를 넘는 값도 적는다
    */
   perLevel: Big
 }
@@ -38,6 +38,11 @@ interface StatBase {
 
 /** 티어가 없는 스탯 */
 export interface PlainStat extends StatBase, Pricing {
+  /**
+   * 레벨 하나가 올리는 효과의 크기. 생략하면 1 이다. `bonusOf` 로 효과를 구하는 스탯(공격속도 강화: 공격속도 계수, 정수여야 함)만 적는다.
+   * 다른 스탯은 `combat.ts` 의 공식이 레벨을 직접 써서, 적어도 효과가 달라지지 않는다
+   */
+  perLevel?: Big
   tiers?: undefined
 }
 
@@ -205,88 +210,17 @@ export const STATS: readonly StatSpec[] = [
     ratio: 1.7,
     maxLevel: 100000,
   },
-  // 공격속도 강화(임시 값: 티어마다 나중에 조절): 티어 N 은 레벨당 공격속도 계수 +N, 1000레벨. 처음 비용은 100, 티어 I 은 ×1.02 + 50, 이후 ×1.02
-  tieredStat('attackSpeed', '공격속도 강화', [
-    {
-      prefix: '초급',
-      effect: '공격속도 계수 +1',
-      baseCost: fromParts(100),
-      ratio: 1.02,
-      costAdd: 50,
-      maxLevel: 1000,
-      perLevel: fromParts(1),
-    },
-    {
-      prefix: '중급',
-      effect: '공격속도 계수 +2',
-      ratio: 1.02,
-      maxLevel: 1000,
-      perLevel: fromParts(2),
-    },
-    {
-      prefix: '상급',
-      effect: '공격속도 계수 +3',
-      ratio: 1.02,
-      maxLevel: 1000,
-      perLevel: fromParts(3),
-    },
-    {
-      prefix: '숙련',
-      effect: '공격속도 계수 +4',
-      ratio: 1.02,
-      maxLevel: 1000,
-      perLevel: fromParts(4),
-    },
-    {
-      prefix: '정예',
-      effect: '공격속도 계수 +5',
-      ratio: 1.02,
-      maxLevel: 1000,
-      perLevel: fromParts(5),
-    },
-    {
-      prefix: '달인',
-      effect: '공격속도 계수 +6',
-      ratio: 1.02,
-      maxLevel: 1000,
-      perLevel: fromParts(6),
-    },
-    {
-      prefix: '영웅',
-      effect: '공격속도 계수 +7',
-      ratio: 1.02,
-      maxLevel: 1000,
-      perLevel: fromParts(7),
-    },
-    {
-      prefix: '전설',
-      effect: '공격속도 계수 +8',
-      ratio: 1.02,
-      maxLevel: 1000,
-      perLevel: fromParts(8),
-    },
-    {
-      prefix: '신화',
-      effect: '공격속도 계수 +9',
-      ratio: 1.02,
-      maxLevel: 1000,
-      perLevel: fromParts(9),
-    },
-    {
-      prefix: '태고',
-      effect: '공격속도 계수 +10',
-      ratio: 1.02,
-      maxLevel: 1000,
-      perLevel: fromParts(10),
-    },
-    {
-      prefix: '초월',
-      effect: '공격속도 계수 +11',
-      ratio: 1.02,
-      maxLevel: 1000,
-      perLevel: fromParts(11),
-    },
-  ]),
+  // 공격속도 강화: 레벨당 공격속도 계수 +100. 비용은 처음 100, 다음 = 이전 × 1.05 + 50
+  {
+    id: 'attackSpeed',
+    name: '공격속도 강화',
+    effect: '공격속도 계수 +100',
+    baseCost: fromParts(100),
+    ratio: 1.05,
+    costAdd: 50,
+    maxLevel: 1000,
+    perLevel: fromParts(100),
+  },
   {
     id: 'infinite',
     name: '무한 공격력',
