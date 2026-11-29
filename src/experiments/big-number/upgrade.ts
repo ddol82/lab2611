@@ -48,7 +48,7 @@ export interface Segment extends Pricing {
 }
 
 /**
- * 저장 레벨 level 이 속한 구간. 구간의 끝 레벨은 다음 구간에 속한다(저장 레벨 1000 은 숙련의 레벨 0).
+ * 저장 레벨 level 이 속한 구간. 구간의 끝 레벨은 다음 구간에 속한다(저장 레벨이 초급의 최대 레벨과 같으면 중급의 레벨 0).
  * 마지막 구간의 끝 레벨(최대)과 그 너머는 마지막 구간으로 본다. 입력은 바꾸지 않는다.
  */
 export function segmentOf(stat: StatSpec, level: number): Segment {

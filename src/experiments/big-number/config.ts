@@ -42,9 +42,9 @@ export interface PlainStat extends StatBase, Pricing {
 }
 
 /**
- * 티어가 있는 스탯: 앞 티어를 최대 레벨까지 올리면 다음 티어가 열리고, 화면에 보이는 레벨은 티어마다 0 부터 다시 센다(초급 0~1000, 중급 0~2000, …).
+ * 티어가 있는 스탯: 앞 티어를 최대 레벨까지 올리면 다음 티어가 열리고, 화면에 보이는 레벨은 티어마다 0 부터 그 티어의 최대 레벨까지 다시 센다.
  * 비용과 효과는 티어마다 `tiers` 에서 정하고, 화면에는 티어 별 줄과 왼쪽 띠(`tiers.ts`)가 생긴다.
- * 저장하는 레벨(`levels`)은 구현상 티어를 이어 붙인 한 숫자(초급 0~1000 다음이 중급 1000~3000)이고, 티어별 레벨은 `segmentOf` 로 구한다.
+ * 저장하는 레벨(`levels`)은 구현상 티어를 이어 붙인 한 숫자(초급 구간 다음에 중급 구간이 이어진다)이고, 티어별 레벨은 `segmentOf` 로 구한다.
  */
 export interface TieredStat extends StatBase {
   tiers: readonly [TierSpec, ...TierSpec[]]
@@ -112,65 +112,65 @@ export const STATS: readonly StatSpec[] = [
     {
       prefix: '상급',
       effect: '공격력 +400',
-      ratio: 1.028,
+      ratio: 1.029,
       maxLevel: 1400,
       perLevel: fromParts(400),
     },
     {
       prefix: '숙련',
       effect: '공격력 +8.00A',
-      ratio: 1.035,
+      ratio: 1.037,
       maxLevel: 1600,
       perLevel: fromParts(8, 1), // 8.00A
     },
     {
       prefix: '정예',
       effect: '공격력 +160.00A',
-      ratio: 1.041,
+      ratio: 1.044,
       maxLevel: 1800,
       perLevel: fromParts(160, 1), // 160.00A
     },
     {
       prefix: '달인',
       effect: '공격력 +3.20B',
-      ratio: 1.047,
+      ratio: 1.05,
       maxLevel: 2000,
       perLevel: fromParts(3.2, 2), // 3.20B
     },
     {
       prefix: '영웅',
       effect: '공격력 +128.00B',
-      ratio: 1.051,
-      maxLevel: 3000,
+      ratio: 1.055,
+      maxLevel: 2200,
       perLevel: fromParts(128, 2), // 128.00B
     },
     {
       prefix: '전설',
       effect: '공격력 +51.20C',
-      ratio: 1.053,
-      maxLevel: 4000,
+      ratio: 1.058,
+      maxLevel: 2400,
       perLevel: fromParts(51.2, 3), // 51.20C
     },
     {
       prefix: '신화',
       effect: '공격력 +2.04D',
-      ratio: 1.055,
-      maxLevel: 5000,
+      ratio: 1.061,
+      maxLevel: 2600,
       perLevel: fromParts(2.048, 4), // 2.04D
     },
     {
       prefix: '태고',
-      effect: '공격력 +1.63E',
-      ratio: 1.056,
-      maxLevel: 10000,
-      perLevel: fromParts(1.6384, 5), // 1.63E
+      effect: '공격력 +163.84D',
+      ratio: 1.063,
+      maxLevel: 2800,
+      perLevel: fromParts(163.84, 4), // 163.84D
     },
     {
       prefix: '초월',
-      effect: '공격력 +1.31F',
-      ratio: 1.06,
-      maxLevel: 100000,
-      perLevel: fromParts(1.31072, 6), // 1.31F
+      effect: '공격력 +104.85E',
+      ratio: 1.065,
+      maxLevel: 3000,
+      perLevel: fromParts(104.8576, 5), // 104.85E
     },
   ]),
   {
