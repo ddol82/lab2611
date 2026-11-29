@@ -14,6 +14,7 @@ import {
   type Big,
 } from './bigNumber.ts'
 import type { Pricing, StatSpec } from './config.ts'
+import { effectText } from './format.ts'
 
 /**
  * 스탯의 최대 레벨. 한 단계 비용(기본 × 비율^레벨)이 한계에 닿기 전까지만 올릴 수 있다:
@@ -45,6 +46,8 @@ export interface Segment extends Pricing {
   end: number
   /** 화면에 보여 줄 이름. 티어가 있으면 앞말이 붙는다 (`초급 공격력 강화`) */
   name: string
+  /** 화면에 보여 줄 효과 글자. 그 구간의 레벨당 효과에서 만든다 */
+  effect: string
 }
 
 /**
@@ -53,7 +56,8 @@ export interface Segment extends Pricing {
  */
 export function segmentOf(stat: StatSpec, level: number): Segment {
   if (stat.tiers === undefined) {
-    return { ...stat, index: 0, start: 0, end: levelCap(stat) }
+    const effect = effectText(stat.effect, stat.perLevel ?? ONE)
+    return { ...stat, effect, index: 0, start: 0, end: levelCap(stat) }
   }
   let start = 0
   const last = stat.tiers.length - 1
@@ -61,7 +65,8 @@ export function segmentOf(stat: StatSpec, level: number): Segment {
     const tier = stat.tiers[index]
     const end = start + tier.maxLevel
     if (level < end || index === last) {
-      return { ...tier, index, start, end, name: `${tier.prefix} ${stat.name}` }
+      const effect = effectText(stat.effect, tier.perLevel)
+      return { ...tier, effect, index, start, end, name: `${tier.prefix} ${stat.name}` }
     }
     start = end
   }
@@ -74,7 +79,7 @@ export function stepsLeft(stat: StatSpec, level: number): number {
 }
 
 /**
- * 레벨 level 까지 올린 결과의 효과 합(공격력 강화는 고정 공격력, 공격속도 강화는 초당 공격 횟수의 증가량).
+ * 더하는 스탯(효과 종류 add, percent, exponent)의 레벨 level 까지 올린 효과 합.
  * 티어가 있는 스탯은 티어마다 그 티어에서 올린 레벨 × 티어의 `perLevel` 을 더하고, 없는 스탯은 레벨 × `perLevel`(생략하면 1)이다.
  */
 export function bonusOf(stat: StatSpec, level: number): Big {
