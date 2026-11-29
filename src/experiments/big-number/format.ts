@@ -1,4 +1,5 @@
-import type { Big } from './bigNumber.ts'
+import { toNumber, type Big } from './bigNumber.ts'
+import type { Effect } from './config.ts'
 import { unitName } from './units.ts'
 
 /** 자르기 직전에 더하는 상대 보정. 사람이 9.87 로 읽는 값이 내부 오차(9.869999…)로 9.86 이 되지 않게 한다 */
@@ -45,6 +46,28 @@ export function formatSpeed(speed: number): string {
     .padStart(3, '0')
     .replace(/0+$/, '')
   return fraction === '' ? String(whole) : `${whole}.${fraction}`
+}
+
+/** 퍼센트 값(`150` = 150%)을 글자로 쓴다. 1000 미만은 소수 첫째 자리까지(`150.3%`), 그 위는 큰 수 표기에 `%` 를 붙인다 */
+export function formatPercent(percent: Big): string {
+  return percent.exponent === 0 ? `${toNumber(percent).toFixed(1)}%` : `${formatBig(percent)}%`
+}
+
+/** 효과 글자에 쓰는 크기: 1000 미만은 소수 셋째 자리까지 버리고 끝의 0 을 지우며(`1`, `0.029`), 그 위는 큰 수 표기 */
+function formatAmount(amount: Big): string {
+  return amount.exponent === 0 ? formatSpeed(toNumber(amount)) : formatBig(amount)
+}
+
+/** 곱하는 배율의 글자: 작은 차이가 보이도록 1000 미만은 소수 여섯째 자리까지 쓰고 끝의 0 을 지운다(`1.1`, `1.000015`) */
+function formatFactor(factor: Big): string {
+  return factor.exponent === 0 ? String(Number(toNumber(factor).toFixed(6))) : formatBig(factor)
+}
+
+/** 화면의 효과 글자. 레벨당 효과의 값에서 만들어서 값과 글자가 어긋나지 않는다 */
+export function effectText(effect: Effect, perLevel: Big): string {
+  if (effect.kind === 'multiply') return `${effect.label} ×${formatFactor(perLevel)}`
+  const percent = effect.kind === 'percent' ? '%' : ''
+  return `${effect.label} +${formatAmount(perLevel)}${percent}`
 }
 
 /** `formatBig` 의 글자를 숫자 부분(부호 포함)과 단위 부분으로 나눈다. 1000 미만이면 단위는 빈 글자 */

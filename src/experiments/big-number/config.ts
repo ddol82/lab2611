@@ -1,10 +1,22 @@
 import { fromParts, type Big } from './bigNumber.ts'
 import { localCost, startAfter } from './upgrade.ts'
 
-/** 비용과 효과를 정하는 값. 한 스탯이거나(티어가 없을 때) 티어 하나의 것 */
+/**
+ * 레벨당 효과의 종류. 화면의 효과 글자(`effectText`)와 계산 방식이 여기에 맞는다.
+ * - add: 더하는 값 (`공격력 +20`)
+ * - percent: 더하는 퍼센트 (`공격력 +1%`)
+ * - multiply: 레벨마다 곱하는 배율 (`공격력 ×1.1`)
+ */
+export type EffectKind = 'add' | 'percent' | 'multiply'
+
+/** 스탯의 효과. 크기는 스탯(티어)의 `perLevel` 이고, 화면의 글자는 여기의 이름과 종류로 만든다 */
+export interface Effect {
+  label: string
+  kind: EffectKind
+}
+
+/** 비용을 정하는 값. 한 스탯이거나(티어가 없을 때) 티어 하나의 것 */
 export interface Pricing {
-  /** 레벨 하나당 효과 설명 (화면에 보여 줌) */
-  effect: string
   /** 레벨 0 에서 한 단계 올리는 비용 */
   baseCost: Big
   /** 한 단계 오를 때마다 비용에 곱해지는 비율 (1보다 큼) */
@@ -18,14 +30,14 @@ export interface Pricing {
   maxLevel?: number
 }
 
-/** 티어 하나: 같은 스탯이 티어마다 이름 앞말, 효과, 비용 곡선이 달라진다. 앞 티어를 최대 레벨까지 올리면 다음 티어가 열리고 그 레벨은 0 부터 시작한다 */
+/** 티어 하나: 같은 스탯이 티어마다 이름 앞말, 레벨당 효과, 비용 곡선이 달라진다. 앞 티어를 최대 레벨까지 올리면 다음 티어가 열리고 그 레벨은 0 부터 시작한다 */
 export interface TierSpec extends Pricing {
   /** 스탯 이름 앞에 붙는 말 (예: `초급` → `초급 공격력 강화`) */
   prefix: string
   /** 이 티어에서 올릴 수 있는 레벨 수 (티어마다 처음부터 센다) */
   maxLevel: number
   /**
-   * 이 티어의 레벨 하나가 올리는 효과의 크기(공격력 강화는 고정 공격력).
+   * 이 티어의 레벨 하나가 올리는 효과의 크기. 뜻은 스탯의 효과 종류를 따른다(더하는 값, 퍼센트, 곱하는 배율).
    * 큰 수라서 일반 정수의 한계를 넘는 값도 적는다
    */
   perLevel: Big
@@ -34,14 +46,12 @@ export interface TierSpec extends Pricing {
 interface StatBase {
   id: string
   name: string
+  effect: Effect
 }
 
 /** 티어가 없는 스탯 */
 export interface PlainStat extends StatBase, Pricing {
-  /**
-   * 레벨 하나가 올리는 효과의 크기. 생략하면 1 이다. `bonusOf` 로 효과를 구하는 스탯(공격속도 강화: 초당 공격 횟수의 증가량, 소수도 됨)만 적는다.
-   * 다른 스탯은 `combat.ts` 의 공식이 레벨을 직접 써서, 적어도 효과가 달라지지 않는다
-   */
+  /** 레벨 하나가 올리는 효과의 크기. 뜻은 효과 종류를 따른다. 생략하면 1 이다 */
   perLevel?: Big
   tiers?: undefined
 }
@@ -68,6 +78,7 @@ export type TierInput = Omit<TierSpec, 'baseCost'> & { baseCost?: Big }
 export function tieredStat(
   id: string,
   name: string,
+  effect: Effect,
   inputs: readonly [TierInput & { baseCost: Big }, ...TierInput[]],
 ): TieredStat {
   const tiers: TierSpec[] = []
@@ -83,7 +94,7 @@ export function tieredStat(
   }
   const [first, ...rest] = tiers
   if (first === undefined) throw new Error(`${name}: 티어가 하나도 없음`)
-  return { id, name, tiers: [first, ...rest] }
+  return { id, name, effect, tiers: [first, ...rest] }
 }
 
 /** 한 번에 올릴 수 있는 단계 수의 선택지. 화면 위쪽에서 하나를 골라 두면 강화 버튼이 그만큼 올린다 */
@@ -97,10 +108,9 @@ export const DEFAULT_AMOUNT: Amount = 1
  * 크기 영역이 서로 다르게 보이도록 기본비용과 비율을 다르게 잡았다.
  */
 export const STATS: readonly StatSpec[] = [
-  tieredStat('attack', '공격력 강화', [
+  tieredStat('attack', '공격력 강화', { label: '공격력', kind: 'add' }, [
     {
       prefix: '초급',
-      effect: '공격력 +1',
       baseCost: fromParts(10),
       ratio: 1.01,
       costAdd: 5,
@@ -109,122 +119,362 @@ export const STATS: readonly StatSpec[] = [
     },
     {
       prefix: '중급',
-      effect: '공격력 +20',
       ratio: 1.02,
       maxLevel: 1200,
       perLevel: fromParts(20),
     },
     {
       prefix: '상급',
-      effect: '공격력 +400',
       ratio: 1.029,
       maxLevel: 1400,
       perLevel: fromParts(400),
     },
     {
       prefix: '숙련',
-      effect: '공격력 +8.00A',
       ratio: 1.037,
       maxLevel: 1600,
       perLevel: fromParts(8, 1), // 8.00A
     },
     {
       prefix: '정예',
-      effect: '공격력 +160.00A',
       ratio: 1.044,
       maxLevel: 1800,
       perLevel: fromParts(160, 1), // 160.00A
     },
     {
       prefix: '달인',
-      effect: '공격력 +3.20B',
       ratio: 1.05,
       maxLevel: 2000,
       perLevel: fromParts(3.2, 2), // 3.20B
     },
     {
       prefix: '영웅',
-      effect: '공격력 +128.00B',
       ratio: 1.055,
       maxLevel: 2200,
       perLevel: fromParts(128, 2), // 128.00B
     },
     {
       prefix: '전설',
-      effect: '공격력 +51.20C',
       ratio: 1.058,
       maxLevel: 2400,
       perLevel: fromParts(51.2, 3), // 51.20C
     },
     {
       prefix: '신화',
-      effect: '공격력 +2.04D',
       ratio: 1.061,
       maxLevel: 2600,
       perLevel: fromParts(2.048, 4), // 2.04D
     },
     {
       prefix: '태고',
-      effect: '공격력 +163.84D',
       ratio: 1.063,
       maxLevel: 2800,
       perLevel: fromParts(163.84, 4), // 163.84D
     },
     {
       prefix: '초월',
-      effect: '공격력 +104.85E',
       ratio: 1.065,
       maxLevel: 3000,
       perLevel: fromParts(104.8576, 5), // 104.85E
     },
   ]),
-  {
-    id: 'amplify',
-    name: '공격력 증폭',
-    effect: '공격력 +1%',
-    baseCost: fromParts(1, 1), // 1.00A
-    ratio: 1.3,
-    maxLevel: 10000,
-  },
-  {
-    id: 'critChance',
-    name: '치명타 확률 강화',
-    effect: '치명타 확률 +0.1%',
-    baseCost: fromParts(1, 3), // 1.00C
-    ratio: 2,
-    maxLevel: 10000,
-  },
-  {
-    id: 'critDamage',
-    name: '치명타 피해 강화',
-    effect: '치명타 피해 +0.1%',
-    baseCost: fromParts(1, 2), // 1.00B
-    ratio: 1.7,
-    maxLevel: 10000,
-  },
-  {
-    id: 'ultimate',
-    name: '관통 강화',
-    effect: '공격력 ×1.1',
-    baseCost: fromParts(1, 5), // 1.00E
-    ratio: 1.7,
-    maxLevel: 100000,
-  },
+  // 공격력 증폭(임시 값: 티어마다 조절): 레벨당 perLevel %. 모든 티어의 %를 더해서 공격력에 곱한다
+  tieredStat('amplify', '공격력 증폭', { label: '공격력', kind: 'percent' }, [
+    {
+      prefix: '초급',
+      baseCost: fromParts(1, 1), // 1.00A
+      ratio: 1.3,
+      maxLevel: 1000,
+      perLevel: fromParts(1),
+    },
+    {
+      prefix: '중급',
+      ratio: 1.3,
+      maxLevel: 1000,
+      perLevel: fromParts(1),
+    },
+    {
+      prefix: '상급',
+      ratio: 1.3,
+      maxLevel: 1000,
+      perLevel: fromParts(1),
+    },
+    {
+      prefix: '숙련',
+      ratio: 1.3,
+      maxLevel: 1000,
+      perLevel: fromParts(1),
+    },
+    {
+      prefix: '정예',
+      ratio: 1.3,
+      maxLevel: 1000,
+      perLevel: fromParts(1),
+    },
+    {
+      prefix: '달인',
+      ratio: 1.3,
+      maxLevel: 1000,
+      perLevel: fromParts(1),
+    },
+    {
+      prefix: '영웅',
+      ratio: 1.3,
+      maxLevel: 1000,
+      perLevel: fromParts(1),
+    },
+    {
+      prefix: '전설',
+      ratio: 1.3,
+      maxLevel: 1000,
+      perLevel: fromParts(1),
+    },
+    {
+      prefix: '신화',
+      ratio: 1.3,
+      maxLevel: 1000,
+      perLevel: fromParts(1),
+    },
+    {
+      prefix: '태고',
+      ratio: 1.3,
+      maxLevel: 1000,
+      perLevel: fromParts(1),
+    },
+    {
+      prefix: '초월',
+      ratio: 1.3,
+      maxLevel: 1000,
+      perLevel: fromParts(1),
+    },
+  ]),
+  // 치명타 확률 강화(임시 값): 레벨당 perLevel %. 0.1% 단위로 적는다
+  tieredStat('critChance', '치명타 확률 강화', { label: '치명타 확률', kind: 'percent' }, [
+    {
+      prefix: '초급',
+      baseCost: fromParts(1, 3), // 1.00C
+      ratio: 2,
+      maxLevel: 1000,
+      perLevel: fromParts(0.1),
+    },
+    {
+      prefix: '중급',
+      ratio: 2,
+      maxLevel: 1000,
+      perLevel: fromParts(0.1),
+    },
+    {
+      prefix: '상급',
+      ratio: 2,
+      maxLevel: 1000,
+      perLevel: fromParts(0.1),
+    },
+    {
+      prefix: '숙련',
+      ratio: 2,
+      maxLevel: 1000,
+      perLevel: fromParts(0.1),
+    },
+    {
+      prefix: '정예',
+      ratio: 2,
+      maxLevel: 1000,
+      perLevel: fromParts(0.1),
+    },
+    {
+      prefix: '달인',
+      ratio: 2,
+      maxLevel: 1000,
+      perLevel: fromParts(0.1),
+    },
+    {
+      prefix: '영웅',
+      ratio: 2,
+      maxLevel: 1000,
+      perLevel: fromParts(0.1),
+    },
+    {
+      prefix: '전설',
+      ratio: 2,
+      maxLevel: 1000,
+      perLevel: fromParts(0.1),
+    },
+    {
+      prefix: '신화',
+      ratio: 2,
+      maxLevel: 1000,
+      perLevel: fromParts(0.1),
+    },
+    {
+      prefix: '태고',
+      ratio: 2,
+      maxLevel: 1000,
+      perLevel: fromParts(0.1),
+    },
+    {
+      prefix: '초월',
+      ratio: 2,
+      maxLevel: 1000,
+      perLevel: fromParts(0.1),
+    },
+  ]),
+  // 치명타 피해 강화(임시 값): 레벨당 perLevel %. 기본 150% 에 모든 티어의 %를 더한다
+  tieredStat('critDamage', '치명타 피해 강화', { label: '치명타 피해', kind: 'percent' }, [
+    {
+      prefix: '초급',
+      baseCost: fromParts(1, 2), // 1.00B
+      ratio: 1.7,
+      maxLevel: 1000,
+      perLevel: fromParts(0.1),
+    },
+    {
+      prefix: '중급',
+      ratio: 1.7,
+      maxLevel: 1000,
+      perLevel: fromParts(0.1),
+    },
+    {
+      prefix: '상급',
+      ratio: 1.7,
+      maxLevel: 1000,
+      perLevel: fromParts(0.1),
+    },
+    {
+      prefix: '숙련',
+      ratio: 1.7,
+      maxLevel: 1000,
+      perLevel: fromParts(0.1),
+    },
+    {
+      prefix: '정예',
+      ratio: 1.7,
+      maxLevel: 1000,
+      perLevel: fromParts(0.1),
+    },
+    {
+      prefix: '달인',
+      ratio: 1.7,
+      maxLevel: 1000,
+      perLevel: fromParts(0.1),
+    },
+    {
+      prefix: '영웅',
+      ratio: 1.7,
+      maxLevel: 1000,
+      perLevel: fromParts(0.1),
+    },
+    {
+      prefix: '전설',
+      ratio: 1.7,
+      maxLevel: 1000,
+      perLevel: fromParts(0.1),
+    },
+    {
+      prefix: '신화',
+      ratio: 1.7,
+      maxLevel: 1000,
+      perLevel: fromParts(0.1),
+    },
+    {
+      prefix: '태고',
+      ratio: 1.7,
+      maxLevel: 1000,
+      perLevel: fromParts(0.1),
+    },
+    {
+      prefix: '초월',
+      ratio: 1.7,
+      maxLevel: 1000,
+      perLevel: fromParts(0.1),
+    },
+  ]),
+  // 관통 강화(임시 값): perLevel 은 레벨마다 곱하는 배율. 티어마다 따로 곱하고, 티어끼리도 곱한다
+  tieredStat('ultimate', '관통 강화', { label: '공격력', kind: 'multiply' }, [
+    {
+      prefix: '초급',
+      baseCost: fromParts(1, 5), // 1.00E
+      ratio: 1.7,
+      maxLevel: 1000,
+      perLevel: fromParts(1.1),
+    },
+    {
+      prefix: '중급',
+      ratio: 1.7,
+      maxLevel: 1000,
+      perLevel: fromParts(1.1),
+    },
+    {
+      prefix: '상급',
+      ratio: 1.7,
+      maxLevel: 1000,
+      perLevel: fromParts(1.1),
+    },
+    {
+      prefix: '숙련',
+      ratio: 1.7,
+      maxLevel: 1000,
+      perLevel: fromParts(1.1),
+    },
+    {
+      prefix: '정예',
+      ratio: 1.7,
+      maxLevel: 1000,
+      perLevel: fromParts(1.1),
+    },
+    {
+      prefix: '달인',
+      ratio: 1.7,
+      maxLevel: 1000,
+      perLevel: fromParts(1.1),
+    },
+    {
+      prefix: '영웅',
+      ratio: 1.7,
+      maxLevel: 1000,
+      perLevel: fromParts(1.1),
+    },
+    {
+      prefix: '전설',
+      ratio: 1.7,
+      maxLevel: 1000,
+      perLevel: fromParts(1.1),
+    },
+    {
+      prefix: '신화',
+      ratio: 1.7,
+      maxLevel: 1000,
+      perLevel: fromParts(1.1),
+    },
+    {
+      prefix: '태고',
+      ratio: 1.7,
+      maxLevel: 1000,
+      perLevel: fromParts(1.1),
+    },
+    {
+      prefix: '초월',
+      ratio: 1.7,
+      maxLevel: 1000,
+      perLevel: fromParts(1.1),
+    },
+  ]),
   // 공격속도 강화: 레벨당 공격속도(초당 공격 횟수) +0.029 라서 1000레벨에서 30. 비용은 처음 1.00A, 레벨마다 × 1.85
   {
     id: 'attackSpeed',
     name: '공격속도 강화',
-    effect: '공격속도 +0.029',
+    effect: { label: '공격속도', kind: 'add' },
     baseCost: fromParts(1, 1), // 1.00A
     ratio: 1.85,
     maxLevel: 1000,
     perLevel: fromParts(0.029),
   },
+  // 무한 공격력: 레벨마다 공격력 × perLevel. 관통과 따로 곱한다. 최대 레벨 없음
   {
     id: 'infinite',
     name: '무한 공격력',
-    effect: '공격력 +1, 공격력 +1%, 공격력 ×1.003',
+    effect: { label: '공격력', kind: 'multiply' },
     baseCost: fromParts(1, 703), // 1.00AAA
     ratio: 1.15,
+    perLevel: fromParts(1.007),
   },
 ]

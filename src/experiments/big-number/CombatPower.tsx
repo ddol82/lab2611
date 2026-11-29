@@ -3,12 +3,12 @@ import {
   attackOf,
   attackSpeedOf,
   critChancePermille,
-  critMultiplierPermille,
+  critDamagePercentOf,
   expectedDamageOf,
   type Levels,
 } from '@/experiments/big-number/combat'
 import FoldPanel from '@/experiments/big-number/FoldPanel'
-import { formatPermille, formatSpeed } from '@/experiments/big-number/format'
+import { formatPercent, formatPermille, formatSpeed } from '@/experiments/big-number/format'
 import styles from './BigNumber.module.css'
 
 /**
@@ -42,9 +42,7 @@ export default function CombatPower({ levels }: { levels: Levels }) {
         </li>
         <li>
           <span className={styles.powerName}>치명타 피해</span>
-          <span data-testid="stat-critDamage">
-            {formatPermille(critMultiplierPermille(levels))}
-          </span>
+          <span data-testid="stat-critDamage">{formatPercent(critDamagePercentOf(levels))}</span>
         </li>
       </ul>
     </FoldPanel>
