@@ -1,4 +1,4 @@
-import { fromNumber, multiply, power, type Big } from './bigNumber.ts'
+import { add, fromNumber, multiply, power, toNumber, type Big } from './bigNumber.ts'
 import { STATS, type StatSpec } from './config.ts'
 import { bonusOf } from './upgrade.ts'
 
@@ -44,9 +44,9 @@ export const ATTACK_SPEED_BASE = 1
 /** 공격 간격(초) = 이 값 ÷ (이 값 + 공격속도 계수) */
 export const ATTACK_INTERVAL_NUMERATOR = 4000
 
-/** 공격속도 계수 = 처음 값 + 공격속도 강화가 티어마다 올린 계수의 합 */
+/** 공격속도 계수 = 처음 값 + 공격속도 강화가 티어마다 올린 계수의 합. 계수는 정수라서 큰 수 계산의 미세한 오차는 반올림으로 없앤다 */
 export function attackSpeedCoefOf(l: Levels): number {
-  return ATTACK_SPEED_BASE + bonusOf(ATTACK_SPEED_STAT, l.attackSpeed)
+  return ATTACK_SPEED_BASE + Math.round(toNumber(bonusOf(ATTACK_SPEED_STAT, l.attackSpeed)))
 }
 
 /** 공격 한 번에서 다음 공격까지의 간격(초): 4000 ÷ (4000 + 공격속도 계수). 계수가 클수록 짧다 */
@@ -61,12 +61,12 @@ export const ULTIMATE_GROWTH = 1.1
 
 /**
  * 공격력 = (10 + 강화 + 무한) × (1 + (증폭 + 무한) ÷ 100) × 1.003^무한 × 1.1^궁극.
- * 강화는 티어마다 올린 레벨 × 티어의 공격력(초급 +1, 중급 +2, 상급 +3, 숙련 +5, …, 초월 +144)을 더한 값이다(`bonusOf`).
+ * 강화는 티어마다 올린 레벨 × 티어의 레벨당 공격력(`config.ts` 의 `perLevel`)을 더한 값이다(`bonusOf`).
  * 무한 공격력은 +1, +1%(증폭과 더해짐), ×1.003 이 한 레벨에 한꺼번에 들어간다.
  * 앞의 두 항은 정수에서 한 번만 나누고, 거듭제곱은 반복해서 곱하지 않고 공식 한 번으로 구한다.
  */
 export function attackOf(l: Levels): Big {
-  const flat = fromNumber(BASE_ATTACK + bonusOf(ATTACK_STAT, l.attack) + l.infinite)
+  const flat = add(fromNumber(BASE_ATTACK + l.infinite), bonusOf(ATTACK_STAT, l.attack))
   const amplify = fromNumber((100 + l.amplify + l.infinite) / 100)
   const infinite = power(fromNumber(INFINITE_GROWTH), l.infinite)
   const ultimate = power(fromNumber(ULTIMATE_GROWTH), l.ultimate)

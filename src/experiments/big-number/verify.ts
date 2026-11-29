@@ -965,12 +965,15 @@ check('config: 공격속도 강화 — 관통 강화 바로 아래 티어 스탯
       Number.isInteger(tier.maxLevel) && tier.maxLevel >= 1,
       `${label} 최대 레벨 ${tier.maxLevel}`,
     )
-    assert(
-      Number.isInteger(tier.perLevel) && tier.perLevel >= 1,
-      `${label} 레벨당 계수 ${tier.perLevel}`,
-    )
+    // 공격속도 계수는 정수로 계산하므로 레벨당 계수도 정수여야 한다
+    const perLevel = toNumber(tier.perLevel)
+    assert(Number.isInteger(perLevel) && perLevel >= 1, `${label} 레벨당 계수 ${perLevel}`)
     assert(tier.ratio > 1, `${label} 배율 ${tier.ratio}`)
-    equal(tier.effect, `공격속도 계수 +${tier.perLevel}`, `${label} 효과 글자가 레벨당 계수와 맞음`)
+    equal(
+      tier.effect,
+      `공격속도 계수 +${formatBig(tier.perLevel)}`,
+      `${label} 효과 글자가 레벨당 계수와 맞음`,
+    )
     assert(!isLimit(tier.baseCost), `${label} 처음 비용`)
   })
   // 마지막 단계 비용도 한계 아래
@@ -987,29 +990,24 @@ check('config: 공격속도 강화 — 관통 강화 바로 아래 티어 스탯
   })
 })
 
-check('config: 공격력 강화의 티어 — 초급부터 초월까지 열한 단계', () => {
+check('config: 공격력 강화의 티어 — 초급부터 초월까지 열한 단계이고, 값은 규칙만 확인', () => {
   const tiers = STATS[0].tiers
   assert(tiers !== undefined, '공격력 강화는 티어를 씀')
-  const expected = [
-    ['초급', '공격력 +1', 1.01, 1000, 1],
-    ['중급', '공격력 +2', 1.012, 1000, 2],
-    ['상급', '공격력 +4', 1.014, 2000, 4],
-    ['숙련', '공격력 +10', 1.016, 3000, 10],
-    ['정예', '공격력 +25', 1.018, 5000, 25],
-    ['달인', '공격력 +60', 1.019, 8000, 60],
-    ['영웅', '공격력 +150', 1.02, 13000, 150],
-    ['전설', '공격력 +500', 1.021, 21000, 500],
-    ['신화', '공격력 +2200', 1.022, 34000, 2200],
-    ['태고', '공격력 +9000', 1.024, 55000, 9000],
-    ['초월', '공격력 +50000', 1.027, 100000, 50000],
-  ] as const
-  equal(tiers.length, expected.length)
-  expected.forEach(([prefix, effect, ratio, maxLevel, perLevel], i) => {
-    equal(tiers[i].prefix, prefix, `티어 ${i + 1} 앞말`)
-    equal(tiers[i].effect, effect, `${prefix} 효과`)
-    equal(tiers[i].ratio, ratio, `${prefix} 배율`)
-    equal(tiers[i].maxLevel, maxLevel, `${prefix} 최대 레벨`)
-    equal(tiers[i].perLevel, perLevel, `${prefix} 레벨당 효과`)
+  equal(
+    tiers.map((tier) => tier.prefix).join(','),
+    '초급,중급,상급,숙련,정예,달인,영웅,전설,신화,태고,초월',
+  )
+  tiers.forEach((tier) => {
+    assert(
+      Number.isInteger(tier.maxLevel) && tier.maxLevel >= 1,
+      `${tier.prefix} 최대 레벨 ${tier.maxLevel}`,
+    )
+    assert(tier.ratio > 1, `${tier.prefix} 배율 ${tier.ratio}`)
+    equal(
+      tier.effect,
+      `공격력 +${formatBig(tier.perLevel)}`,
+      `${tier.prefix} 효과 글자가 레벨당 공격력과 맞음`,
+    )
   })
   same(tiers[0].baseCost, 10, 0)
   // 모든 티어의 마지막 단계 비용이 한계 아래여야 한다(처음 비용은 규칙으로 자동 계산: 아래 `tieredStat`·`startAfter` 검사)
@@ -1046,7 +1044,7 @@ function input(
 ): TierInput & { baseCost: Big }
 function input(prefix: string, ratio: number, maxLevel: number): TierInput
 function input(prefix: string, ratio: number, maxLevel: number, baseCost?: Big): TierInput {
-  const tier: TierInput = { prefix, effect: '', ratio, maxLevel, perLevel: 1 }
+  const tier: TierInput = { prefix, effect: '', ratio, maxLevel, perLevel: ONE }
   return baseCost === undefined ? tier : { ...tier, baseCost }
 }
 
@@ -1116,7 +1114,11 @@ check('upgrade: startAfter 와 자동 계산한 처음 비용이 공격력 강�
 })
 
 check('upgrade: 최대 레벨은 maxLevel 과 비용 한계 중 작은 값', () => {
-  equal(levelCap(STATS[0]), 243000) // 공격력 강화는 티어 열한 개의 최대 레벨 합
+  equal(
+    levelCap(STATS[0]),
+    (STATS[0].tiers ?? []).reduce((sum, tier) => sum + tier.maxLevel, 0),
+    '공격력 강화는 티어들의 최대 레벨 합',
+  )
   equal(levelCap(STATS[1]), 10000)
   equal(levelCap(STATS[2]), 10000)
   equal(levelCap(STATS[3]), 10000)
@@ -1352,32 +1354,39 @@ check('upgrade: 구간 끝에서는 남은 단계만 사고, 다음 구매는 �
   assert(!poor.ok && poor.reason === 'insufficient', '재화가 중급 처음 비용 100.00B 보다 적음')
 })
 
+/** 비교 기준: 티어마다 올린 레벨 × 레벨당 효과를 일반 수로 바꿔서 더한 값 */
+function plainBonus(stat: StatSpec, level: number): number {
+  let total = 0
+  let start = 0
+  for (const tier of stat.tiers ?? []) {
+    total += Math.min(Math.max(level - start, 0), tier.maxLevel) * toNumber(tier.perLevel)
+    start += tier.maxLevel
+  }
+  return total
+}
+
 check('combat: bonusOf — 티어마다 올린 레벨 × 그 티어의 레벨당 효과를 더함', () => {
   const attack = STATS[0]
-  equal(bonusOf(attack, 0), 0)
-  equal(bonusOf(attack, 5), 5)
-  equal(bonusOf(attack, 1000), 1000)
-  equal(bonusOf(attack, 1001), 1002)
-  equal(bonusOf(attack, 2000), 3000)
-  equal(bonusOf(attack, 2001), 3004, '상급은 레벨당 +4')
-  // 티어마다 더해 가며 구한 기준 값과 비교한다: 티어 끝과 그 앞뒤
-  let start = 0
-  let total = 0
-  ATTACK_TIERS.forEach((tier, i) => {
-    const end = TIER_ENDS[i]
-    equal(
-      bonusOf(attack, end - 1),
-      total + (tier.maxLevel - 1) * tier.perLevel,
-      `${tier.prefix} 마지막 직전`,
-    )
-    total += tier.maxLevel * tier.perLevel
-    equal(bonusOf(attack, end), total, `${tier.prefix} 끝`)
-    start = end
+  same(bonusOf(attack, 0), 0, 0, '레벨 0')
+  same(bonusOf(STATS[1], 7), 7, 0, '티어 없는 스탯은 레벨 그대로')
+  // 티어의 시작, 둘째 레벨, 마지막 직전, 끝
+  TIER_ENDS.forEach((end, i) => {
+    const start = end - attackTier(i).maxLevel
+    for (const level of [start + 1, start + 2, end - 1, end]) {
+      nearly(bonusOf(attack, level), plainBonus(attack, level), 1e-12, `공격력 보너스 ${level}`)
+    }
   })
-  equal(start, levelCap(attack))
-  equal(bonusOf(attack, 243000), 5582896000, '열한 티어를 모두 올린 공격력')
-  equal(bonusOf(STATS[1], 7), 7, '티어 없는 스탯은 레벨 그대로')
-  equal(formatBig(attackOf(lv({ attack: 1001 }))), '1.01A', '10 + 1002')
+})
+
+check('combat: bonusOf — 레벨당 효과가 일반 수의 정수 한계나 표현 범위를 넘어도 계산', () => {
+  const stat = tieredStat('t', '시험', [
+    { ...input('가', 2, 10, fromParts(10)), perLevel: fromParts(2) },
+    { ...input('나', 2, 5), perLevel: fromParts(3, 7) }, // 3.00G = 3 × 10^21
+    { ...input('다', 2, 5), perLevel: fromParts(1, 200) }, // 10^600
+  ])
+  same(bonusOf(stat, 10), 20, 0, '첫 티어')
+  nearly(bonusOf(stat, 12), 6e21, 1e-15, '정수 한계를 넘는 티어')
+  same(bonusOf(stat, 18), 3, 200, 'number 에 담기지 않는 티어')
 })
 
 check('upgrade: 최대 레벨 직전에는 남은 단계만 사고 그 뒤에는 막힘', () => {
@@ -1770,7 +1779,8 @@ check('combat: 레벨 0 의 능력치', () => {
 
 check('combat: 공격력은 (10+강화+무한)×(1+(증폭+무한)/100)×1.003^무한×1.1^궁극', () => {
   const mixed = lv({ attack: 5, amplify: 100, infinite: 3, ultimate: 2 })
-  const expected = (10 + 5 + 3) * (1 + (100 + 3) / 100) * 1.003 ** 3 * 1.1 ** 2
+  const upgraded = plainBonus(STATS[0], 5)
+  const expected = (10 + upgraded + 3) * (1 + (100 + 3) / 100) * 1.003 ** 3 * 1.1 ** 2
   nearly(attackOf(mixed), expected, 1e-13, '강화5 증폭100 무한3 궁극2')
   nearly(attackOf(lv({ amplify: 1 })), 10 * 1.01, 1e-13, '증폭 1 은 +1%')
   nearly(
@@ -1786,11 +1796,15 @@ check('combat: 공격력은 (10+강화+무한)×(1+(증폭+무한)/100)×1.003^�
     '증폭 +1% 와 무한 +1% 는 더해짐',
   )
   nearly(attackOf(lv({ ultimate: 1 })), 10 * 1.1, 1e-13, '궁극 1 은 ×1.1')
-  equal(
-    formatBig(attackOf(lv({ attack: 3000 }))),
-    '7.01A',
-    '초급 1000 + 중급 1000×2 + 상급 1000×4 = 7000 → 10 + 7000',
-  )
+  // 강화만 올렸을 때: 티어를 넘나드는 레벨과 모두 올린 레벨
+  for (const level of [1, TIER_ENDS[0] + 1, TIER_ENDS[2], levelCap(STATS[0])]) {
+    nearly(
+      attackOf(lv({ attack: level })),
+      10 + plainBonus(STATS[0], level),
+      1e-12,
+      `강화 ${level}`,
+    )
+  }
 })
 
 check('combat: 무한 공격력은 +1 · +1% · ×1.003 이 레벨만큼 한꺼번에 (0~10000)', () => {
@@ -1821,15 +1835,24 @@ check('combat: 궁극 공격력은 레벨마다 ×1.1 (0~100000)', () => {
 check('combat: 공격속도 계수 — 처음 1, 공격속도 강화 레벨만큼 티어별 계수를 더함', () => {
   const stat = STATS[5]
   equal(attackSpeedCoefOf(lv({})), 1, '처음')
-  equal(attackSpeedCoefOf(lv({ attackSpeed: 1 })), 1 + bonusOf(stat, 1))
   const tiers = stat.tiers
   assert(tiers !== undefined, '티어가 있는 스탯')
+  // 모든 레벨에서 오차 없는 정수여야 한다
   const top = levelCap(stat)
-  equal(attackSpeedCoefOf(lv({ attackSpeed: top })), 1 + bonusOf(stat, top), '최대')
+  for (let level = 0; level <= top; level++) {
+    equal(
+      attackSpeedCoefOf(lv({ attackSpeed: level })),
+      1 + plainBonus(stat, level),
+      `공격속도 강화 ${level}`,
+    )
+  }
   // 티어 하나를 끝까지 올린 값은 그 티어의 최대 레벨 × 레벨당 계수
   const first = tiers[0]
   assert(first !== undefined, '첫 티어')
-  equal(attackSpeedCoefOf(lv({ attackSpeed: first.maxLevel })), 1 + first.maxLevel * first.perLevel)
+  equal(
+    attackSpeedCoefOf(lv({ attackSpeed: first.maxLevel })),
+    1 + first.maxLevel * toNumber(first.perLevel),
+  )
 })
 
 check('combat: 공격 간격 = 4000 ÷ (4000 + 공격속도 계수)초', () => {

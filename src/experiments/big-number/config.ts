@@ -24,8 +24,11 @@ export interface TierSpec extends Pricing {
   prefix: string
   /** 이 티어에서 올릴 수 있는 레벨 수 (티어마다 처음부터 센다) */
   maxLevel: number
-  /** 이 티어의 레벨 하나가 올리는 효과의 크기(스탯마다 뜻이 다르다: 공격력 강화는 고정 공격력, 공격속도 강화는 공격속도 계수) */
-  perLevel: number
+  /**
+   * 이 티어의 레벨 하나가 올리는 효과의 크기(스탯마다 뜻이 다르다: 공격력 강화는 고정 공격력, 공격속도 강화는 공격속도 계수).
+   * 큰 수라서 일반 정수의 한계를 넘는 값도 적는다. 공격속도 계수는 정수여야 한다
+   */
+  perLevel: Big
 }
 
 interface StatBase {
@@ -97,77 +100,77 @@ export const STATS: readonly StatSpec[] = [
       ratio: 1.01,
       costAdd: 5,
       maxLevel: 1000,
-      perLevel: 1,
+      perLevel: fromParts(1),
     },
     {
       prefix: '중급',
-      effect: '공격력 +2',
-      ratio: 1.012,
-      maxLevel: 1000,
-      perLevel: 2,
+      effect: '공격력 +20',
+      ratio: 1.02,
+      maxLevel: 1200,
+      perLevel: fromParts(20),
     },
     {
       prefix: '상급',
-      effect: '공격력 +4',
-      ratio: 1.014,
-      maxLevel: 2000,
-      perLevel: 4,
+      effect: '공격력 +400',
+      ratio: 1.028,
+      maxLevel: 1400,
+      perLevel: fromParts(400),
     },
     {
       prefix: '숙련',
-      effect: '공격력 +10',
-      ratio: 1.016,
-      maxLevel: 3000,
-      perLevel: 10,
+      effect: '공격력 +8.00A',
+      ratio: 1.035,
+      maxLevel: 1600,
+      perLevel: fromParts(8, 1), // 8.00A
     },
     {
       prefix: '정예',
-      effect: '공격력 +25',
-      ratio: 1.018,
-      maxLevel: 5000,
-      perLevel: 25,
+      effect: '공격력 +160.00A',
+      ratio: 1.041,
+      maxLevel: 1800,
+      perLevel: fromParts(160, 1), // 160.00A
     },
     {
       prefix: '달인',
-      effect: '공격력 +60',
-      ratio: 1.019,
-      maxLevel: 8000,
-      perLevel: 60,
+      effect: '공격력 +3.20B',
+      ratio: 1.047,
+      maxLevel: 2000,
+      perLevel: fromParts(3.2, 2), // 3.20B
     },
     {
       prefix: '영웅',
-      effect: '공격력 +150',
-      ratio: 1.02,
-      maxLevel: 13000,
-      perLevel: 150,
+      effect: '공격력 +128.00B',
+      ratio: 1.051,
+      maxLevel: 3000,
+      perLevel: fromParts(128, 2), // 128.00B
     },
     {
       prefix: '전설',
-      effect: '공격력 +500',
-      ratio: 1.021,
-      maxLevel: 21000,
-      perLevel: 500,
+      effect: '공격력 +51.20C',
+      ratio: 1.053,
+      maxLevel: 4000,
+      perLevel: fromParts(51.2, 3), // 51.20C
     },
     {
       prefix: '신화',
-      effect: '공격력 +2200',
-      ratio: 1.022,
-      maxLevel: 34000,
-      perLevel: 2200,
+      effect: '공격력 +2.04D',
+      ratio: 1.055,
+      maxLevel: 5000,
+      perLevel: fromParts(2.048, 4), // 2.04D
     },
     {
       prefix: '태고',
-      effect: '공격력 +9000',
-      ratio: 1.024,
-      maxLevel: 55000,
-      perLevel: 9000,
+      effect: '공격력 +1.63E',
+      ratio: 1.056,
+      maxLevel: 10000,
+      perLevel: fromParts(1.6384, 5), // 1.63E
     },
     {
       prefix: '초월',
-      effect: '공격력 +50000',
-      ratio: 1.027,
+      effect: '공격력 +1.31F',
+      ratio: 1.06,
       maxLevel: 100000,
-      perLevel: 50000,
+      perLevel: fromParts(1.31072, 6), // 1.31F
     },
   ]),
   {
@@ -211,77 +214,77 @@ export const STATS: readonly StatSpec[] = [
       ratio: 1.02,
       costAdd: 50,
       maxLevel: 1000,
-      perLevel: 1,
+      perLevel: fromParts(1),
     },
     {
       prefix: '중급',
       effect: '공격속도 계수 +2',
       ratio: 1.02,
       maxLevel: 1000,
-      perLevel: 2,
+      perLevel: fromParts(2),
     },
     {
       prefix: '상급',
       effect: '공격속도 계수 +3',
       ratio: 1.02,
       maxLevel: 1000,
-      perLevel: 3,
+      perLevel: fromParts(3),
     },
     {
       prefix: '숙련',
       effect: '공격속도 계수 +4',
       ratio: 1.02,
       maxLevel: 1000,
-      perLevel: 4,
+      perLevel: fromParts(4),
     },
     {
       prefix: '정예',
       effect: '공격속도 계수 +5',
       ratio: 1.02,
       maxLevel: 1000,
-      perLevel: 5,
+      perLevel: fromParts(5),
     },
     {
       prefix: '달인',
       effect: '공격속도 계수 +6',
       ratio: 1.02,
       maxLevel: 1000,
-      perLevel: 6,
+      perLevel: fromParts(6),
     },
     {
       prefix: '영웅',
       effect: '공격속도 계수 +7',
       ratio: 1.02,
       maxLevel: 1000,
-      perLevel: 7,
+      perLevel: fromParts(7),
     },
     {
       prefix: '전설',
       effect: '공격속도 계수 +8',
       ratio: 1.02,
       maxLevel: 1000,
-      perLevel: 8,
+      perLevel: fromParts(8),
     },
     {
       prefix: '신화',
       effect: '공격속도 계수 +9',
       ratio: 1.02,
       maxLevel: 1000,
-      perLevel: 9,
+      perLevel: fromParts(9),
     },
     {
       prefix: '태고',
       effect: '공격속도 계수 +10',
       ratio: 1.02,
       maxLevel: 1000,
-      perLevel: 10,
+      perLevel: fromParts(10),
     },
     {
       prefix: '초월',
       effect: '공격속도 계수 +11',
       ratio: 1.02,
       maxLevel: 1000,
-      perLevel: 11,
+      perLevel: fromParts(11),
     },
   ]),
   {
