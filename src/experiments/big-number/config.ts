@@ -24,8 +24,11 @@ export interface TierSpec extends Pricing {
   prefix: string
   /** 이 티어에서 올릴 수 있는 레벨 수 (티어마다 처음부터 센다) */
   maxLevel: number
-  /** 이 티어의 레벨 하나가 올리는 효과의 크기(스탯마다 뜻이 다르다: 공격력 강화는 고정 공격력, 공격속도 강화는 공격속도 계수) */
-  perLevel: number
+  /**
+   * 이 티어의 레벨 하나가 올리는 효과의 크기(공격력 강화는 고정 공격력).
+   * 큰 수라서 일반 정수의 한계를 넘는 값도 적는다
+   */
+  perLevel: Big
 }
 
 interface StatBase {
@@ -35,13 +38,18 @@ interface StatBase {
 
 /** 티어가 없는 스탯 */
 export interface PlainStat extends StatBase, Pricing {
+  /**
+   * 레벨 하나가 올리는 효과의 크기. 생략하면 1 이다. `bonusOf` 로 효과를 구하는 스탯(공격속도 강화: 초당 공격 횟수의 증가량, 소수도 됨)만 적는다.
+   * 다른 스탯은 `combat.ts` 의 공식이 레벨을 직접 써서, 적어도 효과가 달라지지 않는다
+   */
+  perLevel?: Big
   tiers?: undefined
 }
 
 /**
- * 티어가 있는 스탯: 앞 티어를 최대 레벨까지 올리면 다음 티어가 열리고, 화면에 보이는 레벨은 티어마다 0 부터 다시 센다(초급 0~1000, 중급 0~2000, …).
+ * 티어가 있는 스탯: 앞 티어를 최대 레벨까지 올리면 다음 티어가 열리고, 화면에 보이는 레벨은 티어마다 0 부터 그 티어의 최대 레벨까지 다시 센다.
  * 비용과 효과는 티어마다 `tiers` 에서 정하고, 화면에는 티어 별 줄과 왼쪽 띠(`tiers.ts`)가 생긴다.
- * 저장하는 레벨(`levels`)은 구현상 티어를 이어 붙인 한 숫자(초급 0~1000 다음이 중급 1000~3000)이고, 티어별 레벨은 `segmentOf` 로 구한다.
+ * 저장하는 레벨(`levels`)은 구현상 티어를 이어 붙인 한 숫자(초급 구간 다음에 중급 구간이 이어진다)이고, 티어별 레벨은 `segmentOf` 로 구한다.
  */
 export interface TieredStat extends StatBase {
   tiers: readonly [TierSpec, ...TierSpec[]]
@@ -97,77 +105,77 @@ export const STATS: readonly StatSpec[] = [
       ratio: 1.01,
       costAdd: 5,
       maxLevel: 1000,
-      perLevel: 1,
+      perLevel: fromParts(1),
     },
     {
       prefix: '중급',
-      effect: '공격력 +2',
-      ratio: 1.012,
-      maxLevel: 1000,
-      perLevel: 2,
+      effect: '공격력 +20',
+      ratio: 1.02,
+      maxLevel: 1200,
+      perLevel: fromParts(20),
     },
     {
       prefix: '상급',
-      effect: '공격력 +4',
-      ratio: 1.014,
-      maxLevel: 2000,
-      perLevel: 4,
+      effect: '공격력 +400',
+      ratio: 1.029,
+      maxLevel: 1400,
+      perLevel: fromParts(400),
     },
     {
       prefix: '숙련',
-      effect: '공격력 +10',
-      ratio: 1.016,
-      maxLevel: 3000,
-      perLevel: 10,
+      effect: '공격력 +8.00A',
+      ratio: 1.037,
+      maxLevel: 1600,
+      perLevel: fromParts(8, 1), // 8.00A
     },
     {
       prefix: '정예',
-      effect: '공격력 +25',
-      ratio: 1.018,
-      maxLevel: 5000,
-      perLevel: 25,
+      effect: '공격력 +160.00A',
+      ratio: 1.044,
+      maxLevel: 1800,
+      perLevel: fromParts(160, 1), // 160.00A
     },
     {
       prefix: '달인',
-      effect: '공격력 +60',
-      ratio: 1.019,
-      maxLevel: 8000,
-      perLevel: 60,
+      effect: '공격력 +3.20B',
+      ratio: 1.05,
+      maxLevel: 2000,
+      perLevel: fromParts(3.2, 2), // 3.20B
     },
     {
       prefix: '영웅',
-      effect: '공격력 +150',
-      ratio: 1.02,
-      maxLevel: 13000,
-      perLevel: 150,
+      effect: '공격력 +128.00B',
+      ratio: 1.055,
+      maxLevel: 2200,
+      perLevel: fromParts(128, 2), // 128.00B
     },
     {
       prefix: '전설',
-      effect: '공격력 +500',
-      ratio: 1.021,
-      maxLevel: 21000,
-      perLevel: 500,
+      effect: '공격력 +51.20C',
+      ratio: 1.058,
+      maxLevel: 2400,
+      perLevel: fromParts(51.2, 3), // 51.20C
     },
     {
       prefix: '신화',
-      effect: '공격력 +2200',
-      ratio: 1.022,
-      maxLevel: 34000,
-      perLevel: 2200,
+      effect: '공격력 +2.04D',
+      ratio: 1.061,
+      maxLevel: 2600,
+      perLevel: fromParts(2.048, 4), // 2.04D
     },
     {
       prefix: '태고',
-      effect: '공격력 +9000',
-      ratio: 1.024,
-      maxLevel: 55000,
-      perLevel: 9000,
+      effect: '공격력 +163.84D',
+      ratio: 1.063,
+      maxLevel: 2800,
+      perLevel: fromParts(163.84, 4), // 163.84D
     },
     {
       prefix: '초월',
-      effect: '공격력 +50000',
-      ratio: 1.027,
-      maxLevel: 100000,
-      perLevel: 50000,
+      effect: '공격력 +104.85E',
+      ratio: 1.065,
+      maxLevel: 3000,
+      perLevel: fromParts(104.8576, 5), // 104.85E
     },
   ]),
   {
@@ -202,88 +210,16 @@ export const STATS: readonly StatSpec[] = [
     ratio: 1.7,
     maxLevel: 100000,
   },
-  // 공격속도 강화(임시 값: 티어마다 나중에 조절): 티어 N 은 레벨당 공격속도 계수 +N, 1000레벨. 처음 비용은 100, 티어 I 은 ×1.02 + 50, 이후 ×1.02
-  tieredStat('attackSpeed', '공격속도 강화', [
-    {
-      prefix: '초급',
-      effect: '공격속도 계수 +1',
-      baseCost: fromParts(100),
-      ratio: 1.02,
-      costAdd: 50,
-      maxLevel: 1000,
-      perLevel: 1,
-    },
-    {
-      prefix: '중급',
-      effect: '공격속도 계수 +2',
-      ratio: 1.02,
-      maxLevel: 1000,
-      perLevel: 2,
-    },
-    {
-      prefix: '상급',
-      effect: '공격속도 계수 +3',
-      ratio: 1.02,
-      maxLevel: 1000,
-      perLevel: 3,
-    },
-    {
-      prefix: '숙련',
-      effect: '공격속도 계수 +4',
-      ratio: 1.02,
-      maxLevel: 1000,
-      perLevel: 4,
-    },
-    {
-      prefix: '정예',
-      effect: '공격속도 계수 +5',
-      ratio: 1.02,
-      maxLevel: 1000,
-      perLevel: 5,
-    },
-    {
-      prefix: '달인',
-      effect: '공격속도 계수 +6',
-      ratio: 1.02,
-      maxLevel: 1000,
-      perLevel: 6,
-    },
-    {
-      prefix: '영웅',
-      effect: '공격속도 계수 +7',
-      ratio: 1.02,
-      maxLevel: 1000,
-      perLevel: 7,
-    },
-    {
-      prefix: '전설',
-      effect: '공격속도 계수 +8',
-      ratio: 1.02,
-      maxLevel: 1000,
-      perLevel: 8,
-    },
-    {
-      prefix: '신화',
-      effect: '공격속도 계수 +9',
-      ratio: 1.02,
-      maxLevel: 1000,
-      perLevel: 9,
-    },
-    {
-      prefix: '태고',
-      effect: '공격속도 계수 +10',
-      ratio: 1.02,
-      maxLevel: 1000,
-      perLevel: 10,
-    },
-    {
-      prefix: '초월',
-      effect: '공격속도 계수 +11',
-      ratio: 1.02,
-      maxLevel: 1000,
-      perLevel: 11,
-    },
-  ]),
+  // 공격속도 강화: 레벨당 공격속도(초당 공격 횟수) +0.029 라서 1000레벨에서 30. 비용은 처음 1.00A, 레벨마다 × 1.85
+  {
+    id: 'attackSpeed',
+    name: '공격속도 강화',
+    effect: '공격속도 +0.029',
+    baseCost: fromParts(1, 1), // 1.00A
+    ratio: 1.85,
+    maxLevel: 1000,
+    perLevel: fromParts(0.029),
+  },
   {
     id: 'infinite',
     name: '무한 공격력',

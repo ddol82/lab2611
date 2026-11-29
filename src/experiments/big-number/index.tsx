@@ -5,7 +5,7 @@ import BigText from '@/experiments/big-number/BigText'
 import CombatPower from '@/experiments/big-number/CombatPower'
 import {
   attackIntervalSeconds,
-  attackSpeedCoefOf,
+  attackSpeedOf,
   levelsOf,
   rollHit,
 } from '@/experiments/big-number/combat'
@@ -95,7 +95,7 @@ export default function BigNumberExperiment() {
   const levels = levelsOf(game.levels)
   const { dummy, dummy2 } = game
   // 공격 간격(초): 두 더미의 치기 영역이 이 간격마다 한 타 친다
-  const interval = attackIntervalSeconds(attackSpeedCoefOf(levels))
+  const interval = attackIntervalSeconds(attackSpeedOf(levels))
 
   return (
     <div className={styles.root}>
