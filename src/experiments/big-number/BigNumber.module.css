@@ -13,6 +13,7 @@
 .layout {
   display: grid;
   grid-template-columns: minmax(0, 720px) minmax(260px, 340px);
+  justify-content: center; /* 두 단이 다 차고 남는 폭은 양옆에 똑같이 둔다 */
   gap: 20px;
   align-items: start;
 }
