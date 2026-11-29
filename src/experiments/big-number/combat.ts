@@ -150,6 +150,11 @@ export function expectedDamageOf(l: Levels): Big {
   return expectedDamage(critStatsOf(l))
 }
 
+/** 전투력 = 한 타의 기대 피해 × 공격속도(초당 공격 횟수). 1초 동안 주는 피해의 기댓값이다 */
+export function combatPowerOf(l: Levels): Big {
+  return multiply(expectedDamageOf(l), fromNumber(attackSpeedOf(l)))
+}
+
 export interface Hit {
   damage: Big
   /** 이번 타에 들어간 치명타 횟수 (0 이면 치명타 아님) */

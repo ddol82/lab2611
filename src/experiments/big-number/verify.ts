@@ -32,6 +32,7 @@ import {
   expectedDamage,
   rollDamage,
   type CritStats,
+  combatPowerOf,
   expectedDamageOf,
   levelsOf,
   rollHit,
@@ -2266,6 +2267,30 @@ check('combat: 관통이 있어도 기대 피해는 난수 두 끝의 결과를 
   const without = toNumber(rollHit(l, () => MAX_ROLL).damage)
   const withExtra = toNumber(rollHit(l, () => 0).damage)
   nearly(expectedDamageOf(l), (1 - q) * without + q * withExtra, 1e-11, '섞은 값')
+})
+
+check('combat: 전투력 = 한 타의 기대 피해 × 공격속도', () => {
+  same(combatPowerOf(lv({})), 10, 0, '처음: 10 × 1')
+  // 공격속도만 올리면 전투력이 공격속도만큼 곱해진다
+  for (const level of [1, 2, 500, levelCap(STATS[5])]) {
+    const l = lv({ attackSpeed: level })
+    nearly(combatPowerOf(l), 10 * attackSpeedOf(l), 1e-14, `공격속도 강화 ${level}`)
+  }
+  // 치명타와 관통이 있어도 기대 피해에 공격속도를 곱한다
+  const l = lv({
+    attack: 100,
+    amplify: 50,
+    critChance: 1500,
+    critDamage: 500,
+    ultimate: 1000,
+    infinite: 20,
+    attackSpeed: 300,
+  })
+  nearlyLog(
+    combatPowerOf(l),
+    log10Big(expectedDamageOf(l)) + Math.log10(attackSpeedOf(l)),
+    '모두 올린 상태',
+  )
 })
 
 check('combat: rollHit 과 expectedDamageOf 는 레벨에서 구한 능력치(critStatsOf)를 씀', () => {
