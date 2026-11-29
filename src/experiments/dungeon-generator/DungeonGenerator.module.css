@@ -6,6 +6,7 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
+  container-type: inline-size; /* 아래의 @container 가 이 칸의 안쪽 폭을 본다 */
 }
 
 .seedBar {
@@ -169,9 +170,9 @@
   color: var(--accent);
 }
 
+/* 지도와 미리보기는 나란히 놓고, 폭이 모자라면 아래의 @container 에서 위아래로 쌓는다 */
 .body {
   display: flex;
-  flex-wrap: wrap;
   align-items: stretch;
   gap: 16px;
 }
@@ -334,4 +335,24 @@
   color: #ff8a8a;
   border: 1px solid var(--border);
   border-radius: 10px;
+}
+
+/* 시드 줄, 시드 목록, 지도·미리보기를 한 단으로 묶어 화면 가운데에 둔다. 단의 폭은 지도(640)와 미리보기(640)가 나란히 놓이는 폭이다.
+   .seedBar 의 margin 을 덮어야 해서 파일 끝에 둔다 */
+.root > * {
+  width: 100%;
+  max-width: 1296px;
+  margin-inline: auto;
+}
+
+/* 좁으면 지도와 미리보기를 위아래로 쌓고, 단도 지도 한 칸의 폭으로 좁혀서 왼쪽으로 쏠리지 않게 한다.
+   (컨테이너 폭에는 세로 스크롤바 자리가 들어가서 실제 폭이 이보다 조금 좁을 수 있는데, 그때는 나란히 놓은 둘이 줄어든다) */
+@container (max-width: 1295px) {
+  .root > * {
+    max-width: 640px;
+  }
+
+  .body {
+    flex-wrap: wrap;
+  }
 }
