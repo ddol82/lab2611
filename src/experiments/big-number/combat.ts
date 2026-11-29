@@ -10,7 +10,7 @@ import {
   type Big,
 } from './bigNumber.ts'
 import { STATS, type StatSpec } from './config.ts'
-import { bonusOf, productOf } from './upgrade.ts'
+import { bonusOf } from './upgrade.ts'
 
 /** 스탯 레벨을 id 로 묶은 것. 키는 `STATS` 의 id 와 같다 */
 export interface Levels {
@@ -53,6 +53,9 @@ const CRIT_DAMAGE_STAT = statById('critDamage')
 const PIERCE_STAT = statById('ultimate')
 const ATTACK_SPEED_STAT = statById('attackSpeed')
 const INFINITE_STAT = statById('infinite')
+if (INFINITE_STAT.tiers !== undefined) throw new Error("'infinite' 은 티어 없는 스탯이어야 함")
+/** 무한 공격력 한 레벨이 곱하는 배율 */
+const INFINITE_STEP = INFINITE_STAT.perLevel ?? ONE
 
 /** 강화 전의 공격속도 (초당 공격 횟수) */
 export const ATTACK_SPEED_BASE = 1
@@ -68,19 +71,21 @@ export function attackIntervalSeconds(speed: number): number {
 }
 
 /**
- * 공격력 = (10 + 강화) × (1 + 증폭 ÷ 100) × 관통 × 무한. 크기는 모두 `config.ts` 의 `perLevel` 에서 온다.
+ * 공격력 = ((10 + 강화) × (1 + 증폭 ÷ 100)) ^ (1 + 관통 지수) × 무한. 크기는 모두 `config.ts` 의 `perLevel` 에서 온다.
  * - 강화: 티어마다 올린 레벨 × 레벨당 공격력을 더한 값(`bonusOf`)
  * - 증폭: 티어마다 올린 레벨 × 레벨당 %를 모두 더한 값(`bonusOf`)
- * - 관통: 티어마다 `레벨당 배율 ^ 올린 레벨` 을 구해 모두 곱한 값(`productOf`)
- * - 무한: `레벨당 배율 ^ 레벨`. 관통과 따로 곱한다
+ * - 관통 지수: 티어마다 올린 레벨 × 레벨당 지수를 모두 더한 값(`bonusOf`). 0 이면 강화 × 증폭 그대로다
+ * - 무한: `레벨당 배율 ^ 레벨`. 지수 밖에서 곱한다
  * 거듭제곱은 반복해서 곱하지 않고 공식 한 번으로 구한다.
  */
 export function attackOf(l: Levels): Big {
   const flat = add(fromNumber(BASE_ATTACK), bonusOf(ATTACK_STAT, l.attack))
   const amplify = divide(add(fromNumber(100), bonusOf(AMPLIFY_STAT, l.amplify)), fromNumber(100))
-  const pierce = productOf(PIERCE_STAT, l.ultimate)
-  const infinite = productOf(INFINITE_STAT, l.infinite)
-  return multiply(multiply(multiply(flat, amplify), pierce), infinite)
+  const base = multiply(flat, amplify)
+  const exponent = 1 + toNumber(bonusOf(PIERCE_STAT, l.ultimate))
+  // 지수가 1 이면 거듭제곱 계산의 미세한 오차 없이 바탕 값을 그대로 쓴다
+  const raised = exponent === 1 ? base : power(base, exponent)
+  return multiply(raised, power(INFINITE_STEP, l.infinite))
 }
 
 /** 강화 전의 치명타 피해 (%) */

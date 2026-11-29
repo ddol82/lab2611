@@ -79,7 +79,7 @@ export function stepsLeft(stat: StatSpec, level: number): number {
 }
 
 /**
- * 더하는 스탯(효과 종류 add, percent)의 레벨 level 까지 올린 효과 합.
+ * 더하는 스탯(효과 종류 add, percent, exponent)의 레벨 level 까지 올린 효과 합.
  * 티어가 있는 스탯은 티어마다 그 티어에서 올린 레벨 × 티어의 `perLevel` 을 더하고, 없는 스탯은 레벨 × `perLevel`(생략하면 1)이다.
  */
 export function bonusOf(stat: StatSpec, level: number): Big {
@@ -89,22 +89,6 @@ export function bonusOf(stat: StatSpec, level: number): Big {
   for (const tier of stat.tiers) {
     const done = Math.min(Math.max(level - start, 0), tier.maxLevel)
     total = add(total, multiply(tier.perLevel, fromNumber(done)))
-    start += tier.maxLevel
-  }
-  return total
-}
-
-/**
- * 곱하는 스탯(효과 종류 multiply)의 레벨 level 까지 올린 배율. 티어마다 `perLevel ^ 그 티어에서 올린 레벨` 을 구해 모두 곱하고,
- * 티어가 없는 스탯은 `perLevel(생략하면 1) ^ 레벨` 이다. 레벨 0 이면 1.
- */
-export function productOf(stat: StatSpec, level: number): Big {
-  if (stat.tiers === undefined) return power(stat.perLevel ?? ONE, level)
-  let total = ONE
-  let start = 0
-  for (const tier of stat.tiers) {
-    const done = Math.min(Math.max(level - start, 0), tier.maxLevel)
-    total = multiply(total, power(tier.perLevel, done))
     start += tier.maxLevel
   }
   return total

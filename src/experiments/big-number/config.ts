@@ -5,9 +5,10 @@ import { localCost, startAfter } from './upgrade.ts'
  * 레벨당 효과의 종류. 화면의 효과 글자(`effectText`)와 계산 방식이 여기에 맞는다.
  * - add: 더하는 값 (`공격력 +20`)
  * - percent: 더하는 퍼센트 (`공격력 +1%`)
- * - multiply: 레벨마다 곱하는 배율 (`공격력 ×1.1`)
+ * - multiply: 레벨마다 곱하는 배율 (`공격력 ×1.007`)
+ * - exponent: 더하는 지수 (`공격력 지수 +0.001`). 모두 더한 값 p 로 `(강화 × 증폭) ^ (1 + p)` 를 구한다
  */
-export type EffectKind = 'add' | 'percent' | 'multiply'
+export type EffectKind = 'add' | 'percent' | 'multiply' | 'exponent'
 
 /** 스탯의 효과. 크기는 스탯(티어)의 `perLevel` 이고, 화면의 글자는 여기의 이름과 종류로 만든다 */
 export interface Effect {
@@ -37,7 +38,7 @@ export interface TierSpec extends Pricing {
   /** 이 티어에서 올릴 수 있는 레벨 수 (티어마다 처음부터 센다) */
   maxLevel: number
   /**
-   * 이 티어의 레벨 하나가 올리는 효과의 크기. 뜻은 스탯의 효과 종류를 따른다(더하는 값, 퍼센트, 곱하는 배율).
+   * 이 티어의 레벨 하나가 올리는 효과의 크기. 뜻은 스탯의 효과 종류를 따른다(더하는 값, 퍼센트, 곱하는 배율, 지수).
    * 큰 수라서 일반 정수의 한계를 넘는 값도 적는다
    */
   perLevel: Big
@@ -388,74 +389,74 @@ export const STATS: readonly StatSpec[] = [
       perLevel: fromParts(0.1),
     },
   ]),
-  // 관통 강화(임시 값): perLevel 은 레벨마다 곱하는 배율. 티어마다 따로 곱하고, 티어끼리도 곱한다
-  tieredStat('ultimate', '관통 강화', { label: '공격력', kind: 'multiply' }, [
+  // 관통 강화(임시 값): perLevel 은 레벨당 공격력 지수의 증가량. 모든 티어의 값을 더한 p 로 (강화 × 증폭) ^ (1 + p) 가 된다
+  tieredStat('ultimate', '관통 강화', { label: '공격력 지수', kind: 'exponent' }, [
     {
       prefix: '초급',
       baseCost: fromParts(1, 5), // 1.00E
       ratio: 1.7,
       maxLevel: 1000,
-      perLevel: fromParts(1.1),
+      perLevel: fromParts(0.001),
     },
     {
       prefix: '중급',
       ratio: 1.7,
       maxLevel: 1000,
-      perLevel: fromParts(1.1),
+      perLevel: fromParts(0.001),
     },
     {
       prefix: '상급',
       ratio: 1.7,
       maxLevel: 1000,
-      perLevel: fromParts(1.1),
+      perLevel: fromParts(0.001),
     },
     {
       prefix: '숙련',
       ratio: 1.7,
       maxLevel: 1000,
-      perLevel: fromParts(1.1),
+      perLevel: fromParts(0.001),
     },
     {
       prefix: '정예',
       ratio: 1.7,
       maxLevel: 1000,
-      perLevel: fromParts(1.1),
+      perLevel: fromParts(0.001),
     },
     {
       prefix: '달인',
       ratio: 1.7,
       maxLevel: 1000,
-      perLevel: fromParts(1.1),
+      perLevel: fromParts(0.001),
     },
     {
       prefix: '영웅',
       ratio: 1.7,
       maxLevel: 1000,
-      perLevel: fromParts(1.1),
+      perLevel: fromParts(0.001),
     },
     {
       prefix: '전설',
       ratio: 1.7,
       maxLevel: 1000,
-      perLevel: fromParts(1.1),
+      perLevel: fromParts(0.001),
     },
     {
       prefix: '신화',
       ratio: 1.7,
       maxLevel: 1000,
-      perLevel: fromParts(1.1),
+      perLevel: fromParts(0.001),
     },
     {
       prefix: '태고',
       ratio: 1.7,
       maxLevel: 1000,
-      perLevel: fromParts(1.1),
+      perLevel: fromParts(0.001),
     },
     {
       prefix: '초월',
       ratio: 1.7,
       maxLevel: 1000,
-      perLevel: fromParts(1.1),
+      perLevel: fromParts(0.001),
     },
   ]),
   // 공격속도 강화: 레벨당 공격속도(초당 공격 횟수) +0.029 라서 1000레벨에서 30. 비용은 처음 1.00A, 레벨마다 × 1.85

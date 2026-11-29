@@ -94,7 +94,6 @@ import {
   planPurchase,
   bonusOf,
   previewPurchase,
-  productOf,
   segmentOf,
   startAfter,
   stepCost,
@@ -924,7 +923,7 @@ check('config: 스탯 7개의 이름, 순서, 효과 종류', () => {
   )
   equal(
     STATS.map((s) => `${s.effect.label}:${s.effect.kind}`).join(','),
-    '공격력:add,공격력:percent,치명타 확률:percent,치명타 피해:percent,공격력:multiply,공격속도:add,공격력:multiply',
+    '공격력:add,공격력:percent,치명타 확률:percent,치명타 피해:percent,공격력 지수:exponent,공격속도:add,공격력:multiply',
   )
 })
 
@@ -947,10 +946,6 @@ check('config: 티어를 쓰는 다섯 강화 — 초급부터 초월까지 열�
       )
       assert(tier.ratio > 1, `${label} 비용 배율 ${tier.ratio}`)
       assert(tier.perLevel.mantissa > 0, `${label} 레벨당 효과는 양수`)
-      // 곱하는 효과는 1 이상이어야 올릴 때 줄지 않는다
-      if (stat.effect.kind === 'multiply') {
-        assert(compare(tier.perLevel, ONE) >= 0, `${label} 레벨당 배율은 1 이상`)
-      }
       start += tier.maxLevel
       assert(!isLimit(stepCost(stat, start - 1)), `${label} 마지막 단계도 한계가 아님`)
     }
@@ -1793,17 +1788,22 @@ function tierEnd(stat: StatSpec, count: number): number {
   return (stat.tiers ?? []).slice(0, count).reduce((sum, tier) => sum + tier.maxLevel, 0)
 }
 
-/** 비교 기준: 레벨마다 곱하는 스탯의 배율의 상용로그 (티어마다 올린 레벨 × log10 레벨당 배율) */
-function plainLogProduct(stat: StatSpec, level: number): number {
-  if (stat.tiers === undefined) return level * log10Big(stat.perLevel ?? ONE)
-  let total = 0
-  let start = 0
-  for (const tier of stat.tiers) {
-    const done = Math.min(Math.max(level - start, 0), tier.maxLevel)
-    total += done * log10Big(tier.perLevel)
-    start += tier.maxLevel
-  }
-  return total
+/**
+ * 비교 기준: 공격력의 상용로그.
+ * log10((10 + 강화) × (1 + 증폭 ÷ 100)) × (1 + 관통 지수) + 무한 레벨 × log10(레벨당 배율)
+ */
+function plainAttackLog(l: Levels): number {
+  const [attack, amplify, , , pierce] = STATS
+  const base =
+    Math.log10(10 + plainBonus(attack, l.attack)) +
+    Math.log10(1 + plainBonus(amplify, l.amplify) / 100)
+  const exponent = 1 + plainBonus(pierce, l.ultimate)
+  return base * exponent + l.infinite * infiniteStepLog()
+}
+
+/** 무한 공격력 한 레벨이 곱하는 배율의 상용로그 */
+function infiniteStepLog(): number {
+  return log10Big(plain(STATS[6]).perLevel ?? ONE)
 }
 
 /** 큰 수의 상용로그가 기댓값과 같은지 본다 (일반 수에 담기지 않는 값도 비교할 수 있다) */
@@ -1825,86 +1825,76 @@ check('combat: 레벨 0 의 능력치', () => {
   equal(formatBig(expectedDamageOf(zero)), '10')
 })
 
-check('combat: 공격력 = (10 + 강화) × (1 + 증폭 ÷ 100) × 관통 × 무한 (설정 값을 따름)', () => {
-  const [attack, amplify, , , pierce, , infinite] = STATS
-  const samples = [
-    lv({ attack: 5, amplify: 7, ultimate: 2, infinite: 3 }),
-    lv({
-      attack: tierEnd(attack, 1) + 5,
-      amplify: tierEnd(amplify, 1) + 3,
-      ultimate: tierEnd(pierce, 2) + 4,
-      infinite: 100,
-    }),
-    lv({
-      attack: levelCap(attack),
-      amplify: levelCap(amplify),
-      ultimate: levelCap(pierce),
-      infinite: 10000,
-    }),
-  ]
-  for (const l of samples) {
-    const expected =
-      Math.log10(10 + plainBonus(attack, l.attack)) +
-      Math.log10(1 + plainBonus(amplify, l.amplify) / 100) +
-      plainLogProduct(pierce, l.ultimate) +
-      plainLogProduct(infinite, l.infinite)
-    nearlyLog(attackOf(l), expected, JSON.stringify(l))
-  }
+check(
+  'combat: 공격력 = ((10 + 강화) × (1 + 증폭 ÷ 100)) ^ (1 + 관통 지수) × 무한 (설정 값을 따름)',
+  () => {
+    const [attack, amplify, , , pierce] = STATS
+    const samples = [
+      lv({ attack: 5, amplify: 7, ultimate: 2, infinite: 3 }),
+      lv({
+        attack: tierEnd(attack, 1) + 5,
+        amplify: tierEnd(amplify, 1) + 3,
+        ultimate: tierEnd(pierce, 2) + 4,
+        infinite: 100,
+      }),
+      lv({
+        attack: levelCap(attack),
+        amplify: levelCap(amplify),
+        ultimate: levelCap(pierce),
+        infinite: 10000,
+      }),
+    ]
+    for (const l of samples) nearlyLog(attackOf(l), plainAttackLog(l), JSON.stringify(l))
+  },
+)
+
+check('combat: 관통 0 이면 강화 × 증폭 그대로이고, 오차 없는 값이 나옴', () => {
+  const l = lv({ attack: 5, amplify: 100 })
+  const expected = (10 + plainBonus(STATS[0], 5)) * (1 + plainBonus(STATS[1], 100) / 100)
+  nearly(attackOf(l), expected, 1e-14, '지수 1')
+  same(attackOf(lv({})), 10, 0, '처음 공격력은 정확히 10')
 })
 
-check('combat: productOf — 티어마다 그 티어의 배율을 올린 레벨만큼 곱하고, 티어끼리도 곱함', () => {
-  const stat = tieredStat('t', '시험', TEST_EFFECT, [
-    { ...input('가', 2, 3, fromParts(10)), perLevel: fromParts(2) },
-    { ...input('나', 2, 2), perLevel: fromParts(3) },
-    { ...input('다', 2, 2), perLevel: fromParts(1.5) },
-  ])
-  same(productOf(stat, 0), 1, 0, '레벨 0')
-  nearly(productOf(stat, 3), 2 ** 3, 1e-14, '첫 티어 끝')
-  nearly(productOf(stat, 4), 2 ** 3 * 3, 1e-14, '둘째 티어의 첫 레벨')
-  nearly(productOf(stat, 7), 2 ** 3 * 3 ** 2 * 1.5 ** 2, 1e-14, '모두')
-  nearly(productOf(stat, 100), 2 ** 3 * 3 ** 2 * 1.5 ** 2, 1e-14, '최대를 넘어도 같음')
-  const flat: StatSpec = {
-    id: 'p',
-    name: '시험',
-    effect: TEST_EFFECT,
-    baseCost: ONE,
-    ratio: 2,
-    perLevel: fromParts(1.007),
-  }
-  nearly(productOf(flat, 10), 1.007 ** 10, 1e-13, '티어 없는 스탯')
-})
-
-check('combat: 관통은 한 레벨마다 그 티어의 배율만큼 곱해짐 (설정 값을 따름)', () => {
+check('combat: 관통은 한 레벨마다 지수를 그 티어의 레벨당 값만큼 올림 (설정 값을 따름)', () => {
   const pierce = STATS[4]
   assert(pierce.tiers !== undefined, '관통은 티어를 씀')
+  const base = { attack: 100, amplify: 50 }
+  const baseLog = log10Big(attackOf(lv(base)))
   pierce.tiers.forEach((tier, i) => {
     const start = tierEnd(pierce, i)
-    const step = divide(attackOf(lv({ ultimate: start + 1 })), attackOf(lv({ ultimate: start })))
-    nearlyLog(step, log10Big(tier.perLevel), `${tier.prefix} 관통 한 레벨`)
+    const gain =
+      log10Big(attackOf(lv({ ...base, ultimate: start + 1 }))) -
+      log10Big(attackOf(lv({ ...base, ultimate: start })))
+    const expected = toNumber(tier.perLevel) * baseLog
+    assert(
+      Math.abs(gain / expected - 1) <= 1e-8,
+      `${tier.prefix} 관통 한 레벨: 기대 ${expected}, 실제 ${gain}`,
+    )
   })
 })
 
-check('combat: 무한 공격력은 레벨마다 곱하기만 하고, 관통과 별개로 곱해짐', () => {
-  const infinite = STATS[6]
+check('combat: 관통은 강화와 증폭이 클수록 한 레벨의 배율이 커짐', () => {
+  const gain = (attack: number, amplify: number) =>
+    log10Big(attackOf(lv({ attack, amplify, ultimate: 1 }))) -
+    log10Big(attackOf(lv({ attack, amplify })))
+  assert(gain(1000, 0) > gain(0, 0), '강화가 크면 배율이 큼')
+  assert(gain(0, 1000) > gain(0, 0), '증폭이 크면 배율이 큼')
+})
+
+check('combat: 무한 공격력은 지수 밖에서 레벨마다 곱함', () => {
   for (const level of [1, 2, 10, 100, 1000, 10000]) {
-    nearlyLog(
-      attackOf(lv({ infinite: level })),
-      1 + plainLogProduct(infinite, level),
-      `무한 ${level}`,
-    )
+    nearlyLog(attackOf(lv({ infinite: level })), 1 + level * infiniteStepLog(), `무한 ${level}`)
   }
   const both = attackOf(lv({ ultimate: 7, infinite: 11 }))
-  const expected = log10Big(attackOf(lv({ ultimate: 7 }))) + plainLogProduct(infinite, 11)
+  const expected = log10Big(attackOf(lv({ ultimate: 7 }))) + 11 * infiniteStepLog()
   nearlyLog(both, expected, '관통 7 × 무한 11')
 })
 
 check('combat: 큰 무한·관통 레벨에서도 유한하고 정규화', () => {
-  const [, , , , pierce, , infinite] = STATS
+  const pierce = STATS[4]
   for (const level of [1e15, Number.MAX_SAFE_INTEGER]) {
     const huge = lv({ infinite: level, ultimate: levelCap(pierce) })
-    const expected =
-      1 + plainLogProduct(pierce, levelCap(pierce)) + plainLogProduct(infinite, level)
-    nearlyLog(attackOf(huge), expected, `무한 ${level}`)
+    nearlyLog(attackOf(huge), plainAttackLog(huge), `무한 ${level}`)
     assertNormalized(expectedDamageOf(huge), '기대 피해')
     assert(!isLimit(expectedDamageOf(huge)), '기대 피해가 한계값')
   }
@@ -2308,6 +2298,11 @@ check('format: effectText — 레벨당 효과의 글자를 값에서 만듦', (
   equal(effectText(percent, fromParts(0.1)), '치명타 확률 +0.1%')
   equal(effectText(percent, fromParts(25)), '치명타 확률 +25%')
   equal(effectText(percent, fromParts(5, 1)), '치명타 확률 +5.00A%')
+  const exponent = { label: '공격력 지수', kind: 'exponent' } as const
+  equal(effectText(exponent, fromParts(0.001)), '공격력 지수 +0.001')
+  equal(effectText(exponent, fromParts(0.0018)), '공격력 지수 +0.0018')
+  equal(effectText(exponent, fromParts(0.000015)), '공격력 지수 +0.000015')
+  equal(effectText(exponent, fromParts(2, 1)), '공격력 지수 +2.00A')
   const times = { label: '공격력', kind: 'multiply' } as const
   equal(effectText(times, fromParts(1.1)), '공격력 ×1.1')
   equal(effectText(times, fromParts(1.007)), '공격력 ×1.007')

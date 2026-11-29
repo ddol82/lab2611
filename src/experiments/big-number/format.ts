@@ -58,7 +58,7 @@ function formatAmount(amount: Big): string {
   return amount.exponent === 0 ? formatSpeed(toNumber(amount)) : formatBig(amount)
 }
 
-/** 곱하는 배율의 글자: 작은 차이가 보이도록 1000 미만은 소수 여섯째 자리까지 쓰고 끝의 0 을 지운다(`1.1`, `1.000015`) */
+/** 곱하는 배율과 지수의 글자: 작은 차이가 보이도록 1000 미만은 소수 여섯째 자리까지 쓰고 끝의 0 을 지운다(`1.1`, `1.000015`) */
 function formatFactor(factor: Big): string {
   return factor.exponent === 0 ? String(Number(toNumber(factor).toFixed(6))) : formatBig(factor)
 }
@@ -66,6 +66,7 @@ function formatFactor(factor: Big): string {
 /** 화면의 효과 글자. 레벨당 효과의 값에서 만들어서 값과 글자가 어긋나지 않는다 */
 export function effectText(effect: Effect, perLevel: Big): string {
   if (effect.kind === 'multiply') return `${effect.label} ×${formatFactor(perLevel)}`
+  if (effect.kind === 'exponent') return `${effect.label} +${formatFactor(perLevel)}`
   const percent = effect.kind === 'percent' ? '%' : ''
   return `${effect.label} +${formatAmount(perLevel)}${percent}`
 }
