@@ -70,22 +70,26 @@ export function attackIntervalSeconds(speed: number): number {
   return 1 / speed
 }
 
+/** 관통을 반영해 올린다: 값 ^ (1 + 관통 지수). 관통 지수는 티어마다 올린 레벨 × 레벨당 지수를 모두 더한 값이다(`bonusOf`) */
+function pierced(value: Big, l: Levels): Big {
+  const exponent = 1 + toNumber(bonusOf(PIERCE_STAT, l.ultimate))
+  // 지수가 1 이면 거듭제곱 계산의 미세한 오차 없이 값을 그대로 쓴다
+  return exponent === 1 ? value : power(value, exponent)
+}
+
 /**
- * 공격력 = ((10 + 강화) × (1 + 증폭 ÷ 100)) ^ (1 + 관통 지수) × 무한. 크기는 모두 `config.ts` 의 `perLevel` 에서 온다.
+ * 공격력(치명타가 없을 때의 한 타) = ((10 + 강화) × (1 + 증폭 ÷ 100)) ^ (1 + 관통 지수) × 무한. 크기는 모두 `config.ts` 의 `perLevel` 에서 온다.
  * - 강화: 티어마다 올린 레벨 × 레벨당 공격력을 더한 값(`bonusOf`)
  * - 증폭: 티어마다 올린 레벨 × 레벨당 %를 모두 더한 값(`bonusOf`)
- * - 관통 지수: 티어마다 올린 레벨 × 레벨당 지수를 모두 더한 값(`bonusOf`). 0 이면 강화 × 증폭 그대로다
+ * - 관통 지수: 0 이면 강화 × 증폭 그대로다(`pierced`)
  * - 무한: `레벨당 배율 ^ 레벨`. 지수 밖에서 곱한다
+ * 치명타가 들어가면 증폭 다음(지수 안)에 치명타 배율이 곱해진다(`critStatsOf`).
  * 거듭제곱은 반복해서 곱하지 않고 공식 한 번으로 구한다.
  */
 export function attackOf(l: Levels): Big {
   const flat = add(fromNumber(BASE_ATTACK), bonusOf(ATTACK_STAT, l.attack))
   const amplify = divide(add(fromNumber(100), bonusOf(AMPLIFY_STAT, l.amplify)), fromNumber(100))
-  const base = multiply(flat, amplify)
-  const exponent = 1 + toNumber(bonusOf(PIERCE_STAT, l.ultimate))
-  // 지수가 1 이면 거듭제곱 계산의 미세한 오차 없이 바탕 값을 그대로 쓴다
-  const raised = exponent === 1 ? base : power(base, exponent)
-  return multiply(raised, power(INFINITE_STEP, l.infinite))
+  return multiply(pierced(multiply(flat, amplify), l), power(INFINITE_STEP, l.infinite))
 }
 
 /** 강화 전의 치명타 피해 (%) */
@@ -107,16 +111,21 @@ export interface CritStats {
   attack: Big
   /** 치명타 확률(1000분율) */
   chancePermille: number
-  /** 치명타 한 번의 피해 배율 (150% 면 1.5) */
+  /** 치명타 한 번이 한 타의 피해에 곱하는 배율 */
   multiplier: Big
 }
 
-/** 레벨에서 한 타를 계산하는 능력치를 구한다 */
+/**
+ * 레벨에서 한 타를 계산하는 능력치를 구한다.
+ * 치명타가 n 번인 한 타는 `((10 + 강화) × (1 + 증폭 ÷ 100) × 치명타 배율^n) ^ (1 + 관통 지수) × 무한` 이고,
+ * 이것은 `공격력 × (치명타 배율 ^ (1 + 관통 지수))^n` 과 같다. 그래서 치명타 한 번의 배율에 관통을 반영해서 돌려준다.
+ */
 export function critStatsOf(l: Levels): CritStats {
+  const damageRatio = divide(critDamagePercentOf(l), fromNumber(100))
   return {
     attack: attackOf(l),
     chancePermille: critChancePermille(l),
-    multiplier: divide(critDamagePercentOf(l), fromNumber(100)),
+    multiplier: pierced(damageRatio, l),
   }
 }
 
@@ -151,7 +160,7 @@ export interface Hit {
  * 한 타. `rng()` 는 0 이상 1 미만의 난수이고 한 타에 한 번만 쓴다.
  * 확률 c(1000분율)에서 `floor(c ÷ 1000)` 번은 확정 치명타이고,
  * 나머지 확률로 한 번 더 들어간다(`rng() × 1000 < 나머지`). 치명타가 n 번이면 피해는
- * 최종 공격력 × 치명타 배율^n 이다.
+ * 공격력 × `stats.multiplier`^n 이다.
  */
 export function rollDamage(stats: CritStats, rng: () => number): Hit {
   const { sure, extra } = splitChance(stats.chancePermille)

@@ -2232,12 +2232,51 @@ check(
   },
 )
 
+check('combat: 치명타 배율은 증폭 다음, 관통 지수 안에서 곱해짐 (설정 값을 따름)', () => {
+  // 한 타 = ((10 + 강화) × (1 + 증폭 ÷ 100) × 치명타 배율^횟수) ^ (1 + 관통 지수) × 무한
+  const [attack, amplify, chance, damage, pierce] = STATS
+  const samples = [
+    lv({ attack: 100, amplify: 50, critChance: 1000, critDamage: 500 }),
+    lv({ attack: 100, amplify: 50, critChance: 1000, critDamage: 500, ultimate: 1000 }),
+    lv({ attack: 5, critChance: levelCap(chance), ultimate: tierEnd(pierce, 3), infinite: 20 }),
+    lv({
+      attack: levelCap(attack),
+      amplify: levelCap(amplify),
+      critChance: levelCap(chance),
+      critDamage: levelCap(damage),
+      ultimate: levelCap(pierce),
+      infinite: 100,
+    }),
+  ]
+  for (const l of samples) {
+    const multiplierLog = Math.log10((150 + plainBonus(damage, l.critDamage)) / 100)
+    const exponent = 1 + plainBonus(pierce, l.ultimate)
+    for (const roll of [0, MAX_ROLL]) {
+      const hit = rollHit(l, () => roll)
+      const expected = plainAttackLog(l) + hit.crits * multiplierLog * exponent
+      nearlyLog(hit.damage, expected, `치명타 ${hit.crits}회 ${JSON.stringify(l)}`)
+    }
+    assert(rollHit(l, () => 0).crits >= 1, '표본은 치명타가 들어가야 함')
+  }
+})
+
+check('combat: 관통이 있어도 기대 피해는 난수 두 끝의 결과를 확률로 섞은 값', () => {
+  const l = lv({ attack: 7, amplify: 30, critChance: 1500, critDamage: 500, ultimate: 1000 })
+  const q = (critChancePermille(l) % 1000) / 1000
+  const without = toNumber(rollHit(l, () => MAX_ROLL).damage)
+  const withExtra = toNumber(rollHit(l, () => 0).damage)
+  nearly(expectedDamageOf(l), (1 - q) * without + q * withExtra, 1e-11, '섞은 값')
+})
+
 check('combat: rollHit 과 expectedDamageOf 는 레벨에서 구한 능력치(critStatsOf)를 씀', () => {
-  const l = lv({ attack: 7, amplify: 30, critChance: 1500, critDamage: 500 })
+  const l = lv({ attack: 7, amplify: 30, critChance: 1500, critDamage: 500, ultimate: 1000 })
   const stats = critStatsOf(l)
   equal(formatBig(stats.attack), formatBig(attackOf(l)), '공격력')
   equal(stats.chancePermille, critChancePermille(l), '확률')
-  nearly(stats.multiplier, toNumber(critDamagePercentOf(l)) / 100, 1e-14, '배율')
+  // 치명타 한 번이 최종 피해에 곱하는 배율: 치명타 피해 배율 ^ (1 + 관통 지수)
+  const exponent = 1 + plainBonus(STATS[4], l.ultimate)
+  const multiplierLog = Math.log10(toNumber(critDamagePercentOf(l)) / 100)
+  nearlyLog(stats.multiplier, multiplierLog * exponent, '배율')
   for (const roll of [0, MAX_ROLL]) {
     const hit = rollHit(l, () => roll)
     const direct = rollDamage(stats, () => roll)
