@@ -98,6 +98,7 @@ import {
   segmentOf,
   startAfter,
   stepCost,
+  visibleStats,
 } from './upgrade.ts'
 import { MAX_TIER, TIERS, tierInfo, tierOf } from './tiers.ts'
 import {
@@ -987,6 +988,9 @@ check('config: 무한 공격력 — 최대 없이 레벨마다 곱하는 티어 
   equal(stat.maxLevel, undefined)
   assert(stat.ratio > 1, `비용 배율 ${stat.ratio}`)
   assert(stat.perLevel !== undefined && compare(stat.perLevel, ONE) > 0, '레벨당 배율은 1 보다 큼')
+  // 평소에는 숨고 공격력 강화를 모두 올리면 그 자리에 나온다. 티어는 없지만 가장 높은 티어의 모양을 쓴다
+  equal(stat.replaces, 'attack')
+  equal(stat.fixedTier, MAX_TIER)
 })
 
 check(
@@ -1097,6 +1101,29 @@ check('upgrade: 최대 레벨은 maxLevel 과 비용 한계 중 작은 값', () 
   equal(levelCap(TEST_STATS[0]), Number.MAX_SAFE_INTEGER)
 })
 
+check(
+  'upgrade: visibleStats — 대신 나오는 스탯은 숨어 있다가 대상이 최대 레벨이면 그 자리에 나옴',
+  () => {
+    const ids = (levels: number[]) =>
+      visibleStats(STATS, levels)
+        .map((i) => STATS[i].id)
+        .join(',')
+    const usual = 'attack,amplify,critChance,critDamage,ultimate,attackSpeed'
+    const swapped = 'infinite,amplify,critChance,critDamage,ultimate,attackSpeed'
+    const zero = STATS.map(() => 0)
+    const withAttack = (level: number) => zero.map((value, i) => (i === 0 ? level : value))
+    const cap = levelCap(STATS[0])
+    equal(ids(zero), usual, '처음')
+    equal(ids(withAttack(cap - 1)), usual, '최대 직전')
+    equal(ids(withAttack(cap)), swapped, '공격력 강화 최대')
+    // 다른 스탯을 모두 올려도 공격력 강화가 최대가 아니면 나오지 않는다
+    const others = STATS.map((stat, i) => (i === 0 || i === 6 ? 0 : levelCap(stat)))
+    equal(ids(others), usual, '다른 스탯만 최대')
+    // 대신 나오는 것이 없는 목록은 순서 그대로
+    equal(visibleStats(TEST_STATS, [0, 0, 0]).join(','), '0,1,2')
+  },
+)
+
 // ---- 티어 ----
 const gradient = (end: string, center: string) =>
   `linear-gradient(180deg, ${end} 0%, ${center} 50%, ${end} 100%)`
@@ -1187,7 +1214,10 @@ check('tiers: tierOf — 레벨이 속한 티어 (초급 I, 중급 II, … 초�
     equal(tierOf(attack, end - 1), i + 1, `${name} 마지막 직전`)
     equal(tierOf(attack, end), Math.min(i + 2, TIER_ENDS.length), `${name} 최대 = 다음 티어 시작`)
   })
-  equal(tierOf(STATS[6], 10000), 1, '티어를 쓰지 않는 스탯은 늘 티어 I')
+  equal(tierOf(STATS[5], 500), 1, '티어를 쓰지 않는 스탯은 티어 I')
+  for (const level of [0, 1, 10000]) {
+    equal(tierOf(STATS[6], level), MAX_TIER, `정해진 티어가 있는 스탯은 늘 그 티어 (${level})`)
+  }
 })
 
 check('upgrade: segmentOf — 레벨이 속한 구간과 그 이름·범위', () => {
