@@ -25,7 +25,7 @@ import {
   type Dummy2,
 } from '@/experiments/big-number/dummy2'
 import StatRow from '@/experiments/big-number/StatRow'
-import { planPurchase } from '@/experiments/big-number/upgrade'
+import { planPurchase, visibleStats } from '@/experiments/big-number/upgrade'
 import Wallet from '@/experiments/big-number/Wallet'
 import styles from './BigNumber.module.css'
 
@@ -114,10 +114,11 @@ export default function BigNumberExperiment() {
           </div>
           <AmountPicker amount={amount} onChange={setAmount} />
           <ul className={styles.stats} aria-label="스탯">
-            {STATS.map((stat, i) => (
+            {/* 대신 나오는 스탯(무한 공격력)은 대상(공격력 강화)을 모두 올리면 그 자리에 나온다 */}
+            {visibleStats(STATS, game.levels).map((i) => (
               <StatRow
-                key={stat.id}
-                stat={stat}
+                key={STATS[i].id}
+                stat={STATS[i]}
                 level={game.levels[i]}
                 balance={game.balance}
                 amount={amount}

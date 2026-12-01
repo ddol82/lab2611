@@ -43,14 +43,17 @@ export default function StatRow({ stat, level, balance, amount, onBuy }: Props) 
   // 강화 연출: 레벨이 오르면 칸이 잠깐 밝아졌다 돌아오고, 티어(구간) 끝이나 최대 레벨에 닿는 순간에는 완전히 하얘졌다 돌아온다(시간은 2배).
   // 레벨이 바뀐 것을 렌더 중에 알아채서(이전 레벨을 상태로 들고 있다가 비교) 연출 횟수를 올린다. 횟수는 오버레이의 key 가 되어 연출을 다시 시작한다
   const [prevLevel, setPrevLevel] = useState(level)
-  const [fx, setFx] = useState<Fx>({ flash: 0, full: false })
+  // 다른 스탯 대신 나오는 칸(`replaces`)은 대상을 모두 올린 순간에 처음 그려지므로, 나타나면서 최대 레벨 연출을 한 번 보여 준다
+  const revealed = stat.tiers === undefined && stat.replaces !== undefined
+  const [fx, setFx] = useState<Fx>({ flash: revealed ? 1 : 0, full: revealed })
   if (level !== prevLevel) {
     setPrevLevel(level)
     setFx(fxAfter(fx, prevLevel, level, segmentOf(stat, prevLevel).end))
   }
   const maxed = level >= cap
-  // 티어를 쓰는 스탯: 티어 표(`tiers.ts`)의 한 줄이 이름 위의 별 줄과 왼쪽 띠를 정한다
-  const tier = stat.tiers !== undefined ? tierInfo(tierOf(stat, level)) : null
+  // 티어를 쓰거나 정해진 티어가 있는 스탯: 티어 표(`tiers.ts`)의 한 줄이 이름 위의 별 줄과 왼쪽 띠를 정한다
+  const tiered = stat.tiers !== undefined || stat.fixedTier !== undefined
+  const tier = tiered ? tierInfo(tierOf(stat, level)) : null
   // 별이 있을 때만 별 줄을 둔다: 티어 I 은 줄 없이 이름이 다른 칸처럼 가운데에 놓인다
   const starred = tier !== null && tier.stars !== ''
   // 버튼에 보일 것: 재화로 살 수 있는 만큼(배율보다 작을 수 있음 — 재화가 모자라거나 티어 끝이 가까울 때)과 그 비용.

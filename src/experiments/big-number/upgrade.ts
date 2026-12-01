@@ -73,6 +73,19 @@ export function segmentOf(stat: StatSpec, level: number): Segment {
   throw new Error('티어가 하나도 없는 스탯') // 타입이 막아 주므로 닿지 않는다
 }
 
+/**
+ * 화면에 보일 스탯 칸: `stats` 의 번호를 보이는 순서로 돌려준다. `levels` 는 `stats` 와 같은 순서의 저장 레벨이다.
+ * `replaces` 가 있는 스탯은 평소에는 숨고, 대상 스탯이 최대 레벨이 되면 대상 대신 그 자리에 나온다.
+ */
+export function visibleStats(stats: readonly StatSpec[], levels: readonly number[]): number[] {
+  const replaces = (stat: StatSpec) => (stat.tiers === undefined ? stat.replaces : undefined)
+  return stats.flatMap((stat, index) => {
+    if (replaces(stat) !== undefined) return []
+    const next = stats.findIndex((other) => replaces(other) === stat.id)
+    return next >= 0 && levels[index] >= levelCap(stat) ? [next] : [index]
+  })
+}
+
 /** 레벨 level 에서 지금 구간 끝까지 남은 단계 수 (최대 레벨이면 0) */
 export function stepsLeft(stat: StatSpec, level: number): number {
   return Math.max(0, segmentOf(stat, level).end - level)

@@ -47,8 +47,9 @@ export function tierInfo(tier: number): Tier {
 /**
  * 스탯의 지금 티어(1 = 티어 I). 티어가 있는 스탯은 레벨이 속한 구간의 번호이고(초급 = 티어 I, 숙련 = 티어 II),
  * 앞 티어를 최대 레벨까지 올리면 다음 티어가 된다. 마지막 티어를 최대까지 올려도 그 위 티어는 아직 없다.
- * 티어가 없는 스탯은 늘 티어 I.
+ * 티어가 없는 스탯은 `fixedTier` 가 있으면 늘 그 티어이고, 없으면 티어 I.
  */
 export function tierOf(stat: StatSpec, level: number): number {
+  if (stat.tiers === undefined) return stat.fixedTier ?? 1
   return segmentOf(stat, level).index + 1
 }
