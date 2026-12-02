@@ -22,12 +22,17 @@ import {
   type Big,
 } from './bigNumber.ts'
 import {
-  ATTACK_INTERVAL_NUMERATOR,
+  ATTACK_SPEED_BASE,
   attackIntervalSeconds,
   attackOf,
-  attackSpeedCoefOf,
+  attackSpeedOf,
   critChancePermille,
-  critMultiplierPermille,
+  critDamagePercentOf,
+  critStatsOf,
+  expectedDamage,
+  rollDamage,
+  type CritStats,
+  combatPowerOf,
   expectedDamageOf,
   levelsOf,
   rollHit,
@@ -69,7 +74,9 @@ import {
   formatBigParts,
   formatInternalParts,
   formatPermille,
-  formatSeconds,
+  effectText,
+  formatPercent,
+  formatSpeed,
 } from './format.ts'
 import {
   HOLD_CANCEL_DISTANCE_PX,
@@ -91,6 +98,7 @@ import {
   segmentOf,
   startAfter,
   stepCost,
+  visibleStats,
 } from './upgrade.ts'
 import { MAX_TIER, TIERS, tierInfo, tierOf } from './tiers.ts'
 import {
@@ -879,21 +887,24 @@ function exactCost(statIndex: number, level: number, count: number): Expected {
   return { digits: (numerator * 10n ** BigInt(k)) / denominator, shift10: -k }
 }
 
+/** 시험용 스탯의 효과: 계산 검사에는 쓰지 않는다 */
+const TEST_EFFECT = { label: '시험', kind: 'add' } as const
+
 /** 최대 레벨이 N+1 이 되도록 만든 시험용 스탯: 한 단계 비용이 N+0.5 레벨에서 한계에 닿는다 */
 const EDGE_N = 4e13
 const edgeStat: StatSpec = {
   id: 'edge',
   name: '경계',
-  effect: '',
+  effect: TEST_EFFECT,
   baseCost: ONE,
   ratio: 10 ** (log10Big(LIMIT) / (EDGE_N + 0.5)),
 }
 
 /** 일반 구매 로직 검사에 쓰는 옛 3개 스탯. 게임 설정(STATS)이 바뀌어도 이 검사의 기대값은 그대로 */
 const TEST_STATS: readonly StatSpec[] = [
-  { id: 'a', name: '공격력', effect: '', baseCost: fromParts(10), ratio: 1.15 },
-  { id: 'b', name: '방어력', effect: '', baseCost: fromParts(1, 1), ratio: 1.5 }, // 1.00A
-  { id: 'c', name: '체력', effect: '', baseCost: fromParts(1, 2), ratio: 2 }, // 1.00B
+  { id: 'a', name: '공격력', effect: TEST_EFFECT, baseCost: fromParts(10), ratio: 1.15 },
+  { id: 'b', name: '방어력', effect: TEST_EFFECT, baseCost: fromParts(1, 1), ratio: 1.5 }, // 1.00A
+  { id: 'c', name: '체력', effect: TEST_EFFECT, baseCost: fromParts(1, 2), ratio: 2 }, // 1.00B
 ]
 
 /** 티어 없는 스탯만 꺼낸다 (티어가 있으면 검사가 실패) */
@@ -902,122 +913,86 @@ function plain(stat: StatSpec) {
   return stat
 }
 
-check('config: 스탯 7개의 값', () => {
+check('config: 스탯 7개의 이름, 순서, 효과 종류', () => {
   equal(STATS.length, 7)
   equal(
-    JSON.stringify(STATS.map((s) => s.id)),
-    JSON.stringify([
-      'attack',
-      'amplify',
-      'critChance',
-      'critDamage',
-      'ultimate',
-      'attackSpeed',
-      'infinite',
-    ]),
+    STATS.map((s) => s.id).join(','),
+    'attack,amplify,critChance,critDamage,ultimate,attackSpeed,infinite',
   )
   equal(
-    JSON.stringify(STATS.map((s) => s.name)),
-    JSON.stringify([
-      '공격력 강화',
-      '공격력 증폭',
-      '치명타 확률 강화',
-      '치명타 피해 강화',
-      '관통 강화',
-      '공격속도 강화',
-      '무한 공격력',
-    ]),
-  )
-  // 티어가 없는 스탯(공격속도 강화는 티어가 있어서 뺀다)
-  const rest = [1, 2, 3, 4, 6].map((i) => plain(STATS[i]))
-  same(rest[0].baseCost, 1, 1) // 1.00A
-  same(rest[1].baseCost, 1, 3) // 1.00C
-  same(rest[2].baseCost, 1, 2) // 1.00B
-  same(rest[3].baseCost, 1, 5) // 1.00E
-  same(rest[4].baseCost, 1, 703) // 1.00AAA
-  equal(JSON.stringify(rest.map((s) => s.ratio)), JSON.stringify([1.3, 2, 1.7, 1.7, 1.15]))
-  equal(
-    JSON.stringify(rest.map((s) => s.maxLevel ?? null)),
-    JSON.stringify([10000, 10000, 10000, 100000, null]),
+    STATS.map((s) => s.name).join(','),
+    '공격력 강화,공격력 증폭,치명타 확률 강화,치명타 피해 강화,관통 강화,공격속도 강화,무한 공격력',
   )
   equal(
-    JSON.stringify(rest.map((s) => s.effect)),
-    JSON.stringify([
-      '공격력 +1%',
-      '치명타 확률 +0.1%',
-      '치명타 피해 +0.1%',
-      '공격력 ×1.1',
-      '공격력 +1, 공격력 +1%, 공격력 ×1.003',
-    ]),
+    STATS.map((s) => `${s.effect.label}:${s.effect.kind}`).join(','),
+    '공격력:add,공격력:percent,치명타 확률:percent,치명타 피해:percent,공격력 지수:exponent,공격속도:add,공격력:multiply',
   )
 })
 
-check('config: 공격속도 강화 — 관통 강화 바로 아래 티어 스탯이고, 값은 규칙만 확인', () => {
+check(
+  'config: 티어를 쓰는 다섯 강화 — 공격력 강화는 태고까지 열 단계, 나머지는 초월까지 열한 단계이고, 값은 규칙만 확인',
+  () => {
+    const tiered = STATS.filter((stat) => stat.tiers !== undefined)
+    equal(tiered.map((stat) => stat.id).join(','), 'attack,amplify,critChance,critDamage,ultimate')
+    const ten = '초급,중급,상급,숙련,정예,달인,영웅,전설,신화,태고'
+    for (const stat of tiered) {
+      const tiers = stat.tiers ?? []
+      // 공격력 강화의 열 티어를 모두 올리면 바로 무한 공격력(티어 XI)으로 넘어간다
+      const expected = stat.id === 'attack' ? ten : `${ten},초월`
+      equal(tiers.map((tier) => tier.prefix).join(','), expected, stat.name)
+      let start = 0
+      for (const tier of tiers) {
+        const label = `${tier.prefix} ${stat.name}`
+        assert(
+          Number.isInteger(tier.maxLevel) && tier.maxLevel >= 1,
+          `${label} 최대 레벨 ${tier.maxLevel}`,
+        )
+        assert(tier.ratio > 1, `${label} 비용 배율 ${tier.ratio}`)
+        assert(tier.perLevel.mantissa > 0, `${label} 레벨당 효과는 양수`)
+        start += tier.maxLevel
+        assert(!isLimit(stepCost(stat, start - 1)), `${label} 마지막 단계도 한계가 아님`)
+      }
+    }
+  },
+)
+
+check('config: 치명타 확률의 레벨당 값은 0.1% 단위 (확률을 1000분율 정수로 계산)', () => {
+  const stat = STATS[2]
+  assert(stat.tiers !== undefined, '티어가 있는 스탯')
+  for (const tier of stat.tiers) {
+    const tenths = toNumber(tier.perLevel) * 10
+    assert(
+      Math.abs(tenths - Math.round(tenths)) < 1e-9,
+      `${tier.prefix}: ${toNumber(tier.perLevel)}% 는 0.1% 단위가 아님`,
+    )
+  }
+})
+
+check('config: 공격속도 강화 — 관통 강화 바로 아래의 티어 없는 스탯이고, 값은 규칙만 확인', () => {
   const index = STATS.findIndex((stat) => stat.id === 'attackSpeed')
   equal(index, 5, '관통 강화(4) 바로 아래, 무한 공격력(6) 위')
-  const stat = STATS[index]
-  assert(stat.tiers !== undefined, '공격속도 강화는 티어를 씀')
-  assert(stat.tiers.length >= 1, '티어가 하나 이상')
-  stat.tiers.forEach((tier, i) => {
-    const label = `${tier.prefix}(티어 ${i + 1})`
-    assert(tier.prefix !== '', `${label} 앞말`)
-    assert(
-      Number.isInteger(tier.maxLevel) && tier.maxLevel >= 1,
-      `${label} 최대 레벨 ${tier.maxLevel}`,
-    )
-    assert(
-      Number.isInteger(tier.perLevel) && tier.perLevel >= 1,
-      `${label} 레벨당 계수 ${tier.perLevel}`,
-    )
-    assert(tier.ratio > 1, `${label} 배율 ${tier.ratio}`)
-    equal(tier.effect, `공격속도 계수 +${tier.perLevel}`, `${label} 효과 글자가 레벨당 계수와 맞음`)
-    assert(!isLimit(tier.baseCost), `${label} 처음 비용`)
-  })
-  // 마지막 단계 비용도 한계 아래
-  assert(!isLimit(stepCost(stat, levelCap(stat) - 1)), '마지막 단계 비용이 한계 아래')
-  // 처음 비용 규칙: 티어가 오를 때 앞 티어 마지막 비용에서 `startAfter` (직접 적은 티어가 아니면 자동이므로 규칙과 같아야 함)
-  let start = 0
-  stat.tiers.forEach((tier, i) => {
-    if (i > 0 && tier.baseCost.mantissa !== 0) {
-      const expected = startAfter(stepCost(stat, start - 1))
-      equal(tier.baseCost.exponent, expected.exponent, `티어 ${i + 1} 처음 비용 단위`)
-      equal(tier.baseCost.mantissa, expected.mantissa, `티어 ${i + 1} 처음 비용 가수`)
-    }
-    start += tier.maxLevel
-  })
+  const stat = plain(STATS[index])
+  const { maxLevel, perLevel } = stat
+  assert(
+    maxLevel !== undefined && Number.isInteger(maxLevel) && maxLevel >= 1,
+    `최대 레벨 ${maxLevel}`,
+  )
+  assert(stat.ratio > 1, `배율 ${stat.ratio}`)
+  // 레벨당 효과는 초당 공격 횟수의 증가량이라 소수여도 된다
+  assert(perLevel !== undefined && perLevel.mantissa > 0, '레벨당 증가량이 있음')
+  // 마지막 단계 비용도 한계 아래라서 최대 레벨까지 살 수 있다
+  equal(levelCap(stat), maxLevel)
+  assert(!isLimit(stepCost(stat, maxLevel - 1)), '마지막 단계 비용이 한계 아래')
 })
 
-check('config: 공격력 강화의 티어 — 초급부터 초월까지 열한 단계', () => {
-  const tiers = STATS[0].tiers
-  assert(tiers !== undefined, '공격력 강화는 티어를 씀')
-  const expected = [
-    ['초급', '공격력 +1', 1.01, 1000, 1],
-    ['중급', '공격력 +2', 1.012, 1000, 2],
-    ['상급', '공격력 +4', 1.014, 2000, 4],
-    ['숙련', '공격력 +10', 1.016, 3000, 10],
-    ['정예', '공격력 +25', 1.018, 5000, 25],
-    ['달인', '공격력 +60', 1.019, 8000, 60],
-    ['영웅', '공격력 +150', 1.02, 13000, 150],
-    ['전설', '공격력 +500', 1.021, 21000, 500],
-    ['신화', '공격력 +2200', 1.022, 34000, 2200],
-    ['태고', '공격력 +9000', 1.024, 55000, 9000],
-    ['초월', '공격력 +50000', 1.027, 100000, 50000],
-  ] as const
-  equal(tiers.length, expected.length)
-  expected.forEach(([prefix, effect, ratio, maxLevel, perLevel], i) => {
-    equal(tiers[i].prefix, prefix, `티어 ${i + 1} 앞말`)
-    equal(tiers[i].effect, effect, `${prefix} 효과`)
-    equal(tiers[i].ratio, ratio, `${prefix} 배율`)
-    equal(tiers[i].maxLevel, maxLevel, `${prefix} 최대 레벨`)
-    equal(tiers[i].perLevel, perLevel, `${prefix} 레벨당 효과`)
-  })
-  same(tiers[0].baseCost, 10, 0)
-  // 모든 티어의 마지막 단계 비용이 한계 아래여야 한다(처음 비용은 규칙으로 자동 계산: 아래 `tieredStat`·`startAfter` 검사)
-  let start = 0
-  tiers.forEach((tier) => {
-    start += tier.maxLevel
-    assert(!isLimit(stepCost(STATS[0], start - 1)), `${tier.prefix} 마지막 단계도 한계가 아님`)
-  })
+check('config: 무한 공격력 — 최대 없이 레벨마다 곱하는 티어 없는 스탯', () => {
+  const stat = plain(STATS[6])
+  equal(stat.maxLevel, undefined)
+  assert(stat.ratio > 1, `비용 배율 ${stat.ratio}`)
+  assert(stat.perLevel !== undefined && compare(stat.perLevel, ONE) > 0, '레벨당 배율은 1 보다 큼')
+  // 평소에는 숨고 공격력 강화를 모두 올리면 그 자리에 나온다. 티어는 없지만 가장 높은 티어의 모양을 쓴다
+  equal(stat.replaces, 'attack')
+  equal(stat.fixedTier, MAX_TIER)
 })
 
 check(
@@ -1046,12 +1021,12 @@ function input(
 ): TierInput & { baseCost: Big }
 function input(prefix: string, ratio: number, maxLevel: number): TierInput
 function input(prefix: string, ratio: number, maxLevel: number, baseCost?: Big): TierInput {
-  const tier: TierInput = { prefix, effect: '', ratio, maxLevel, perLevel: 1 }
+  const tier: TierInput = { prefix, ratio, maxLevel, perLevel: ONE }
   return baseCost === undefined ? tier : { ...tier, baseCost }
 }
 
 check('config: tieredStat — 첫 티어만 처음 비용을 적고 다음 티어부터는 규칙으로 정함', () => {
-  const stat = tieredStat('t', '시험', [
+  const stat = tieredStat('t', '시험', TEST_EFFECT, [
     input('가', 2, 10, fromParts(10)),
     input('나', 3, 5),
     input('다', 1.5, 7),
@@ -1073,7 +1048,7 @@ check('config: tieredStat — 첫 티어만 처음 비용을 적고 다음 티�
 check(
   'config: tieredStat — 처음 비용을 적은 티어는 그 값을 쓰고, 그다음부터는 그 티어에서 이어서 계산',
   () => {
-    const stat = tieredStat('t', '시험', [
+    const stat = tieredStat('t', '시험', TEST_EFFECT, [
       input('가', 2, 10, fromParts(10)),
       input('나', 3, 5, fromParts(1, 3)), // 1.00C 로 덮어쓴다
       input('다', 1.5, 7),
@@ -1086,7 +1061,7 @@ check(
 )
 
 check('config: tieredStat — 더하는 값(costAdd)이 있는 티어의 마지막 단계도 반영해서 이어감', () => {
-  const stat = tieredStat('t', '시험', [
+  const stat = tieredStat('t', '시험', TEST_EFFECT, [
     { ...input('가', 1.5, 3, fromParts(10)), costAdd: 10 },
     input('나', 2, 2),
   ])
@@ -1097,7 +1072,7 @@ check('config: tieredStat — 더하는 값(costAdd)이 있는 티어의 마지�
 
 check('config: tieredStat — 첫 티어에 처음 비용이 없으면 오류', () => {
   // @ts-expect-error 첫 티어의 처음 비용을 빼면 타입도 막아 준다
-  throws(() => tieredStat('t', '시험', [input('가', 2, 10)]), Error, '첫 티어')
+  throws(() => tieredStat('t', '시험', TEST_EFFECT, [input('가', 2, 10)]), Error, '첫 티어')
 })
 
 check('upgrade: startAfter 와 자동 계산한 처음 비용이 공격력 강화의 모든 티어에서 맞음', () => {
@@ -1116,19 +1091,40 @@ check('upgrade: startAfter 와 자동 계산한 처음 비용이 공격력 강�
 })
 
 check('upgrade: 최대 레벨은 maxLevel 과 비용 한계 중 작은 값', () => {
-  equal(levelCap(STATS[0]), 243000) // 공격력 강화는 티어 열한 개의 최대 레벨 합
-  equal(levelCap(STATS[1]), 10000)
-  equal(levelCap(STATS[2]), 10000)
-  equal(levelCap(STATS[3]), 10000)
-  equal(levelCap(STATS[4]), 100000)
-  equal(
-    levelCap(STATS[5]),
-    (STATS[5].tiers ?? []).reduce((sum, tier) => sum + tier.maxLevel, 0),
-    '공격속도 강화는 티어들의 최대 레벨 합',
-  )
+  for (const stat of STATS) {
+    if (stat.tiers !== undefined) {
+      const sum = stat.tiers.reduce((total, tier) => total + tier.maxLevel, 0)
+      equal(levelCap(stat), sum, `${stat.name} 은 티어들의 최대 레벨 합`)
+    } else if (stat.maxLevel !== undefined) {
+      equal(levelCap(stat), stat.maxLevel, `${stat.name} 은 maxLevel`)
+    }
+  }
   equal(levelCap(STATS[6]), Number.MAX_SAFE_INTEGER) // 최대가 없으면 비용 한계(정수 한계)까지
   equal(levelCap(TEST_STATS[0]), Number.MAX_SAFE_INTEGER)
 })
+
+check(
+  'upgrade: visibleStats — 대신 나오는 스탯은 숨어 있다가 대상이 최대 레벨이면 그 자리에 나옴',
+  () => {
+    const ids = (levels: number[]) =>
+      visibleStats(STATS, levels)
+        .map((i) => STATS[i].id)
+        .join(',')
+    const usual = 'attack,amplify,critChance,critDamage,ultimate,attackSpeed'
+    const swapped = 'infinite,amplify,critChance,critDamage,ultimate,attackSpeed'
+    const zero = STATS.map(() => 0)
+    const withAttack = (level: number) => zero.map((value, i) => (i === 0 ? level : value))
+    const cap = levelCap(STATS[0])
+    equal(ids(zero), usual, '처음')
+    equal(ids(withAttack(cap - 1)), usual, '최대 직전')
+    equal(ids(withAttack(cap)), swapped, '공격력 강화 최대')
+    // 다른 스탯을 모두 올려도 공격력 강화가 최대가 아니면 나오지 않는다
+    const others = STATS.map((stat, i) => (i === 0 || i === 6 ? 0 : levelCap(stat)))
+    equal(ids(others), usual, '다른 스탯만 최대')
+    // 대신 나오는 것이 없는 목록은 순서 그대로
+    equal(visibleStats(TEST_STATS, [0, 0, 0]).join(','), '0,1,2')
+  },
+)
 
 // ---- 티어 ----
 const gradient = (end: string, center: string) =>
@@ -1220,16 +1216,10 @@ check('tiers: tierOf — 레벨이 속한 티어 (초급 I, 중급 II, … 초�
     equal(tierOf(attack, end - 1), i + 1, `${name} 마지막 직전`)
     equal(tierOf(attack, end), Math.min(i + 2, TIER_ENDS.length), `${name} 최대 = 다음 티어 시작`)
   })
-  equal(tierOf(STATS[1], 10000), 1, '티어를 쓰지 않는 스탯은 늘 티어 I')
-})
-
-check('config: 티어를 쓰는 스탯 — 공격력 강화와 공격속도 강화', () => {
-  equal(
-    STATS.filter((stat) => stat.tiers !== undefined)
-      .map((stat) => stat.id)
-      .join(','),
-    'attack,attackSpeed',
-  )
+  equal(tierOf(STATS[5], 500), 1, '티어를 쓰지 않는 스탯은 티어 I')
+  for (const level of [0, 1, 10000]) {
+    equal(tierOf(STATS[6], level), MAX_TIER, `정해진 티어가 있는 스탯은 늘 그 티어 (${level})`)
+  }
 })
 
 check('upgrade: segmentOf — 레벨이 속한 구간과 그 이름·범위', () => {
@@ -1243,18 +1233,36 @@ check('upgrade: segmentOf — 레벨이 속한 구간과 그 이름·범위', ()
       equal(seg.name, `${tier.prefix} 공격력 강화`)
       equal(seg.start, start)
       equal(seg.end, end)
-      equal(seg.effect, tier.effect)
+      equal(seg.effect, effectText(attack.effect, tier.perLevel))
     }
     start = end
   })
   const last = TIER_ENDS.length - 1
   equal(segmentOf(attack, TIER_ENDS[last]).index, last, '최대에서도 마지막 구간')
-  equal(segmentOf(attack, TIER_ENDS[last]).name, '초월 공격력 강화')
-  const amplify = segmentOf(STATS[1], 5)
-  equal(amplify.index, 0)
-  equal(amplify.name, '공격력 증폭', '티어 없는 스탯은 이름 그대로')
-  equal(amplify.start, 0)
-  equal(amplify.end, 10000)
+  equal(segmentOf(attack, TIER_ENDS[last]).name, `${ATTACK_TIERS[last].prefix} 공격력 강화`)
+  const speed = segmentOf(STATS[5], 5)
+  equal(speed.index, 0)
+  equal(speed.name, '공격속도 강화', '티어 없는 스탯은 이름 그대로')
+  equal(speed.start, 0)
+  equal(speed.end, plain(STATS[5]).maxLevel)
+})
+
+check('upgrade: 구간의 효과 글자는 그 구간의 레벨당 효과에서 만듦 (모든 스탯)', () => {
+  for (const stat of STATS) {
+    if (stat.tiers === undefined) {
+      equal(segmentOf(stat, 0).effect, effectText(stat.effect, stat.perLevel ?? ONE), stat.name)
+      continue
+    }
+    let start = 0
+    for (const tier of stat.tiers) {
+      equal(
+        segmentOf(stat, start).effect,
+        effectText(stat.effect, tier.perLevel),
+        `${tier.prefix} ${stat.name}`,
+      )
+      start += tier.maxLevel
+    }
+  }
 })
 
 check(
@@ -1343,91 +1351,139 @@ check('upgrade: 구간 끝에서는 남은 단계만 사고, 다음 구매는 �
   assert(third.ok, '중급을 끝내면 상급이 열림')
   const top = TIER_ENDS[TIER_ENDS.length - 1]
   const end = planPurchase(attack, top - 10, 100000, LIMIT)
-  assert(end.ok, '초월 끝')
+  assert(end.ok, '마지막 티어 끝')
   equal(end.count, 10)
   equal(end.level, top)
   const done = planPurchase(attack, top, 1, LIMIT)
-  assert(!done.ok && done.reason === 'maxed', '초월 최대')
+  assert(!done.ok && done.reason === 'maxed', '마지막 티어 최대')
   const poor = planPurchase(attack, 1000, 1, fromParts(90, 2))
   assert(!poor.ok && poor.reason === 'insufficient', '재화가 중급 처음 비용 100.00B 보다 적음')
 })
 
+/** 비교 기준: 티어마다 올린 레벨 × 레벨당 효과를 일반 수로 바꿔서 더한 값. 티어가 없으면 레벨 × 레벨당 효과 */
+function plainBonus(stat: StatSpec, level: number): number {
+  if (stat.tiers === undefined) return level * toNumber(stat.perLevel ?? ONE)
+  let total = 0
+  let start = 0
+  for (const tier of stat.tiers) {
+    total += Math.min(Math.max(level - start, 0), tier.maxLevel) * toNumber(tier.perLevel)
+    start += tier.maxLevel
+  }
+  return total
+}
+
 check('combat: bonusOf — 티어마다 올린 레벨 × 그 티어의 레벨당 효과를 더함', () => {
   const attack = STATS[0]
-  equal(bonusOf(attack, 0), 0)
-  equal(bonusOf(attack, 5), 5)
-  equal(bonusOf(attack, 1000), 1000)
-  equal(bonusOf(attack, 1001), 1002)
-  equal(bonusOf(attack, 2000), 3000)
-  equal(bonusOf(attack, 2001), 3004, '상급은 레벨당 +4')
-  // 티어마다 더해 가며 구한 기준 값과 비교한다: 티어 끝과 그 앞뒤
-  let start = 0
-  let total = 0
-  ATTACK_TIERS.forEach((tier, i) => {
-    const end = TIER_ENDS[i]
-    equal(
-      bonusOf(attack, end - 1),
-      total + (tier.maxLevel - 1) * tier.perLevel,
-      `${tier.prefix} 마지막 직전`,
-    )
-    total += tier.maxLevel * tier.perLevel
-    equal(bonusOf(attack, end), total, `${tier.prefix} 끝`)
-    start = end
+  same(bonusOf(attack, 0), 0, 0, '레벨 0')
+  same(bonusOf(TEST_STATS[0], 7), 7, 0, '티어도 레벨당 효과도 없으면 레벨 그대로')
+  // 티어의 시작, 둘째 레벨, 마지막 직전, 끝
+  TIER_ENDS.forEach((end, i) => {
+    const start = end - attackTier(i).maxLevel
+    for (const level of [start + 1, start + 2, end - 1, end]) {
+      nearly(bonusOf(attack, level), plainBonus(attack, level), 1e-12, `공격력 보너스 ${level}`)
+    }
   })
-  equal(start, levelCap(attack))
-  equal(bonusOf(attack, 243000), 5582896000, '열한 티어를 모두 올린 공격력')
-  equal(bonusOf(STATS[1], 7), 7, '티어 없는 스탯은 레벨 그대로')
-  equal(formatBig(attackOf(lv({ attack: 1001 }))), '1.01A', '10 + 1002')
+})
+
+check('combat: bonusOf — 티어 없는 스탯은 레벨 × 레벨당 효과', () => {
+  const stat: StatSpec = {
+    id: 'p',
+    name: '시험',
+    effect: TEST_EFFECT,
+    baseCost: ONE,
+    ratio: 2,
+    perLevel: fromParts(100),
+  }
+  same(bonusOf(stat, 0), 0, 0, '레벨 0')
+  same(bonusOf(stat, 7), 700, 0, '일곱 레벨')
+  nearly(bonusOf(stat, 1000), 100_000, 1e-15, '천 레벨')
+})
+
+check(
+  'upgrade: 공격속도 강화 비용은 처음 비용에서 레벨마다 × 배율(더하는 값이 있으면 더함)이고, 총비용은 한 단계씩 더한 합 (설정 값을 따름)',
+  () => {
+    const stat = plain(STATS[5])
+    const added = stat.costAdd ?? 0
+    const cap = levelCap(stat)
+    let expected = toNumber(stat.baseCost)
+    for (let level = 0; level < cap; level++) {
+      nearly(stepCost(stat, level), expected, 1e-11, `공격속도 ${level}`)
+      expected = expected * stat.ratio + added
+    }
+    const rng = mulberry32(2611)
+    for (let i = 0; i < 80; i++) {
+      const level = Math.floor(rng() * (cap - 1))
+      const count = 1 + Math.floor(rng() * Math.min(300, cap - level))
+      let sum = 0
+      for (let k = 0; k < count; k++) sum += toNumber(stepCost(stat, level + k))
+      nearly(costOf(stat, level, count), sum, 1e-10, `레벨 ${level} +${count}`)
+    }
+    const last = planPurchase(stat, cap - 5, 100000, LIMIT)
+    assert(last.ok, '최대 5단계 전 → +100000')
+    equal(last.count, 5)
+    equal(last.level, cap)
+    const done = planPurchase(stat, cap, 1, LIMIT)
+    assert(!done.ok && done.reason === 'maxed', '최대')
+  },
+)
+
+check('combat: bonusOf — 레벨당 효과가 일반 수의 정수 한계나 표현 범위를 넘어도 계산', () => {
+  const stat = tieredStat('t', '시험', TEST_EFFECT, [
+    { ...input('가', 2, 10, fromParts(10)), perLevel: fromParts(2) },
+    { ...input('나', 2, 5), perLevel: fromParts(3, 7) }, // 3.00G = 3 × 10^21
+    { ...input('다', 2, 5), perLevel: fromParts(1, 200) }, // 10^600
+  ])
+  same(bonusOf(stat, 10), 20, 0, '첫 티어')
+  nearly(bonusOf(stat, 12), 6e21, 1e-15, '정수 한계를 넘는 티어')
+  same(bonusOf(stat, 18), 3, 200, 'number 에 담기지 않는 티어')
 })
 
 check('upgrade: 최대 레벨 직전에는 남은 단계만 사고 그 뒤에는 막힘', () => {
-  const [, amplify, critChance] = STATS
-  const last = planPurchase(critChance, 9995, 10000, LIMIT)
-  assert(last.ok, '치명타 확률 9995 → +10000')
-  equal(last.count, 5)
-  equal(last.level, 10000)
-  const after = planPurchase(critChance, 10000, 1, LIMIT)
-  assert(!after.ok && after.reason === 'maxed', '치명타 확률 최대')
-  const one = planPurchase(amplify, 9999, 10, LIMIT)
-  assert(one.ok, '증폭 9999 → +10')
-  equal(one.count, 1)
-  equal(one.level, 10000)
-  const ultimate = STATS[4]
-  const near = planPurchase(ultimate, 99995, 10000, LIMIT)
-  assert(near.ok, '궁극 99995 → +10000')
-  equal(near.count, 5)
-  equal(near.level, 100000)
-  const done = planPurchase(ultimate, 100000, 1, LIMIT)
-  assert(!done.ok && done.reason === 'maxed', '궁극 최대')
+  for (const stat of STATS) {
+    if (stat.id === 'infinite') continue // 최대가 없다
+    const cap = levelCap(stat)
+    const last = planPurchase(stat, cap - 5, 100000, LIMIT)
+    assert(last.ok, `${stat.name} 최대 5단계 전 → +100000`)
+    equal(last.count, 5, stat.name)
+    equal(last.level, cap, stat.name)
+    const done = planPurchase(stat, cap, 1, LIMIT)
+    assert(!done.ok && done.reason === 'maxed', `${stat.name} 최대`)
+  }
 })
 
-check('upgrade: 새 스탯의 큰 레벨 비용', () => {
-  const [, amplify, critChance, critDamage] = STATS
-  const cost = stepCost(critChance, 999) // 1.00C × 2^999 = 10^9 × 2^999
-  assertNormalized(cost, '치명타 확률 999')
-  const error = relativeError(cost, { digits: 2n ** 999n, shift10: 9 })
-  assert(error <= 1e-12, `치명타 확률 999 비용 오차 ${error}`)
-  // 치명타 확률 최대 레벨 직전(9999): 1.00C × 2^9999 = 10^9 × 2^9999, 약 10^3019
-  const top = stepCost(critChance, 9999)
-  assertNormalized(top, '치명타 확률 9999')
-  assert(!isLimit(top), '치명타 확률 9999 는 한계가 아님')
-  const topError = relativeError(top, { digits: 2n ** 9999n, shift10: 9 })
-  assert(topError <= 1e-11, `치명타 확률 9999 비용 오차 ${topError}`)
-  for (const stat of [amplify, critDamage]) {
-    const big = stepCost(stat, 9999)
-    assertNormalized(big, `${stat.name} 9999`)
-    assert(!isLimit(big), `${stat.name} 9999 는 한계가 아님`)
+check('upgrade: 큰 레벨의 비용도 정확 (비율 2 와 1.7)', () => {
+  const doubling: StatSpec = {
+    id: 'd',
+    name: '두 배',
+    effect: TEST_EFFECT,
+    baseCost: fromParts(1, 3), // 1.00C
+    ratio: 2,
   }
-  // 궁극 공격력 강화: 1.00E × 1.7^99999 = 10^15 × (17÷10)^99999
-  const ultimate = stepCost(STATS[4], 99999)
-  assertNormalized(ultimate, '궁극 99999')
-  assert(!isLimit(ultimate), '궁극 99999 는 한계가 아님')
+  // 1.00C × 2^999 = 10^9 × 2^999
+  const cost = stepCost(doubling, 999)
+  assertNormalized(cost, '두 배 999')
+  const error = relativeError(cost, { digits: 2n ** 999n, shift10: 9 })
+  assert(error <= 1e-12, `두 배 999 비용 오차 ${error}`)
+  // 1.00C × 2^9999, 약 10^3019
+  const top = stepCost(doubling, 9999)
+  assertNormalized(top, '두 배 9999')
+  assert(!isLimit(top), '두 배 9999 는 한계가 아님')
+  const topError = relativeError(top, { digits: 2n ** 9999n, shift10: 9 })
+  assert(topError <= 1e-11, `두 배 9999 비용 오차 ${topError}`)
+  // 1.00E × 1.7^99999 = 10^15 × (17÷10)^99999
+  const steep: StatSpec = {
+    id: 's',
+    name: '가파름',
+    effect: TEST_EFFECT,
+    baseCost: fromParts(1, 5), // 1.00E
+    ratio: 1.7,
+  }
+  const far = stepCost(steep, 99999)
+  assertNormalized(far, '가파름 99999')
+  assert(!isLimit(far), '가파름 99999 는 한계가 아님')
   const exact = exactRatioPower(17n, 10n, 99999)
-  const ultimateError = relativeError(ultimate, {
-    digits: exact.digits,
-    shift10: exact.shift10 + 15,
-  })
-  assert(ultimateError <= 1e-10, `궁극 99999 비용 오차 ${ultimateError}`)
+  const farError = relativeError(far, { digits: exact.digits, shift10: exact.shift10 + 15 })
+  assert(farError <= 1e-10, `가파름 99999 비용 오차 ${farError}`)
 })
 
 check('upgrade: 비용 예시 (공격력·방어력)', () => {
@@ -1517,7 +1573,7 @@ check(
     const tight: StatSpec = {
       id: 'tight',
       name: '빠듯',
-      effect: '',
+      effect: TEST_EFFECT,
       baseCost: fromParts(500, MAX_EXPONENT),
       ratio: 1.5,
     }
@@ -1574,7 +1630,7 @@ check('upgrade: previewPurchase — 버튼에 보일 단계 수와 비용', () =
   const tight: StatSpec = {
     id: 'tight',
     name: '빠듯',
-    effect: '',
+    effect: TEST_EFFECT,
     baseCost: fromParts(500, MAX_EXPONENT),
     ratio: 1.5,
   }
@@ -1615,7 +1671,7 @@ check('upgrade: 구매 — 비용이 한계에 닿으면 재화가 한계값이�
   const tight: StatSpec = {
     id: 'tight',
     name: '빠듯',
-    effect: '',
+    effect: TEST_EFFECT,
     baseCost: fromParts(500, MAX_EXPONENT),
     ratio: 1.5,
   }
@@ -1760,128 +1816,193 @@ function nearly(actual: Big, expected: number, tolerance: number, label = '') {
   assert(error <= tolerance, `${label} 기대 ${expected}, 실제 ${toNumber(actual)} (오차 ${error})`)
 }
 
+/** 티어를 앞에서부터 count 개 모두 올린 저장 레벨 */
+function tierEnd(stat: StatSpec, count: number): number {
+  return (stat.tiers ?? []).slice(0, count).reduce((sum, tier) => sum + tier.maxLevel, 0)
+}
+
+/**
+ * 비교 기준: 공격력의 상용로그.
+ * log10((10 + 강화) × (1 + 증폭 ÷ 100)) × (1 + 관통 지수) + 무한 레벨 × log10(레벨당 배율)
+ */
+function plainAttackLog(l: Levels): number {
+  const [attack, amplify, , , pierce] = STATS
+  const base =
+    Math.log10(10 + plainBonus(attack, l.attack)) +
+    Math.log10(1 + plainBonus(amplify, l.amplify) / 100)
+  const exponent = 1 + plainBonus(pierce, l.ultimate)
+  return base * exponent + l.infinite * infiniteStepLog()
+}
+
+/** 무한 공격력 한 레벨이 곱하는 배율의 상용로그 */
+function infiniteStepLog(): number {
+  return log10Big(plain(STATS[6]).perLevel ?? ONE)
+}
+
+/** 큰 수의 상용로그가 기댓값과 같은지 본다 (일반 수에 담기지 않는 값도 비교할 수 있다) */
+function nearlyLog(actual: Big, expected: number, label = '') {
+  assertNormalized(actual, label)
+  assert(!isLimit(actual), `${label} 이 한계값`)
+  const error = Math.abs(log10Big(actual) - expected)
+  assert(
+    error <= 1e-12 * Math.max(1, Math.abs(expected)),
+    `${label} 상용로그 기대 ${expected}, 실제 ${log10Big(actual)}`,
+  )
+}
+
 check('combat: 레벨 0 의 능력치', () => {
   const zero = lv({})
   equal(formatBig(attackOf(zero)), '10')
   equal(critChancePermille(zero), 0)
-  equal(critMultiplierPermille(zero), 1500)
+  same(critDamagePercentOf(zero), 150, 0)
   equal(formatBig(expectedDamageOf(zero)), '10')
 })
 
-check('combat: 공격력은 (10+강화+무한)×(1+(증폭+무한)/100)×1.003^무한×1.1^궁극', () => {
-  const mixed = lv({ attack: 5, amplify: 100, infinite: 3, ultimate: 2 })
-  const expected = (10 + 5 + 3) * (1 + (100 + 3) / 100) * 1.003 ** 3 * 1.1 ** 2
-  nearly(attackOf(mixed), expected, 1e-13, '강화5 증폭100 무한3 궁극2')
-  nearly(attackOf(lv({ amplify: 1 })), 10 * 1.01, 1e-13, '증폭 1 은 +1%')
-  nearly(
-    attackOf(lv({ infinite: 1 })),
-    11 * 1.01 * 1.003,
-    1e-13,
-    '무한 1 은 +1, +1%, ×1.003 이 한 번에',
-  )
-  nearly(
-    attackOf(lv({ amplify: 1, infinite: 1 })),
-    11 * 1.02 * 1.003,
-    1e-13,
-    '증폭 +1% 와 무한 +1% 는 더해짐',
-  )
-  nearly(attackOf(lv({ ultimate: 1 })), 10 * 1.1, 1e-13, '궁극 1 은 ×1.1')
-  equal(
-    formatBig(attackOf(lv({ attack: 3000 }))),
-    '7.01A',
-    '초급 1000 + 중급 1000×2 + 상급 1000×4 = 7000 → 10 + 7000',
-  )
+check(
+  'combat: 공격력 = ((10 + 강화) × (1 + 증폭 ÷ 100)) ^ (1 + 관통 지수) × 무한 (설정 값을 따름)',
+  () => {
+    const [attack, amplify, , , pierce] = STATS
+    const samples = [
+      lv({ attack: 5, amplify: 7, ultimate: 2, infinite: 3 }),
+      lv({
+        attack: tierEnd(attack, 1) + 5,
+        amplify: tierEnd(amplify, 1) + 3,
+        ultimate: tierEnd(pierce, 2) + 4,
+        infinite: 100,
+      }),
+      lv({
+        attack: levelCap(attack),
+        amplify: levelCap(amplify),
+        ultimate: levelCap(pierce),
+        infinite: 10000,
+      }),
+    ]
+    for (const l of samples) nearlyLog(attackOf(l), plainAttackLog(l), JSON.stringify(l))
+  },
+)
+
+check('combat: 관통 0 이면 강화 × 증폭 그대로이고, 오차 없는 값이 나옴', () => {
+  const l = lv({ attack: 5, amplify: 100 })
+  const expected = (10 + plainBonus(STATS[0], 5)) * (1 + plainBonus(STATS[1], 100) / 100)
+  nearly(attackOf(l), expected, 1e-14, '지수 1')
+  same(attackOf(lv({})), 10, 0, '처음 공격력은 정확히 10')
 })
 
-check('combat: 무한 공격력은 +1 · +1% · ×1.003 이 레벨만큼 한꺼번에 (0~10000)', () => {
-  for (const level of [0, 1, 2, 10, 100, 1000, 5000, 10000]) {
-    const expected = (10 + level) * (1 + level / 100) * 1.003 ** level
-    nearly(attackOf(lv({ infinite: level })), expected, 1e-12, `무한 ${level}`)
+check('combat: 관통은 한 레벨마다 지수를 그 티어의 레벨당 값만큼 올림 (설정 값을 따름)', () => {
+  const pierce = STATS[4]
+  assert(pierce.tiers !== undefined, '관통은 티어를 씀')
+  const base = { attack: 100, amplify: 50 }
+  const baseLog = log10Big(attackOf(lv(base)))
+  pierce.tiers.forEach((tier, i) => {
+    const start = tierEnd(pierce, i)
+    const gain =
+      log10Big(attackOf(lv({ ...base, ultimate: start + 1 }))) -
+      log10Big(attackOf(lv({ ...base, ultimate: start })))
+    const expected = toNumber(tier.perLevel) * baseLog
+    assert(
+      Math.abs(gain / expected - 1) <= 1e-8,
+      `${tier.prefix} 관통 한 레벨: 기대 ${expected}, 실제 ${gain}`,
+    )
+  })
+})
+
+check('combat: 관통은 강화와 증폭이 클수록 한 레벨의 배율이 커짐', () => {
+  const gain = (attack: number, amplify: number) =>
+    log10Big(attackOf(lv({ attack, amplify, ultimate: 1 }))) -
+    log10Big(attackOf(lv({ attack, amplify })))
+  assert(gain(1000, 0) > gain(0, 0), '강화가 크면 배율이 큼')
+  assert(gain(0, 1000) > gain(0, 0), '증폭이 크면 배율이 큼')
+})
+
+check('combat: 무한 공격력은 지수 밖에서 레벨마다 곱함', () => {
+  for (const level of [1, 2, 10, 100, 1000, 10000]) {
+    nearlyLog(attackOf(lv({ infinite: level })), 1 + level * infiniteStepLog(), `무한 ${level}`)
+  }
+  const both = attackOf(lv({ ultimate: 7, infinite: 11 }))
+  const expected = log10Big(attackOf(lv({ ultimate: 7 }))) + 11 * infiniteStepLog()
+  nearlyLog(both, expected, '관통 7 × 무한 11')
+})
+
+check('combat: 큰 무한·관통 레벨에서도 유한하고 정규화', () => {
+  const pierce = STATS[4]
+  for (const level of [1e15, Number.MAX_SAFE_INTEGER]) {
+    const huge = lv({ infinite: level, ultimate: levelCap(pierce) })
+    nearlyLog(attackOf(huge), plainAttackLog(huge), `무한 ${level}`)
+    assertNormalized(expectedDamageOf(huge), '기대 피해')
+    assert(!isLimit(expectedDamageOf(huge)), '기대 피해가 한계값')
   }
 })
 
-check('combat: 궁극 공격력은 레벨마다 ×1.1 (0~100000)', () => {
-  for (const level of [0, 1, 2, 10, 100, 1000]) {
-    nearly(attackOf(lv({ ultimate: level })), 10 * 1.1 ** level, 1e-12, `궁극 ${level}`)
-  }
-  // 1.1^100000 은 일반 숫자로 못 쓴다. 상용로그와 한 레벨 차이의 비율로 본다
-  const top = attackOf(lv({ ultimate: 100000 }))
-  assertNormalized(top, '궁극 100000')
-  assert(!isLimit(top), '궁극 100000 이 한계값')
-  const error = Math.abs(log10Big(top) / (1 + 100000 * Math.log10(1.1)) - 1)
-  assert(error <= 1e-12, `궁극 100000 상용로그 오차 ${error}`)
-  nearly(
-    divide(attackOf(lv({ ultimate: 100000 })), attackOf(lv({ ultimate: 99999 }))),
-    1.1,
-    1e-11,
-    '한 레벨 차이의 비율',
-  )
-})
+/** 1000 분의 1 단위의 정수를 화면 글자로 쓴 기준값 (끝의 0 은 지움) */
+function thousandthsText(thousandths: number): string {
+  const whole = Math.floor(thousandths / 1000)
+  const fraction = String(thousandths % 1000)
+    .padStart(3, '0')
+    .replace(/0+$/, '')
+  return fraction === '' ? String(whole) : `${whole}.${fraction}`
+}
 
-check('combat: 공격속도 계수 — 처음 1, 공격속도 강화 레벨만큼 티어별 계수를 더함', () => {
-  const stat = STATS[5]
-  equal(attackSpeedCoefOf(lv({})), 1, '처음')
-  equal(attackSpeedCoefOf(lv({ attackSpeed: 1 })), 1 + bonusOf(stat, 1))
-  const tiers = stat.tiers
-  assert(tiers !== undefined, '티어가 있는 스탯')
-  const top = levelCap(stat)
-  equal(attackSpeedCoefOf(lv({ attackSpeed: top })), 1 + bonusOf(stat, top), '최대')
-  // 티어 하나를 끝까지 올린 값은 그 티어의 최대 레벨 × 레벨당 계수
-  const first = tiers[0]
-  assert(first !== undefined, '첫 티어')
-  equal(attackSpeedCoefOf(lv({ attackSpeed: first.maxLevel })), 1 + first.maxLevel * first.perLevel)
-})
+check(
+  'combat: 공격속도(초당 공격 횟수) — 처음 1, 공격속도 강화 레벨마다 레벨당 증가량을 더함',
+  () => {
+    const stat = plain(STATS[5])
+    equal(ATTACK_SPEED_BASE, 1)
+    equal(attackSpeedOf(lv({})), 1, '처음')
+    assert(stat.perLevel !== undefined, '레벨당 증가량이 있음')
+    // 증가량을 백만 분의 1 단위의 정수로 바꿔 정수로 계산한 값과 비교한다
+    const millionths = Math.round(toNumber(stat.perLevel) * 1e6)
+    const top = levelCap(stat)
+    for (let level = 0; level <= top; level++) {
+      const expected = 1_000_000 + level * millionths
+      const speed = attackSpeedOf(lv({ attackSpeed: level }))
+      assert(Math.abs(speed - expected / 1e6) <= 1e-9, `레벨 ${level}: ${speed}`)
+      equal(formatSpeed(speed), thousandthsText(Math.floor(expected / 1000)), `레벨 ${level} 글자`)
+    }
+  },
+)
 
-check('combat: 공격 간격 = 4000 ÷ (4000 + 공격속도 계수)초', () => {
-  equal(ATTACK_INTERVAL_NUMERATOR, 4000)
-  equal(attackIntervalSeconds(0), 1)
-  equal(attackIntervalSeconds(4000), 0.5)
-  equal(attackIntervalSeconds(12000), 0.25)
-  assert(Math.abs(attackIntervalSeconds(1) - 4000 / 4001) < 1e-15, '계수 1')
+check('combat: 공격 간격(초) = 1 ÷ 공격속도', () => {
+  equal(attackIntervalSeconds(1), 1)
+  equal(attackIntervalSeconds(2), 0.5)
+  equal(attackIntervalSeconds(4), 0.25)
+  equal(attackIntervalSeconds(30), 1 / 30)
   let previous = Infinity
-  for (const coef of [0, 1, 10, 100, 1000, 66001, 1e6]) {
-    const seconds = attackIntervalSeconds(coef)
-    assert((seconds > 0 && seconds < previous) || coef === 0, `계수 ${coef} 의 간격 ${seconds}`)
+  for (const speed of [1, 1.029, 2, 15.5, 30, 60, 1000]) {
+    const seconds = attackIntervalSeconds(speed)
+    assert(seconds > 0 && seconds < previous, `공격속도 ${speed} 의 간격 ${seconds}`)
     previous = seconds
   }
 })
 
-check('format: formatSeconds — 소수점 3자리까지 버림, 끝의 0 은 지우고 단위는 안 붙임', () => {
+check('format: formatSpeed — 소수점 3자리까지 버림, 끝의 0 은 지우고 단위는 안 붙임', () => {
   const table: [number, string][] = [
     [1, '1'],
-    [0.1, '0.1'],
-    [0.5, '0.5'],
-    [0.8, '0.8'],
-    [0.12, '0.12'],
-    [4000 / 4001, '0.999'], // 0.99975…
-    [4000 / 5001, '0.799'], // 0.79984…
-    [4000 / 70001, '0.057'], // 0.05714…
-    [4000 / 5000, '0.8'], // 부동소수로 0.8000000000000000444… 이어도 0.8
-    [1.005, '1.005'], // 1.005 × 1000 = 1004.9999999999999 (보정이 없으면 1.004)
+    [1.029, '1.029'], // 1.029 × 1000 = 1028.9999999999998 (보정이 없으면 1.028)
+    [3.9, '3.9'],
+    [15.5, '15.5'],
+    [29.999999999999996, '30'],
+    [30.000000000000004, '30'],
+    [1.005, '1.005'], // 1.005 × 1000 = 1004.9999999999999
     [4.35, '4.35'],
+    [1.9999, '1.999'],
+    [0.029, '0.029'],
     [0.0005, '0'],
     [0, '0'],
   ]
-  for (const [seconds, text] of table) equal(formatSeconds(seconds), text, `${seconds}`)
+  for (const [speed, text] of table) equal(formatSpeed(speed), text, `${speed}`)
 })
 
-check(
-  'format: formatSeconds 는 정수 계산으로 버림한 값과 같음 (공격속도 계수 0~200000 임의 2000개)',
-  () => {
-    const rng = mulberry32(2625)
-    for (let i = 0; i < 2000; i++) {
-      const coef = Math.floor(rng() * 200001)
-      // 4000 ÷ (4000 + 계수) 를 정수로: floor(4000 × 1000 ÷ (4000 + 계수)) ÷ 1000
-      const thousandths = Math.floor((4000 * 1000) / (4000 + coef))
-      const whole = Math.floor(thousandths / 1000)
-      const fraction = String(thousandths % 1000)
-        .padStart(3, '0')
-        .replace(/0+$/, '')
-      const expected = fraction === '' ? String(whole) : `${whole}.${fraction}`
-      equal(formatSeconds(attackIntervalSeconds(coef)), expected, `계수 ${coef}`)
-    }
-  },
-)
+check('format: formatSpeed 는 정수 계산으로 버림한 값과 같음 (0~200 임의 2000개)', () => {
+  const rng = mulberry32(2625)
+  for (let i = 0; i < 2000; i++) {
+    const millionths = Math.floor(rng() * 200_000_000)
+    equal(
+      formatSpeed(millionths / 1e6),
+      thousandthsText(Math.floor(millionths / 1000)),
+      `${millionths} / 1e6`,
+    )
+  }
+})
 
 // ---- 자동 공격 게이지 ----
 check('gauge: 올려 둔 동안 시간 ÷ 간격 만큼 차고, 1 이 되기 전에는 치지 않음', () => {
@@ -2042,42 +2163,26 @@ check('combat: 능력치는 레벨이 오를수록 줄지 않음', () => {
   }
 })
 
-check('combat: 큰 무한·궁극 레벨에서도 유한하고 정규화', () => {
-  // ×1.003^무한 은 10^(0.0013 × 레벨) 꼴이라 일반 숫자로는 못 쓰고, 상용로그로 비교한다
-  for (const level of [1e15, Number.MAX_SAFE_INTEGER]) {
-    const huge = lv({ infinite: level, ultimate: 100000 })
-    const attack = attackOf(huge)
-    assertNormalized(attack, '공격력')
-    assert(!isLimit(attack), `무한 ${level}: 공격력이 한계값`)
-    const expectedLog =
-      Math.log10(10 + level) +
-      Math.log10(1 + level / 100) +
-      level * Math.log10(1.003) +
-      100000 * Math.log10(1.1)
-    const error = Math.abs(log10Big(attack) / expectedLog - 1)
-    assert(error <= 1e-12, `무한 ${level}: 상용로그 오차 ${error}`)
-    assertNormalized(expectedDamageOf(huge), '기대 피해')
-    assert(!isLimit(expectedDamageOf(huge)), '기대 피해가 한계값')
-  }
-})
-
 const MAX_ROLL = 0.9999999999999999
 
+/** 치명타 계산 검사용 능력치: 확률(1000분율), 배율, 공격력 */
+function crit(chancePermille: number, multiplier = 1.5, attack = 10): CritStats {
+  return { attack: fromNumber(attack), chancePermille, multiplier: fromNumber(multiplier) }
+}
+
 check('combat: 치명타 횟수 경계 (100% 이하는 0번 또는 1번)', () => {
-  const crits = (level: number, roll: number) =>
-    rollHit(lv({ critChance: level }), () => roll).crits
-  equal(crits(0, 0), 0, '레벨 0, 난수 0')
-  equal(crits(1, 0), 1, '레벨 1, 난수 0')
-  equal(crits(1, 0.0009999), 1, '레벨 1, 1/1000 바로 아래')
-  equal(crits(1, 0.001), 0, '레벨 1, 난수 1/1000')
-  equal(crits(1000, MAX_ROLL), 1, '레벨 1000, 가장 큰 난수')
-  equal(crits(500, 0.4999), 1, '레벨 500, 0.4999')
-  equal(crits(500, 0.5), 0, '레벨 500, 0.5')
+  const crits = (permille: number, roll: number) => rollDamage(crit(permille), () => roll).crits
+  equal(crits(0, 0), 0, '0%, 난수 0')
+  equal(crits(1, 0), 1, '0.1%, 난수 0')
+  equal(crits(1, 0.0009999), 1, '0.1%, 1/1000 바로 아래')
+  equal(crits(1, 0.001), 0, '0.1%, 난수 1/1000')
+  equal(crits(1000, MAX_ROLL), 1, '100%, 가장 큰 난수')
+  equal(crits(500, 0.4999), 1, '50%, 0.4999')
+  equal(crits(500, 0.5), 0, '50%, 0.5')
 })
 
 check('combat: 확률이 100% 를 넘으면 확정 횟수 + 초과분 확률로 한 번 더', () => {
-  const crits = (level: number, roll: number) =>
-    rollHit(lv({ critChance: level }), () => roll).crits
+  const crits = (permille: number, roll: number) => rollDamage(crit(permille), () => roll).crits
   equal(crits(1500, 0.4999), 2, '150%, 0.4999 → 확정 1 + 한 번 더')
   equal(crits(1500, 0.5), 1, '150%, 0.5 → 확정만')
   equal(crits(1500, 0), 2, '150%, 난수 0')
@@ -2092,69 +2197,151 @@ check('combat: 확률이 100% 를 넘으면 확정 횟수 + 초과분 확률로 
 })
 
 check('combat: 치명타 피해는 최종 공격력에 배율을 곱함', () => {
-  const sure = lv({ attack: 5, critDamage: 500, critChance: 1000 })
-  const hit = rollHit(sure, () => 0)
+  const hit = rollDamage(crit(1000, 2, 15), () => 0)
   equal(hit.crits, 1, '치명타 1번이어야 함')
   nearly(hit.damage, 15 * 2, 1e-14, '공격력 15 × 2.0')
-  const never = rollHit(lv({ attack: 5, critDamage: 500 }), () => 0)
+  const never = rollDamage(crit(0, 2, 15), () => 0)
   equal(never.crits, 0, '확률 0')
   nearly(never.damage, 15, 1e-14, '일반 피해')
-  const amplified = rollHit(lv({ amplify: 100, critChance: 1000 }), () => 0)
-  nearly(amplified.damage, 20 * 1.5, 1e-14, '증폭 ×2 가 적용된 공격력 20 × 1.5')
-  const infinite = rollHit(lv({ infinite: 100, critChance: 1000 }), () => 0)
-  nearly(infinite.damage, 110 * 2 * 1.003 ** 100 * 1.5, 1e-12, '무한 공격력이 적용된 공격력 × 1.5')
-  const ultimate = rollHit(lv({ ultimate: 10, critChance: 1000 }), () => 0)
-  nearly(ultimate.damage, 10 * 1.1 ** 10 * 1.5, 1e-12, '궁극 공격력이 적용된 공격력 × 1.5')
 })
 
 check('combat: 치명타가 여러 번이면 배율이 곱해짐', () => {
-  nearly(rollHit(lv({ critChance: 2000 }), () => 0).damage, 10 * 1.5 ** 2, 1e-14, '200%: 1.5²')
-  nearly(
-    rollHit(lv({ critChance: 2500 }), () => 0).damage,
-    10 * 1.5 ** 3,
-    1e-14,
-    '250%, 난수 0: 1.5³',
-  )
-  nearly(
-    rollHit(lv({ critChance: 2500 }), () => MAX_ROLL).damage,
-    10 * 1.5 ** 2,
-    1e-14,
-    '250%, 큰 난수: 1.5²',
-  )
-  nearly(
-    rollHit(lv({ critChance: 1500, amplify: 100 }), () => 0).damage,
-    20 * 1.5 ** 2,
-    1e-14,
-    '증폭 ×2 가 적용된 공격력에 곱함',
-  )
-  const top = lv({ critChance: 10000, critDamage: 10000 })
-  const damage = rollHit(top, () => MAX_ROLL)
-  equal(damage.crits, 10)
-  nearly(damage.damage, 10 * 11.5 ** 10, 1e-12, '1000%, 배율 11.5: 11.5¹⁰')
-  equal(rollHit(lv({ critChance: 0 }), () => 0).crits, 0)
-  equal(
-    formatBig(rollHit(lv({ critChance: 0 }), () => 0).damage),
-    '10',
-    '치명타 0번은 공격력 그대로',
-  )
+  nearly(rollDamage(crit(2000), () => 0).damage, 10 * 1.5 ** 2, 1e-14, '200%: 1.5²')
+  nearly(rollDamage(crit(2500), () => 0).damage, 10 * 1.5 ** 3, 1e-14, '250%, 난수 0: 1.5³')
+  nearly(rollDamage(crit(2500), () => MAX_ROLL).damage, 10 * 1.5 ** 2, 1e-14, '250%, 큰 난수: 1.5²')
+  const top = rollDamage(crit(10000, 11.5), () => MAX_ROLL)
+  equal(top.crits, 10)
+  nearly(top.damage, 10 * 11.5 ** 10, 1e-12, '1000%, 배율 11.5: 11.5¹⁰')
+  // 배율이 일반 수에 담기지 않을 만큼 커도 계산한다
+  const huge = rollDamage({ ...crit(2000), multiplier: fromParts(1, 100) }, () => MAX_ROLL)
+  same(huge.damage, 10, 200, '10 × (10^300)²')
 })
 
 check('combat: 기대 피해', () => {
-  nearly(expectedDamageOf(lv({ critChance: 500 })), 12.5, 1e-14, '확률 50%')
-  nearly(expectedDamageOf(lv({ critChance: 1000, critDamage: 1000 })), 25, 1e-14, '확률 100%')
+  nearly(expectedDamage(crit(500)), 12.5, 1e-14, '확률 50%')
+  nearly(expectedDamage(crit(1000, 2.5)), 25, 1e-14, '확률 100%')
 })
 
 check('combat: 기대 피해는 난수 두 끝의 결과를 확률로 섞은 값 (100% 초과 포함)', () => {
-  for (const critDamage of [0, 500, 10000]) {
-    for (const critChance of [0, 1, 500, 999, 1000, 1001, 1500, 2500, 5555, 9999, 10000]) {
-      const l = lv({ attack: 7, amplify: 30, critChance, critDamage })
-      const p = (critChance % 1000) / 1000
-      const without = toNumber(rollHit(l, () => MAX_ROLL).damage)
-      const withExtra = toNumber(rollHit(l, () => 0).damage)
+  for (const multiplier of [1.5, 2, 11.5]) {
+    for (const permille of [0, 1, 500, 999, 1000, 1001, 1500, 2500, 5555, 9999, 10000]) {
+      const stats = crit(permille, multiplier, 23)
+      const p = (permille % 1000) / 1000
+      const without = toNumber(rollDamage(stats, () => MAX_ROLL).damage)
+      const withExtra = toNumber(rollDamage(stats, () => 0).damage)
       const expected = (1 - p) * without + p * withExtra
-      nearly(expectedDamageOf(l), expected, 1e-12, `확률 ${critChance}, 치명타 피해 ${critDamage}`)
+      nearly(expectedDamage(stats), expected, 1e-12, `확률 ${permille}, 배율 ${multiplier}`)
     }
   }
+})
+
+check(
+  'combat: 치명타 확률과 피해는 티어마다 올린 레벨 × 레벨당 퍼센트를 더함 (설정 값을 따름)',
+  () => {
+    const chance = STATS[2]
+    const damage = STATS[3]
+    assert(chance.tiers !== undefined, '치명타 확률은 티어를 씀')
+    // 확률은 모든 레벨에서 1000분율 정수가 정확해야 한다
+    const cap = levelCap(chance)
+    let expected = 0
+    let level = 0
+    for (const tier of chance.tiers) {
+      const step = Math.round(toNumber(tier.perLevel) * 10)
+      for (let i = 0; i < tier.maxLevel; i++) {
+        equal(critChancePermille(lv({ critChance: level })), expected, `치명타 확률 ${level}`)
+        expected += step
+        level += 1
+      }
+    }
+    equal(critChancePermille(lv({ critChance: cap })), expected, '최대')
+    for (const at of [0, 1, tierEnd(damage, 1) + 3, tierEnd(damage, 5), levelCap(damage)]) {
+      nearly(
+        critDamagePercentOf(lv({ critDamage: at })),
+        150 + plainBonus(damage, at),
+        1e-12,
+        `치명타 피해 ${at}`,
+      )
+    }
+  },
+)
+
+check('combat: 치명타 배율은 증폭 다음, 관통 지수 안에서 곱해짐 (설정 값을 따름)', () => {
+  // 한 타 = ((10 + 강화) × (1 + 증폭 ÷ 100) × 치명타 배율^횟수) ^ (1 + 관통 지수) × 무한
+  const [attack, amplify, chance, damage, pierce] = STATS
+  const samples = [
+    lv({ attack: 100, amplify: 50, critChance: 1000, critDamage: 500 }),
+    lv({ attack: 100, amplify: 50, critChance: 1000, critDamage: 500, ultimate: 1000 }),
+    lv({ attack: 5, critChance: levelCap(chance), ultimate: tierEnd(pierce, 3), infinite: 20 }),
+    lv({
+      attack: levelCap(attack),
+      amplify: levelCap(amplify),
+      critChance: levelCap(chance),
+      critDamage: levelCap(damage),
+      ultimate: levelCap(pierce),
+      infinite: 100,
+    }),
+  ]
+  for (const l of samples) {
+    const multiplierLog = Math.log10((150 + plainBonus(damage, l.critDamage)) / 100)
+    const exponent = 1 + plainBonus(pierce, l.ultimate)
+    for (const roll of [0, MAX_ROLL]) {
+      const hit = rollHit(l, () => roll)
+      const expected = plainAttackLog(l) + hit.crits * multiplierLog * exponent
+      nearlyLog(hit.damage, expected, `치명타 ${hit.crits}회 ${JSON.stringify(l)}`)
+    }
+    assert(rollHit(l, () => 0).crits >= 1, '표본은 치명타가 들어가야 함')
+  }
+})
+
+check('combat: 관통이 있어도 기대 피해는 난수 두 끝의 결과를 확률로 섞은 값', () => {
+  const l = lv({ attack: 7, amplify: 30, critChance: 1500, critDamage: 500, ultimate: 1000 })
+  const q = (critChancePermille(l) % 1000) / 1000
+  const without = toNumber(rollHit(l, () => MAX_ROLL).damage)
+  const withExtra = toNumber(rollHit(l, () => 0).damage)
+  nearly(expectedDamageOf(l), (1 - q) * without + q * withExtra, 1e-11, '섞은 값')
+})
+
+check('combat: 전투력 = 한 타의 기대 피해 × 공격속도', () => {
+  same(combatPowerOf(lv({})), 10, 0, '처음: 10 × 1')
+  // 공격속도만 올리면 전투력이 공격속도만큼 곱해진다
+  for (const level of [1, 2, 500, levelCap(STATS[5])]) {
+    const l = lv({ attackSpeed: level })
+    nearly(combatPowerOf(l), 10 * attackSpeedOf(l), 1e-14, `공격속도 강화 ${level}`)
+  }
+  // 치명타와 관통이 있어도 기대 피해에 공격속도를 곱한다
+  const l = lv({
+    attack: 100,
+    amplify: 50,
+    critChance: 1500,
+    critDamage: 500,
+    ultimate: 1000,
+    infinite: 20,
+    attackSpeed: 300,
+  })
+  nearlyLog(
+    combatPowerOf(l),
+    log10Big(expectedDamageOf(l)) + Math.log10(attackSpeedOf(l)),
+    '모두 올린 상태',
+  )
+})
+
+check('combat: rollHit 과 expectedDamageOf 는 레벨에서 구한 능력치(critStatsOf)를 씀', () => {
+  const l = lv({ attack: 7, amplify: 30, critChance: 1500, critDamage: 500, ultimate: 1000 })
+  const stats = critStatsOf(l)
+  equal(formatBig(stats.attack), formatBig(attackOf(l)), '공격력')
+  equal(stats.chancePermille, critChancePermille(l), '확률')
+  // 치명타 한 번이 최종 피해에 곱하는 배율: 치명타 피해 배율 ^ (1 + 관통 지수)
+  const exponent = 1 + plainBonus(STATS[4], l.ultimate)
+  const multiplierLog = Math.log10(toNumber(critDamagePercentOf(l)) / 100)
+  nearlyLog(stats.multiplier, multiplierLog * exponent, '배율')
+  for (const roll of [0, MAX_ROLL]) {
+    const hit = rollHit(l, () => roll)
+    const direct = rollDamage(stats, () => roll)
+    equal(hit.crits, direct.crits)
+    same(hit.damage, direct.damage.mantissa, direct.damage.exponent)
+  }
+  const mixed = expectedDamage(stats)
+  same(expectedDamageOf(l), mixed.mantissa, mixed.exponent)
 })
 
 check('combat: levelsOf 는 STATS 순서의 배열을 id 로 묶음', () => {
@@ -2182,6 +2369,42 @@ check('format: 퍼센트 표기', () => {
     [2500, '250.0%'],
   ]
   for (const [permille, text] of table) equal(formatPermille(permille), text, `${permille}`)
+})
+
+check('format: formatPercent — 1000 미만은 소수 한 자리, 그 위는 큰 수 표기', () => {
+  const table: [Big, string][] = [
+    [fromNumber(0), '0.0%'],
+    [fromNumber(150), '150.0%'],
+    [fromNumber(150 + 3 * 0.1), '150.3%'],
+    [fromNumber(999.9), '999.9%'],
+    [fromParts(1.5, 1), '1.50A%'],
+    [fromParts(2, 7), '2.00G%'],
+  ]
+  for (const [value, text] of table) equal(formatPercent(value), text, text)
+})
+
+check('format: effectText — 레벨당 효과의 글자를 값에서 만듦', () => {
+  const add = { label: '공격력', kind: 'add' } as const
+  equal(effectText(add, fromParts(1)), '공격력 +1')
+  equal(effectText(add, fromParts(400)), '공격력 +400')
+  equal(effectText(add, fromParts(8, 1)), '공격력 +8.00A')
+  equal(effectText(add, fromParts(104.8576, 5)), '공격력 +104.85E')
+  equal(effectText({ label: '공격속도', kind: 'add' }, fromParts(0.029)), '공격속도 +0.029')
+  const percent = { label: '치명타 확률', kind: 'percent' } as const
+  equal(effectText(percent, fromParts(0.1)), '치명타 확률 +0.1%')
+  equal(effectText(percent, fromParts(25)), '치명타 확률 +25%')
+  equal(effectText(percent, fromParts(5, 1)), '치명타 확률 +5.00A%')
+  const exponent = { label: '공격력 지수', kind: 'exponent' } as const
+  equal(effectText(exponent, fromParts(0.001)), '공격력 지수 +0.001')
+  equal(effectText(exponent, fromParts(0.0018)), '공격력 지수 +0.0018')
+  equal(effectText(exponent, fromParts(0.000015)), '공격력 지수 +0.000015')
+  equal(effectText(exponent, fromParts(2, 1)), '공격력 지수 +2.00A')
+  const times = { label: '공격력', kind: 'multiply' } as const
+  equal(effectText(times, fromParts(1.1)), '공격력 ×1.1')
+  equal(effectText(times, fromParts(1.007)), '공격력 ×1.007')
+  equal(effectText(times, fromParts(1.000015)), '공격력 ×1.000015')
+  equal(effectText(times, fromParts(3)), '공격력 ×3')
+  equal(effectText(times, fromParts(2, 1)), '공격력 ×2.00A')
 })
 
 // ---- 더미 ----

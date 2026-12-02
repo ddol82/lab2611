@@ -259,8 +259,11 @@
 .statRow {
   position: relative;
   display: grid;
-  /* 레벨 칸은 `레벨 100000/100000 (최대)` 가 한 줄에 들어가도록 넓게 잡는다 */
-  grid-template-columns: minmax(9em, 1.2fr) minmax(12em, 1fr) auto minmax(8em, 1.4fr);
+  /*
+   * 레벨 칸은 `레벨 100000/100000 (최대)` 가 한 줄에 들어가도록 넓게 잡는다.
+   * 강화 버튼 칸은 가장 긴 글자(`+100000`)가 들어가는 고정 폭이다. 배율에 따라 버튼 폭이 달라져도 다른 칸이 밀리지 않는다
+   */
+  grid-template-columns: minmax(9em, 1.2fr) minmax(11.25em, 1fr) 6em minmax(8em, 1.4fr);
   align-items: center;
   gap: 10px;
   padding: 10px 14px;
@@ -353,6 +356,7 @@
 }
 
 .upgrade {
+  justify-self: end; /* 칸의 오른쪽(비용 쪽)에 붙이고, 넓어지면 왼쪽으로 늘어난다 */
   min-width: 4.5em;
   padding: 8px 12px;
   background: var(--accent);

@@ -1,6 +1,7 @@
 import {
   LIMIT,
   ONE,
+  ZERO,
   add,
   compare,
   divide,
@@ -13,13 +14,14 @@ import {
   type Big,
 } from './bigNumber.ts'
 import type { Pricing, StatSpec } from './config.ts'
+import { effectText } from './format.ts'
 
 /**
  * 스탯의 최대 레벨. 한 단계 비용(기본 × 비율^레벨)이 한계에 닿기 전까지만 올릴 수 있다:
  * 올림((log10 한계 − log10 기본비용) ÷ log10 비율). 일반 정수가 정확히 다룰 수 있는 한계도 넘지 않는다.
  * 스탯에 `maxLevel` 이 있으면 그것과 위 값 중 작은 쪽.
  * 두 로그를 따로 구해 빼면 1e16 근처에서 가수 부분이 사라지므로, 지수 차이(정수)와 가수의 로그 차이를 나눠서 구한다.
- * 티어가 있는 스탯은 티어들의 최대 레벨을 모두 더한 값이다(저장 레벨 기준: 공격력 강화는 티어 열한 개의 최대 레벨 합 326000. 화면의 레벨은 티어마다 0 부터).
+ * 티어가 있는 스탯은 티어들의 최대 레벨을 모두 더한 값이다(저장 레벨 기준. 화면의 레벨은 티어마다 0 부터).
  */
 export function levelCap(stat: StatSpec): number {
   if (stat.tiers !== undefined) return stat.tiers.reduce((sum, tier) => sum + tier.maxLevel, 0)
@@ -44,15 +46,18 @@ export interface Segment extends Pricing {
   end: number
   /** 화면에 보여 줄 이름. 티어가 있으면 앞말이 붙는다 (`초급 공격력 강화`) */
   name: string
+  /** 화면에 보여 줄 효과 글자. 그 구간의 레벨당 효과에서 만든다 */
+  effect: string
 }
 
 /**
- * 저장 레벨 level 이 속한 구간. 구간의 끝 레벨은 다음 구간에 속한다(저장 레벨 1000 은 숙련의 레벨 0).
+ * 저장 레벨 level 이 속한 구간. 구간의 끝 레벨은 다음 구간에 속한다(저장 레벨이 초급의 최대 레벨과 같으면 중급의 레벨 0).
  * 마지막 구간의 끝 레벨(최대)과 그 너머는 마지막 구간으로 본다. 입력은 바꾸지 않는다.
  */
 export function segmentOf(stat: StatSpec, level: number): Segment {
   if (stat.tiers === undefined) {
-    return { ...stat, index: 0, start: 0, end: levelCap(stat) }
+    const effect = effectText(stat.effect, stat.perLevel ?? ONE)
+    return { ...stat, effect, index: 0, start: 0, end: levelCap(stat) }
   }
   let start = 0
   const last = stat.tiers.length - 1
@@ -60,11 +65,25 @@ export function segmentOf(stat: StatSpec, level: number): Segment {
     const tier = stat.tiers[index]
     const end = start + tier.maxLevel
     if (level < end || index === last) {
-      return { ...tier, index, start, end, name: `${tier.prefix} ${stat.name}` }
+      const effect = effectText(stat.effect, tier.perLevel)
+      return { ...tier, effect, index, start, end, name: `${tier.prefix} ${stat.name}` }
     }
     start = end
   }
   throw new Error('티어가 하나도 없는 스탯') // 타입이 막아 주므로 닿지 않는다
+}
+
+/**
+ * 화면에 보일 스탯 칸: `stats` 의 번호를 보이는 순서로 돌려준다. `levels` 는 `stats` 와 같은 순서의 저장 레벨이다.
+ * `replaces` 가 있는 스탯은 평소에는 숨고, 대상 스탯이 최대 레벨이 되면 대상 대신 그 자리에 나온다.
+ */
+export function visibleStats(stats: readonly StatSpec[], levels: readonly number[]): number[] {
+  const replaces = (stat: StatSpec) => (stat.tiers === undefined ? stat.replaces : undefined)
+  return stats.flatMap((stat, index) => {
+    if (replaces(stat) !== undefined) return []
+    const next = stats.findIndex((other) => replaces(other) === stat.id)
+    return next >= 0 && levels[index] >= levelCap(stat) ? [next] : [index]
+  })
 }
 
 /** 레벨 level 에서 지금 구간 끝까지 남은 단계 수 (최대 레벨이면 0) */
@@ -73,16 +92,16 @@ export function stepsLeft(stat: StatSpec, level: number): number {
 }
 
 /**
- * 레벨 level 까지 올린 결과의 효과 합(공격력 강화는 고정 공격력, 공격속도 강화는 공격속도 계수): 티어마다 그 티어에서 올린 레벨 × 티어의 `perLevel` 을 더한다.
- * 티어가 없는 스탯은 레벨 하나가 1 이다.
+ * 더하는 스탯(효과 종류 add, percent, exponent)의 레벨 level 까지 올린 효과 합.
+ * 티어가 있는 스탯은 티어마다 그 티어에서 올린 레벨 × 티어의 `perLevel` 을 더하고, 없는 스탯은 레벨 × `perLevel`(생략하면 1)이다.
  */
-export function bonusOf(stat: StatSpec, level: number): number {
-  if (stat.tiers === undefined) return level
-  let total = 0
+export function bonusOf(stat: StatSpec, level: number): Big {
+  if (stat.tiers === undefined) return multiply(stat.perLevel ?? ONE, fromNumber(level))
+  let total = ZERO
   let start = 0
   for (const tier of stat.tiers) {
     const done = Math.min(Math.max(level - start, 0), tier.maxLevel)
-    total += done * tier.perLevel
+    total = add(total, multiply(tier.perLevel, fromNumber(done)))
     start += tier.maxLevel
   }
   return total
