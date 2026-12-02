@@ -929,30 +929,32 @@ check('config: 스탯 7개의 이름, 순서, 효과 종류', () => {
   )
 })
 
-check('config: 티어를 쓰는 다섯 강화 — 초급부터 초월까지 열한 단계이고, 값은 규칙만 확인', () => {
-  const tiered = STATS.filter((stat) => stat.tiers !== undefined)
-  equal(tiered.map((stat) => stat.id).join(','), 'attack,amplify,critChance,critDamage,ultimate')
-  for (const stat of tiered) {
-    const tiers = stat.tiers ?? []
-    equal(
-      tiers.map((tier) => tier.prefix).join(','),
-      '초급,중급,상급,숙련,정예,달인,영웅,전설,신화,태고,초월',
-      stat.name,
-    )
-    let start = 0
-    for (const tier of tiers) {
-      const label = `${tier.prefix} ${stat.name}`
-      assert(
-        Number.isInteger(tier.maxLevel) && tier.maxLevel >= 1,
-        `${label} 최대 레벨 ${tier.maxLevel}`,
-      )
-      assert(tier.ratio > 1, `${label} 비용 배율 ${tier.ratio}`)
-      assert(tier.perLevel.mantissa > 0, `${label} 레벨당 효과는 양수`)
-      start += tier.maxLevel
-      assert(!isLimit(stepCost(stat, start - 1)), `${label} 마지막 단계도 한계가 아님`)
+check(
+  'config: 티어를 쓰는 다섯 강화 — 공격력 강화는 태고까지 열 단계, 나머지는 초월까지 열한 단계이고, 값은 규칙만 확인',
+  () => {
+    const tiered = STATS.filter((stat) => stat.tiers !== undefined)
+    equal(tiered.map((stat) => stat.id).join(','), 'attack,amplify,critChance,critDamage,ultimate')
+    const ten = '초급,중급,상급,숙련,정예,달인,영웅,전설,신화,태고'
+    for (const stat of tiered) {
+      const tiers = stat.tiers ?? []
+      // 공격력 강화의 열 티어를 모두 올리면 바로 무한 공격력(티어 XI)으로 넘어간다
+      const expected = stat.id === 'attack' ? ten : `${ten},초월`
+      equal(tiers.map((tier) => tier.prefix).join(','), expected, stat.name)
+      let start = 0
+      for (const tier of tiers) {
+        const label = `${tier.prefix} ${stat.name}`
+        assert(
+          Number.isInteger(tier.maxLevel) && tier.maxLevel >= 1,
+          `${label} 최대 레벨 ${tier.maxLevel}`,
+        )
+        assert(tier.ratio > 1, `${label} 비용 배율 ${tier.ratio}`)
+        assert(tier.perLevel.mantissa > 0, `${label} 레벨당 효과는 양수`)
+        start += tier.maxLevel
+        assert(!isLimit(stepCost(stat, start - 1)), `${label} 마지막 단계도 한계가 아님`)
+      }
     }
-  }
-})
+  },
+)
 
 check('config: 치명타 확률의 레벨당 값은 0.1% 단위 (확률을 1000분율 정수로 계산)', () => {
   const stat = STATS[2]
@@ -1237,7 +1239,7 @@ check('upgrade: segmentOf — 레벨이 속한 구간과 그 이름·범위', ()
   })
   const last = TIER_ENDS.length - 1
   equal(segmentOf(attack, TIER_ENDS[last]).index, last, '최대에서도 마지막 구간')
-  equal(segmentOf(attack, TIER_ENDS[last]).name, '초월 공격력 강화')
+  equal(segmentOf(attack, TIER_ENDS[last]).name, `${ATTACK_TIERS[last].prefix} 공격력 강화`)
   const speed = segmentOf(STATS[5], 5)
   equal(speed.index, 0)
   equal(speed.name, '공격속도 강화', '티어 없는 스탯은 이름 그대로')
@@ -1349,11 +1351,11 @@ check('upgrade: 구간 끝에서는 남은 단계만 사고, 다음 구매는 �
   assert(third.ok, '중급을 끝내면 상급이 열림')
   const top = TIER_ENDS[TIER_ENDS.length - 1]
   const end = planPurchase(attack, top - 10, 100000, LIMIT)
-  assert(end.ok, '초월 끝')
+  assert(end.ok, '마지막 티어 끝')
   equal(end.count, 10)
   equal(end.level, top)
   const done = planPurchase(attack, top, 1, LIMIT)
-  assert(!done.ok && done.reason === 'maxed', '초월 최대')
+  assert(!done.ok && done.reason === 'maxed', '마지막 티어 최대')
   const poor = planPurchase(attack, 1000, 1, fromParts(90, 2))
   assert(!poor.ok && poor.reason === 'insufficient', '재화가 중급 처음 비용 100.00B 보다 적음')
 })

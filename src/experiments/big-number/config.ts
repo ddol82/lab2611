@@ -176,12 +176,6 @@ export const STATS: readonly StatSpec[] = [
       maxLevel: 2800,
       perLevel: fromParts(163.84, 4), // 163.84D
     },
-    {
-      prefix: '초월',
-      ratio: 1.065,
-      maxLevel: 3000,
-      perLevel: fromParts(104.8576, 5), // 104.85E
-    },
   ]),
   // 공격력 증폭(임시 값: 티어마다 조절): 레벨당 perLevel %. 모든 티어의 %를 더해서 공격력에 곱한다
   tieredStat('amplify', '공격력 증폭', { label: '공격력', kind: 'percent' }, [
@@ -479,7 +473,7 @@ export const STATS: readonly StatSpec[] = [
     id: 'infinite',
     name: '무한 공격력',
     effect: { label: '공격력', kind: 'multiply' },
-    baseCost: fromParts(100, 158), // 100.00FB
+    baseCost: fromParts(1, 131), // 1.00EA
     ratio: 1.15,
     perLevel: fromParts(1.007),
     replaces: 'attack',
