@@ -111,3 +111,9 @@ npm run verify:canvas-particles
 - 꼬리(`trail.ts`)도 확인합니다. 지난 자리를 `TRAIL_LENGTH + 1` 개까지만 쌓고 넘으면 가장 오래된 점부터 버리는지, 꼬리 투명도가 오래될수록 흐리고 끝에서 거의 안 보이는지, 입자가 멈춘 뒤 꼬리 길이만큼 지나면 예전 자리의 점이 하나도 안 남는지(희미한 흔적이 안 남음), 색(hue)을 8칸으로 묶는 번호가 범위 안인지를 봅니다.
 - `npm run check` 에 포함돼 있습니다. 20px 은 예시 값이라, 옵션 패널의 슬라이더로 바꿀 수 있게 `step` 의 인자(`ParticleParams.clearRadius`, 기본값 `DEFAULT_PARAMS`)로만 쓰입니다.
 - 설계: [docs/designs/2026-11-15-canvas-particles-ring-design.md](designs/2026-11-15-canvas-particles-ring-design.md)
+
+## 탭 아이콘
+
+- 아이콘 파일은 `public/` 에 있다: `favicon.ico`(16·32·64px), `favicon-16.png`, `favicon-32.png`, `apple-touch-icon.png`(180px), `favicon-spritesheet.png`(32px 프레임 6개). 후보 A(플라스크와 반짝임)이고, 원본(`.aseprite`)은 저장소에 없다.
+- `index.html` 의 정적 아이콘 줄이 기본이고, `src/faviconAnimation.ts` 가 `main.tsx` 에서 시작해 스프라이트시트의 프레임을 450ms 마다 바꾼다. 탭이 가려지면 멈추고, "움직임 줄이기" 설정이면 시작하지 않는다. 스프라이트시트를 읽지 못해도 정적 아이콘이 남는다.
+- 애니메이션의 간격과 프레임 수는 그 파일 맨 위의 상수다. 스프라이트시트를 바꾸면 프레임 수와 크기(가로 = 32 × 프레임 수, 세로 32)를 맞춘다.
