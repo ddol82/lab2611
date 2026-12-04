@@ -48,9 +48,16 @@
   border-color: var(--accent);
 }
 
-.seedInput {
+/* 입력칸과 8칸 안내를 겹쳐 놓는 자리 */
+.seedInputWrap {
+  position: relative;
   flex: 1 1 auto;
   min-width: 0;
+}
+
+.seedInput {
+  display: block;
+  width: 100%;
   padding: 8px 10px;
   background: none;
   color: var(--text);
@@ -63,6 +70,42 @@
     Consolas,
     monospace;
   letter-spacing: 0.18em;
+}
+
+/* 8칸 안내: 입력칸과 같은 글꼴·여백을 쓰고, 점은 빈 칸 하나(글자 폭 1ch + 글자 간격 0.18em)마다 하나씩 찍는다. 클릭은 입력칸으로 통과한다 */
+.seedSlots {
+  position: absolute;
+  inset: 0;
+  font:
+    700 1.05rem ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Consolas,
+    monospace;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+/* 점 하나: 크기와 자리를 화면의 물리 픽셀 한 칸(--device-px, 코드에서 알려 준다) 단위로 맞춰서,
+   칸마다 번져 보이는 정도가 달라 크기가 들쭉날쭉해 보이는 것을 막는다. (round() 를 못 쓰는 브라우저는 앞의 줄을 그대로 쓴다) */
+.slotDot {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  border-radius: 50%;
+  opacity: 0.75;
+  left: calc(10px + var(--i) * (1ch + 0.18em) + 0.5ch - 3px);
+  top: calc(50% - 3px);
+}
+
+@supports (left: round(1.5px, 1px)) {
+  .slotDot {
+    width: round(6px, var(--device-px, 1px));
+    height: round(6px, var(--device-px, 1px));
+    left: round(calc(10px + var(--i) * (1ch + 0.18em) + 0.5ch - 3px), var(--device-px, 1px));
+    top: round(calc(50% - 3px), var(--device-px, 1px));
+  }
 }
 
 /* 박스 안의 생성(→) 칸. 입력칸과는 세로선으로 나뉜다 */

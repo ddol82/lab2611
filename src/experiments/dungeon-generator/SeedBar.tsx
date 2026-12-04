@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import {
   SEED_LENGTH,
   canTypeIntoSeed,
@@ -45,7 +45,7 @@ const COPY_LABEL: Record<CopyState, string> = { idle: '복사', copied: '완료'
 /**
  * "시드 생성" 구역. 옵션 패널(OptionsPanel) 안에 놓인다.
  * - 제목 줄
- * - 한 박스: 시드 입력칸 | 생성(→) 칸. 박스 폭은 아래 버튼 줄과 같다
+ * - 한 박스: 시드 입력칸 | 생성(→) 칸. 박스 폭은 아래 버튼 줄과 같다. 입력칸에는 8칸 안내(굵은 점)가 있고 글자를 칠수록 줄어든다
  * - 버튼 줄: [주사위 랜덤] [클립보드 복사] [별 관심 추가/해제] (아이콘과 글자)
  * - 관심 시드를 더 넣을 수 없으면 별 버튼을 막고 이유를 버튼 줄 아래에 보여 준다
  * 복사하면 복사 버튼이 잠깐 강조되고 글자가 "완료"(실패면 "실패")로 바뀌었다가 돌아온다.
@@ -86,6 +86,17 @@ export default function SeedBar({
     return () => input.removeEventListener('beforeinput', onBeforeInput)
   }, [])
 
+  // 8칸 안내의 점을 화면의 실제 점(물리 픽셀) 단위에 맞추기 위해, 물리 픽셀 하나의 CSS 크기를 알려 준다.
+  // (화면 배율이 125% 같을 때도 점마다 번져 보이는 정도가 같아서 크기가 고르게 보인다. 배율이 바뀌면 다시 알려 준다)
+  const slotsRef = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    const update = () =>
+      slotsRef.current?.style.setProperty('--device-px', `${1 / window.devicePixelRatio}px`)
+    update()
+    window.addEventListener('resize', update)
+    return () => window.removeEventListener('resize', update)
+  }, [])
+
   const copyClass =
     copyState === 'copied' ? styles.actionDone : copyState === 'failed' ? styles.actionFailed : ''
 
@@ -99,23 +110,36 @@ export default function SeedBar({
           if (canGenerate) onGenerate()
         }}
       >
-        <input
-          ref={inputRef}
-          className={styles.seedInput}
-          aria-label="시드"
-          value={value}
-          onChange={(event) => {
-            const raw = event.target.value
-            const next = normalizeSeedWithCaret(raw, event.target.selectionStart ?? raw.length)
-            onChange(next.value)
-            setCaret({ position: next.caret })
-          }}
-          placeholder="0-9, A-Z"
-          title={`${SEED_LENGTH}자리 · 0-9, A-Z`}
-          spellCheck={false}
-          autoComplete="off"
-          autoCapitalize="characters"
-        />
+        <div className={styles.seedInputWrap}>
+          <input
+            ref={inputRef}
+            className={styles.seedInput}
+            aria-label="시드"
+            value={value}
+            onChange={(event) => {
+              const raw = event.target.value
+              const next = normalizeSeedWithCaret(raw, event.target.selectionStart ?? raw.length)
+              onChange(next.value)
+              setCaret({ position: next.caret })
+            }}
+            title={`${SEED_LENGTH}자리 · 숫자와 영문 (소문자는 대문자로 바뀝니다)`}
+            spellCheck={false}
+            autoComplete="off"
+            autoCapitalize="characters"
+          />
+          {/* 8칸 안내: 아직 안 채운 칸에만 점을 찍는다. 점의 자리는 글자 칸과 같아서 글자를 칠 때마다 점이 하나씩 줄어든다 */}
+          <span ref={slotsRef} className={styles.seedSlots} aria-hidden="true">
+            {Array.from({ length: SEED_LENGTH }, (_, index) =>
+              index < value.length ? null : (
+                <span
+                  key={index}
+                  className={styles.slotDot}
+                  style={{ '--i': index } as CSSProperties}
+                />
+              ),
+            )}
+          </span>
+        </div>
         <button
           type="submit"
           className={styles.seedGo}
