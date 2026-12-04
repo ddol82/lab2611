@@ -15,7 +15,7 @@ interface SeedBarProps {
   copyState: CopyState
   /** 지금 보는 시드가 관심 시드인지 */
   isFavorite: boolean
-  /** 관심 시드를 넣을 수 없는 이유(가득 참 등). 있으면 버튼을 막고 이 글을 보여 준다 */
+  /** 관심 시드를 넣을 수 없는 이유(가득 참 등). 있으면 별 버튼을 막고 이 글을 버튼 아래에 보여 준다 */
   favoriteBlockedMessage: string | null
   /** 정리된 값을 돌려준다 */
   onChange(value: string): void
@@ -29,8 +29,8 @@ interface SeedBarProps {
 /** 작은 버튼 안의 선 아이콘(SVG)에 공통으로 쓰는 속성 */
 const ICON_PROPS = {
   viewBox: '0 0 24 24',
-  width: 18,
-  height: 18,
+  width: 16,
+  height: 16,
   fill: 'none',
   stroke: 'currentColor',
   strokeWidth: 2,
@@ -39,11 +39,16 @@ const ICON_PROPS = {
   'aria-hidden': true,
 } as const
 
+/** 복사 버튼에 보이는 글자. 글자 수를 같게 해서 버튼 폭이 변하지 않는다 */
+const COPY_LABEL: Record<CopyState, string> = { idle: '복사', copied: '완료', failed: '실패' }
+
 /**
- * 시드 입력창과 아이콘 버튼 넷: 생성(종이와 펜) · 랜덤(주사위) · 시드 복사(클립보드) · 관심 추가(별).
- * 버튼에는 글자가 없고, 마우스를 올리면 이름이 보인다(title). 입력창은 글자 8개가 딱 보이는 폭이고,
- * 입력 형식 안내는 입력창이 비었을 때만 placeholder("0-9, A-Z")로 보이며 자세한 안내는 마우스를 올리면 보인다.
- * 이 줄은 옵션 패널(OptionsPanel) 안에 놓인다.
+ * "시드 생성" 구역. 옵션 패널(OptionsPanel) 안에 놓인다.
+ * - 제목 줄
+ * - 한 박스: 시드 입력칸 | 생성(→) 칸. 박스 폭은 아래 버튼 줄과 같다
+ * - 버튼 줄: [주사위 랜덤] [클립보드 복사] [별 관심 추가/해제] (아이콘과 글자)
+ * - 관심 시드를 더 넣을 수 없으면 별 버튼을 막고 이유를 버튼 줄 아래에 보여 준다
+ * 복사하면 복사 버튼이 잠깐 강조되고 글자가 "완료"(실패면 "실패")로 바뀌었다가 돌아온다.
  */
 export default function SeedBar({
   value,
@@ -81,15 +86,19 @@ export default function SeedBar({
     return () => input.removeEventListener('beforeinput', onBeforeInput)
   }, [])
 
+  const copyClass =
+    copyState === 'copied' ? styles.actionDone : copyState === 'failed' ? styles.actionFailed : ''
+
   return (
-    <form
-      className={styles.seedBar}
-      onSubmit={(event) => {
-        event.preventDefault()
-        if (canGenerate) onGenerate()
-      }}
-    >
-      <div className={styles.seedRow}>
+    <section className={styles.seedSection} aria-label="시드 생성">
+      <h3 className={styles.sectionTitle}>시드 생성</h3>
+      <form
+        className={styles.seedField}
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (canGenerate) onGenerate()
+        }}
+      >
         <input
           ref={inputRef}
           className={styles.seedInput}
@@ -109,36 +118,31 @@ export default function SeedBar({
         />
         <button
           type="submit"
-          className={styles.iconButton}
+          className={styles.seedGo}
           aria-label="생성"
           title="생성"
           disabled={!canGenerate}
         >
-          {/* 종이에 펜을 댄 모양 */}
+          {/* 오른쪽 화살표 */}
           <svg {...ICON_PROPS}>
-            <path d="M12.5 22H18a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v9.5" />
-            <path d="M14 2v4a2 2 0 0 0 2 2h4" />
-            <path d="M13.378 15.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z" />
+            <path d="M5 12h14" />
+            <path d="m12 5 7 7-7 7" />
           </svg>
         </button>
-        <button
-          type="button"
-          className={styles.iconButton}
-          aria-label="랜덤"
-          title="랜덤"
-          onClick={onRandom}
-        >
+      </form>
+      <div className={styles.actions}>
+        <button type="button" className={styles.actionButton} onClick={onRandom}>
           {/* 주사위 */}
           <svg {...ICON_PROPS}>
             <rect x="3" y="3" width="18" height="18" rx="2" />
             <path d="M8 8h.01M16 8h.01M12 12h.01M8 16h.01M16 16h.01" strokeWidth={3} />
           </svg>
+          랜덤
         </button>
         <button
           type="button"
-          className={styles.iconButton}
-          aria-label="시드 복사"
-          title="시드 복사"
+          className={`${styles.actionButton} ${copyClass}`}
+          title="현재 시드 복사"
           onClick={onCopySeed}
         >
           {/* 클립보드 */}
@@ -146,12 +150,11 @@ export default function SeedBar({
             <rect x="8" y="2" width="8" height="4" rx="1" />
             <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
           </svg>
+          <span role="status">{COPY_LABEL[copyState]}</span>
         </button>
         <button
           type="button"
-          className={`${styles.iconButton} ${isFavorite ? styles.favoriteOn : ''}`}
-          aria-label={isFavorite ? '관심 해제' : '관심 추가'}
-          title={isFavorite ? '관심 해제' : '관심 추가'}
+          className={`${styles.actionButton} ${isFavorite ? styles.favoriteOn : ''}`}
           aria-pressed={isFavorite}
           disabled={favoriteBlockedMessage !== null}
           aria-describedby={favoriteBlockedMessage !== null ? 'favorite-blocked' : undefined}
@@ -161,18 +164,14 @@ export default function SeedBar({
           <svg {...ICON_PROPS} fill={isFavorite ? 'currentColor' : 'none'}>
             <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
           </svg>
+          {isFavorite ? '관심 해제' : '관심 추가'}
         </button>
-        {copyState !== 'idle' && (
-          <span role="status" className={styles.status}>
-            {copyState === 'copied' ? '복사됨' : '복사 실패'}
-          </span>
-        )}
-        {favoriteBlockedMessage !== null && (
-          <span id="favorite-blocked" className={styles.status}>
-            {favoriteBlockedMessage}
-          </span>
-        )}
       </div>
-    </form>
+      {favoriteBlockedMessage !== null && (
+        <p id="favorite-blocked" className={styles.favoriteBlocked}>
+          {favoriteBlockedMessage}
+        </p>
+      )}
+    </section>
   )
 }

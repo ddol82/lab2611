@@ -65,10 +65,10 @@ export default function DungeonGenerator() {
     if (params.get('seed') !== applied) setParams({ seed: applied }, { replace: true })
   }, [applied, params, setParams])
 
-  // "복사됨"/"복사 실패" 표시는 잠깐 보였다가 사라진다
+  // 복사 버튼의 "완료"/"실패" 표시는 1초 동안 보였다가 원래 글자("복사")로 돌아간다
   useEffect(() => {
     if (copyState === 'idle') return
-    const timer = window.setTimeout(() => setCopyState('idle'), 1500)
+    const timer = window.setTimeout(() => setCopyState('idle'), 1000)
     return () => window.clearTimeout(timer)
   }, [copyState])
 

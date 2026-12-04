@@ -17,7 +17,8 @@ interface OptionsPanelProps {
 /**
  * 옵션 패널. 다른 실험의 옵션 패널(머리줄을 눌러 접고 펴는 어두운 반투명 상자)과 같은 모양이다.
  * 처음엔 접혀 있고(제목 "옵션 · 시드"), 펼쳐도 자리를 차지하지 않고 아래 화면 위에 겹쳐 보인다(바깥 .toolbar 가 접힌 높이만큼만 자리를 잡는다).
- * 접어도 펴도 가로 길이는 같다. 펼치면 제목은 "옵션"만 남고, 첫 줄에 현재 시드, 둘째 줄에 시드 입력과 버튼들, 그 아래에 옵션 체크박스가 있다.
+ * 접어도 펴도 가로 길이는 같다. 펼치면 제목은 "옵션"만 남고, 구역이 가로선으로 나뉜다:
+ * 현재 시드 / 시드 생성(children = SeedBar) / 기타 옵션(체크박스).
  */
 export default function OptionsPanel({
   seed,
@@ -48,7 +49,10 @@ export default function OptionsPanel({
             <p className={styles.currentSeed} data-testid="current-seed">
               현재 시드: <span className={styles.currentSeedValue}>{seed}</span>
             </p>
+            <hr className={styles.divider} />
             {children}
+            <hr className={styles.divider} />
+            <h3 className={styles.sectionTitle}>기타 옵션</h3>
             <div className={styles.optionsChecks}>
               <label className={styles.check}>
                 <input
