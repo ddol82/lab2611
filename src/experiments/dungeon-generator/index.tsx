@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import DungeonMap from '@/experiments/dungeon-generator/DungeonMap'
 import RoomPreview, { type ActiveMove } from '@/experiments/dungeon-generator/RoomPreview'
+import OptionsPanel from '@/experiments/dungeon-generator/OptionsPanel'
 import SeedBar, { type CopyState } from '@/experiments/dungeon-generator/SeedBar'
 import SeedList from '@/experiments/dungeon-generator/SeedList'
 import {
@@ -142,24 +143,30 @@ export default function DungeonGenerator() {
 
   return (
     <div className={styles.root}>
-      <SeedBar
-        value={input}
-        canGenerate={isValidSeed(input)}
-        copyState={copyState}
-        isFavorite={favorites.includes(applied)}
-        favoriteBlockedMessage={
-          canToggleFavorite(favorites, applied) ? null : `관심 시드는 최대 ${FAVORITE_LIMIT}개예요`
-        }
-        onChange={(text) => setDraft({ base: applied, text })}
-        onGenerate={() => apply(input)}
-        onRandom={() => apply(randomSeed())}
-        onCopyLink={copyLink}
-        onToggleFavorite={() => setFavorites(toggleFavorite(favorites, applied))}
-        reducedMotion={reducedMotion}
-        onReducedMotionChange={changeReducedMotion}
-        mapPreview={mapPreview}
-        onMapPreviewChange={changeMapPreview}
-      />
+      <div className={styles.toolbar}>
+        <OptionsPanel
+          reducedMotion={reducedMotion}
+          onReducedMotionChange={changeReducedMotion}
+          mapPreview={mapPreview}
+          onMapPreviewChange={changeMapPreview}
+        />
+        <SeedBar
+          value={input}
+          canGenerate={isValidSeed(input)}
+          copyState={copyState}
+          isFavorite={favorites.includes(applied)}
+          favoriteBlockedMessage={
+            canToggleFavorite(favorites, applied)
+              ? null
+              : `관심 시드는 최대 ${FAVORITE_LIMIT}개예요`
+          }
+          onChange={(text) => setDraft({ base: applied, text })}
+          onGenerate={() => apply(input)}
+          onRandom={() => apply(randomSeed())}
+          onCopyLink={copyLink}
+          onToggleFavorite={() => setFavorites(toggleFavorite(favorites, applied))}
+        />
+      </div>
       <div className={styles.lists}>
         <SeedList
           title={`관심 시드 ${favorites.length}/${FAVORITE_LIMIT}`}

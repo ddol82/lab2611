@@ -17,12 +17,6 @@ interface SeedBarProps {
   isFavorite: boolean
   /** 관심 시드를 넣을 수 없는 이유(가득 참 등). 있으면 버튼을 막고 이 글을 보여 준다 */
   favoriteBlockedMessage: string | null
-  /** 움직임 줄이기: 켜면 방을 옮길 때 연출 없이 바로 바뀐다 */
-  reducedMotion: boolean
-  onReducedMotionChange(value: boolean): void
-  /** 임시 "맵 미리보기": 켜면 아직 모르는 방도 지도에 아주 투명하게 보인다 (시드 테스트용) */
-  mapPreview: boolean
-  onMapPreviewChange(value: boolean): void
   /** 정리된 값을 돌려준다 */
   onChange(value: string): void
   onGenerate(): void
@@ -31,9 +25,23 @@ interface SeedBarProps {
   onToggleFavorite(): void
 }
 
+/** 작은 버튼 안의 선 아이콘(SVG)에 공통으로 쓰는 속성 */
+const ICON_PROPS = {
+  viewBox: '0 0 24 24',
+  width: 18,
+  height: 18,
+  fill: 'none',
+  stroke: 'currentColor',
+  strokeWidth: 2,
+  strokeLinecap: 'round',
+  strokeLinejoin: 'round',
+  'aria-hidden': true,
+} as const
+
 /**
- * 시드 입력창과 [생성] [🎲 랜덤] [링크 복사] [☆ 관심 추가] 버튼, 그 아래 한 줄에 "움직임 줄이기"와 "맵 미리보기" 체크박스.
- * 입력 형식 안내는 입력창이 비었을 때만 placeholder 로 보인다.
+ * 시드 입력창과 아이콘 버튼 넷: 생성(종이와 펜) · 랜덤(주사위) · 링크 복사(클립보드) · 관심 추가(별).
+ * 버튼에는 글자가 없고, 마우스를 올리면 이름이 보인다(title). 입력 형식 안내는 입력창이 비었을 때만 placeholder 로 보인다.
+ * 옵션(움직임 줄이기 · 맵 미리보기)은 OptionsPanel 에 있다.
  */
 export default function SeedBar({
   value,
@@ -41,10 +49,6 @@ export default function SeedBar({
   copyState,
   isFavorite,
   favoriteBlockedMessage,
-  reducedMotion,
-  onReducedMotionChange,
-  mapPreview,
-  onMapPreviewChange,
   onChange,
   onGenerate,
   onRandom,
@@ -100,23 +104,60 @@ export default function SeedBar({
           autoComplete="off"
           autoCapitalize="characters"
         />
-        <button type="submit" className={styles.button} disabled={!canGenerate}>
-          생성
-        </button>
-        <button type="button" className={styles.button} onClick={onRandom}>
-          🎲 랜덤
-        </button>
-        <button type="button" className={styles.button} onClick={onCopyLink}>
-          링크 복사
+        <button
+          type="submit"
+          className={styles.iconButton}
+          aria-label="생성"
+          title="생성"
+          disabled={!canGenerate}
+        >
+          {/* 종이에 펜을 댄 모양 */}
+          <svg {...ICON_PROPS}>
+            <path d="M12.5 22H18a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v9.5" />
+            <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+            <path d="M13.378 15.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z" />
+          </svg>
         </button>
         <button
           type="button"
-          className={`${styles.button} ${isFavorite ? styles.favoriteOn : ''}`}
+          className={styles.iconButton}
+          aria-label="랜덤"
+          title="랜덤"
+          onClick={onRandom}
+        >
+          {/* 주사위 */}
+          <svg {...ICON_PROPS}>
+            <rect x="3" y="3" width="18" height="18" rx="2" />
+            <path d="M8 8h.01M16 8h.01M12 12h.01M8 16h.01M16 16h.01" strokeWidth={3} />
+          </svg>
+        </button>
+        <button
+          type="button"
+          className={styles.iconButton}
+          aria-label="링크 복사"
+          title="링크 복사"
+          onClick={onCopyLink}
+        >
+          {/* 클립보드 */}
+          <svg {...ICON_PROPS}>
+            <rect x="8" y="2" width="8" height="4" rx="1" />
+            <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          className={`${styles.iconButton} ${isFavorite ? styles.favoriteOn : ''}`}
+          aria-label={isFavorite ? '관심 해제' : '관심 추가'}
+          title={isFavorite ? '관심 해제' : '관심 추가'}
+          aria-pressed={isFavorite}
           disabled={favoriteBlockedMessage !== null}
           aria-describedby={favoriteBlockedMessage !== null ? 'favorite-blocked' : undefined}
           onClick={onToggleFavorite}
         >
-          {isFavorite ? '★ 관심 해제' : '☆ 관심 추가'}
+          {/* 별: 관심 시드면 속을 채운다 */}
+          <svg {...ICON_PROPS} fill={isFavorite ? 'currentColor' : 'none'}>
+            <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
+          </svg>
         </button>
         {copyState !== 'idle' && (
           <span role="status" className={styles.status}>
@@ -128,27 +169,6 @@ export default function SeedBar({
             {favoriteBlockedMessage}
           </span>
         )}
-      </div>
-      <div className={styles.options}>
-        <label className={styles.option}>
-          <input
-            type="checkbox"
-            checked={reducedMotion}
-            onChange={(event) => onReducedMotionChange(event.target.checked)}
-          />
-          움직임 줄이기
-        </label>
-        <label
-          className={styles.option}
-          title="아직 모르는 방도 지도에 아주 투명하게 보여 줍니다 (시드 테스트용, 임시)"
-        >
-          <input
-            type="checkbox"
-            checked={mapPreview}
-            onChange={(event) => onMapPreviewChange(event.target.checked)}
-          />
-          맵 미리보기
-        </label>
       </div>
     </form>
   )
