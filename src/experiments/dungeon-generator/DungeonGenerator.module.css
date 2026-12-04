@@ -9,26 +9,60 @@
   container-type: inline-size; /* 아래의 @container 가 이 칸의 안쪽 폭을 본다 */
 }
 
-.seedBar {
+/* "시드 생성" 구역 */
+.seedSection {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   margin: 0;
 }
 
-.seedRow {
+/* 패널 안 구역 제목 ("시드 생성", "기타 옵션") */
+.sectionTitle {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+
+/* 패널 안 구역을 나누는 가로선 */
+.divider {
+  width: 100%;
+  margin: 0;
+  border: none;
+  border-top: 1px solid var(--border);
+}
+
+/* 한 박스: 시드 입력칸 | 생성(→) 칸. 폭은 아래 버튼 줄과 같다 */
+.seedField {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+  width: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.seedField:focus-within {
+  border-color: var(--accent);
+}
+
+/* 입력칸과 8칸 안내를 겹쳐 놓는 자리 */
+.seedInputWrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .seedInput {
-  flex: 1 1 160px;
-  min-width: 140px;
-  max-width: 260px;
+  display: block;
+  width: 100%;
   padding: 8px 10px;
-  background: var(--panel);
+  background: none;
   color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  border: none;
+  outline: none;
   font:
     700 1.05rem ui-monospace,
     SFMono-Regular,
@@ -38,52 +72,214 @@
   letter-spacing: 0.18em;
 }
 
-.seedInput:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+/* 8칸 안내: 입력칸과 같은 글꼴·여백을 쓰고, 점은 빈 칸 하나(글자 폭 1ch + 글자 간격 0.18em)마다 하나씩 찍는다. 클릭은 입력칸으로 통과한다 */
+.seedSlots {
+  position: absolute;
+  inset: 0;
+  font:
+    700 1.05rem ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Consolas,
+    monospace;
+  color: var(--muted);
+  pointer-events: none;
 }
 
-.button {
-  padding: 8px 14px;
+/* 점 하나: 크기와 자리를 화면의 물리 픽셀 한 칸(--device-px, 코드에서 알려 준다) 단위로 맞춰서,
+   칸마다 번져 보이는 정도가 달라 크기가 들쭉날쭉해 보이는 것을 막는다. (round() 를 못 쓰는 브라우저는 앞의 줄을 그대로 쓴다) */
+.slotDot {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  border-radius: 50%;
+  opacity: 0.75;
+  left: calc(10px + var(--i) * (1ch + 0.18em) + 0.5ch - 3px);
+  top: calc(50% - 3px);
+}
+
+@supports (left: round(1.5px, 1px)) {
+  .slotDot {
+    width: round(6px, var(--device-px, 1px));
+    height: round(6px, var(--device-px, 1px));
+    left: round(calc(10px + var(--i) * (1ch + 0.18em) + 0.5ch - 3px), var(--device-px, 1px));
+    top: round(calc(50% - 3px), var(--device-px, 1px));
+  }
+}
+
+/* 박스 안의 생성(→) 칸. 입력칸과는 세로선으로 나뉜다 */
+.seedGo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 44px;
+  padding: 0;
+  background: none;
+  color: var(--text);
+  border: none;
+  border-left: 1px solid var(--border);
+  cursor: pointer;
+}
+
+.seedGo:hover:not(:disabled) {
+  background: rgba(124, 156, 255, 0.12);
+  color: var(--accent);
+}
+
+.seedGo:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.seedGo:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* 아이콘과 글자가 있는 버튼 줄: 랜덤 · 복사 · 관심 추가 */
+.actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.actionButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
   background: var(--panel);
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 8px;
   font: inherit;
+  font-size: 0.9rem;
+  white-space: nowrap;
   cursor: pointer;
 }
 
-.button:hover:not(:disabled) {
+.actionButton:hover:not(:disabled) {
   border-color: var(--accent);
 }
 
-.button:disabled {
+.actionButton:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.actionButton:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
 
-.status {
-  font-size: 0.85rem;
+/* 복사가 끝난 1초 동안의 모양: 활성화(강조) / 실패 */
+.actionDone {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.actionFailed {
+  border-color: #ff8a8a;
+  color: #ff8a8a;
+}
+
+/* 관심 시드가 가득 찼을 때 버튼 줄 아래(별 버튼 쪽)에 보이는 안내 */
+.favoriteBlocked {
+  margin: 0;
   color: var(--muted);
-}
-
-.options {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 16px;
-  margin: 6px 0 0;
-}
-
-.option {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
   font-size: 0.8rem;
-  color: var(--muted);
+  text-align: right;
+}
+
+/* 옵션 패널이 놓일 자리. 높이는 접힌 패널(머리줄 22px + 위아래 여백 24px + 테두리 2px)과 같고,
+   패널을 펼쳐도 이 높이는 그대로라서 아래 내용이 밀리지 않는다(펼친 패널은 아래 화면 위에 겹친다) */
+.toolbar {
+  position: relative;
+  flex: none; /* .root 가 세로 flex 라서, 안이 전부 absolute 인 이 칸이 줄어들지 않게 한다 */
+  height: 48px;
+}
+
+/* 옵션 패널 (다른 실험의 옵션 패널과 같은 모양) */
+.optionsPanel {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  /* 접어도 펴도 같은 폭: 아래 버튼 줄(랜덤·복사·관심 추가)이 한 줄에 딱 들어가는 폭 */
+  width: 300px;
+  max-width: 100%;
+  padding: 12px 14px;
+  /* 다른 실험의 패널(0.82)보다 조금 진하게: 아래에 글자(시드 목록)가 있는 화면 위에 겹치기 때문 */
+  background: rgba(20, 24, 38, 0.96);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  backdrop-filter: blur(4px);
+}
+
+/* 옵션 영역을 접고 펴는 머리줄 */
+.optionsToggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  height: 22px;
+  text-align: left;
+  padding: 0;
+  background: none;
+  color: var(--text);
+  border: none;
+  font: inherit;
+  font-size: 0.9rem;
+  line-height: 22px;
+  white-space: nowrap;
   cursor: pointer;
 }
 
-.option input {
+.optionsToggle:hover {
+  color: var(--accent);
+}
+
+.optionsBody {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* 첫 줄: 현재 시드 */
+.currentSeed {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.currentSeedValue {
+  font:
+    700 0.9rem ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Consolas,
+    monospace;
+  letter-spacing: 0.1em;
+}
+
+.optionsChecks {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.check input {
   margin: 0;
   accent-color: var(--accent);
 }
@@ -337,8 +533,7 @@
   border-radius: 10px;
 }
 
-/* 시드 줄, 시드 목록, 지도·미리보기를 한 단으로 묶어 화면 가운데에 둔다. 단의 폭은 지도(640)와 미리보기(640)가 나란히 놓이는 폭이다.
-   .seedBar 의 margin 을 덮어야 해서 파일 끝에 둔다 */
+/* 옵션·시드 줄(.toolbar), 시드 목록, 지도·미리보기를 한 단으로 묶어 화면 가운데에 둔다. 단의 폭은 지도(640)와 미리보기(640)가 나란히 놓이는 폭이다 */
 .root > * {
   width: 100%;
   max-width: 1296px;

@@ -7,9 +7,9 @@ import type { HistoryStorage } from './seedHistory.ts'
  */
 export const MAP_PREVIEW_KEY = 'lab2611:dungeon-generator:map-preview'
 
-/** 저장된 값을 읽는다. 값이 없거나 읽을 수 없으면 켜짐(지금까지와 같은 동작) */
+/** 저장된 값을 읽는다. 값이 없거나 읽을 수 없으면 꺼짐 */
 export function loadMapPreview(storage: HistoryStorage | null): boolean {
-  return loadFlag(storage, MAP_PREVIEW_KEY) ?? true
+  return loadFlag(storage, MAP_PREVIEW_KEY) ?? false
 }
 
 export function saveMapPreview(storage: HistoryStorage | null, value: boolean): void {

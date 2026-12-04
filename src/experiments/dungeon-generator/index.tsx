@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import DungeonMap from '@/experiments/dungeon-generator/DungeonMap'
 import RoomPreview, { type ActiveMove } from '@/experiments/dungeon-generator/RoomPreview'
+import OptionsPanel from '@/experiments/dungeon-generator/OptionsPanel'
 import SeedBar, { type CopyState } from '@/experiments/dungeon-generator/SeedBar'
 import SeedList from '@/experiments/dungeon-generator/SeedList'
 import {
@@ -42,11 +43,11 @@ export default function DungeonGenerator() {
   const [fallbackSeed] = useState(() => randomSeed())
   // 적용된 시드는 주소(?seed=)가 기준이다. 새로고침·뒤로 가기·다른 링크로 주소가 바뀌면 따라간다
   const applied = resolveSeedParam(params.get('seed')) ?? fallbackSeed
-  // 입력창에서 고치는 중인 글자. 적용된 시드가 바뀌면 버리고 적용된 시드를 보여 준다
+  // 입력창에 치는 중인 글자. 처음엔 비어 있고(지금 시드는 옵션 패널 첫 줄에 보인다), 적용된 시드가 바뀌면 버려서 다시 빈다
   const [draft, setDraft] = useState<{ base: string; text: string } | null>(null)
   // 적용된 시드가 바뀌는 순간 버린다. (나중에 같은 시드로 돌아와도 예전 글자가 되살아나지 않게)
   if (draft !== null && draft.base !== applied) setDraft(null)
-  const input = draft !== null && draft.base === applied ? draft.text : applied
+  const input = draft !== null && draft.base === applied ? draft.text : ''
   const [copyState, setCopyState] = useState<CopyState>('idle')
 
   // 화면에 나온 시드의 기록. 이 브라우저에만 저장돼서 새로고침해도 남는다
@@ -64,10 +65,10 @@ export default function DungeonGenerator() {
     if (params.get('seed') !== applied) setParams({ seed: applied }, { replace: true })
   }, [applied, params, setParams])
 
-  // "복사됨"/"복사 실패" 표시는 잠깐 보였다가 사라진다
+  // 복사 버튼의 "완료"/"실패" 표시는 1초 동안 보였다가 원래 글자("복사")로 돌아간다
   useEffect(() => {
     if (copyState === 'idle') return
-    const timer = window.setTimeout(() => setCopyState('idle'), 1500)
+    const timer = window.setTimeout(() => setCopyState('idle'), 1000)
     return () => window.clearTimeout(timer)
   }, [copyState])
 
@@ -88,7 +89,7 @@ export default function DungeonGenerator() {
     saveReducedMotion(browserStorage(), value)
   }
 
-  // 임시 "맵 미리보기": 아직 모르는 방도 지도에 아주 투명하게 보여 줄지(시드 테스트용). 처음엔 켜짐, 바꾸면 이 브라우저에 저장한다
+  // 임시 "맵 미리보기": 아직 모르는 방도 지도에 아주 투명하게 보여 줄지(시드 테스트용). 처음엔 꺼짐, 바꾸면 이 브라우저에 저장한다
   const [mapPreview, setMapPreview] = useState(() => loadMapPreview(browserStorage()))
   const changeMapPreview = (value: boolean) => {
     setMapPreview(value)
@@ -129,11 +130,11 @@ export default function DungeonGenerator() {
 
   const apply = (seed: string) => setParams({ seed }, { replace: true })
 
-  const copyLink = () => {
-    const url = `${window.location.origin}${window.location.pathname}?seed=${applied}`
+  // 지금 시드의 8자리만 복사한다 (주소는 복사하지 않는다)
+  const copySeed = () => {
     // 클립보드를 쓸 수 없는 환경에서 바로 던져지는 오류도 실패로 다룬다
     Promise.resolve()
-      .then(() => navigator.clipboard.writeText(url))
+      .then(() => navigator.clipboard.writeText(applied))
       .then(
         () => setCopyState('copied'),
         () => setCopyState('failed'),
@@ -142,24 +143,33 @@ export default function DungeonGenerator() {
 
   return (
     <div className={styles.root}>
-      <SeedBar
-        value={input}
-        canGenerate={isValidSeed(input)}
-        copyState={copyState}
-        isFavorite={favorites.includes(applied)}
-        favoriteBlockedMessage={
-          canToggleFavorite(favorites, applied) ? null : `관심 시드는 최대 ${FAVORITE_LIMIT}개예요`
-        }
-        onChange={(text) => setDraft({ base: applied, text })}
-        onGenerate={() => apply(input)}
-        onRandom={() => apply(randomSeed())}
-        onCopyLink={copyLink}
-        onToggleFavorite={() => setFavorites(toggleFavorite(favorites, applied))}
+      <OptionsPanel
+        seed={applied}
         reducedMotion={reducedMotion}
         onReducedMotionChange={changeReducedMotion}
         mapPreview={mapPreview}
         onMapPreviewChange={changeMapPreview}
-      />
+      >
+        <SeedBar
+          value={input}
+          canGenerate={isValidSeed(input)}
+          copyState={copyState}
+          isFavorite={favorites.includes(applied)}
+          favoriteBlockedMessage={
+            canToggleFavorite(favorites, applied)
+              ? null
+              : `관심 시드는 최대 ${FAVORITE_LIMIT}개예요`
+          }
+          onChange={(text) => setDraft({ base: applied, text })}
+          onGenerate={() => {
+            setDraft(null) // 같은 시드를 다시 만들어도 입력창은 비운다
+            apply(input)
+          }}
+          onRandom={() => apply(randomSeed())}
+          onCopySeed={copySeed}
+          onToggleFavorite={() => setFavorites(toggleFavorite(favorites, applied))}
+        />
+      </OptionsPanel>
       <div className={styles.lists}>
         <SeedList
           title={`관심 시드 ${favorites.length}/${FAVORITE_LIMIT}`}

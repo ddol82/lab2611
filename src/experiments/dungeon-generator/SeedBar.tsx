@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import {
   SEED_LENGTH,
   canTypeIntoSeed,
@@ -15,25 +15,40 @@ interface SeedBarProps {
   copyState: CopyState
   /** 지금 보는 시드가 관심 시드인지 */
   isFavorite: boolean
-  /** 관심 시드를 넣을 수 없는 이유(가득 참 등). 있으면 버튼을 막고 이 글을 보여 준다 */
+  /** 관심 시드를 넣을 수 없는 이유(가득 참 등). 있으면 별 버튼을 막고 이 글을 버튼 아래에 보여 준다 */
   favoriteBlockedMessage: string | null
-  /** 움직임 줄이기: 켜면 방을 옮길 때 연출 없이 바로 바뀐다 */
-  reducedMotion: boolean
-  onReducedMotionChange(value: boolean): void
-  /** 임시 "맵 미리보기": 켜면 아직 모르는 방도 지도에 아주 투명하게 보인다 (시드 테스트용) */
-  mapPreview: boolean
-  onMapPreviewChange(value: boolean): void
   /** 정리된 값을 돌려준다 */
   onChange(value: string): void
   onGenerate(): void
   onRandom(): void
-  onCopyLink(): void
+  /** 지금 시드의 8자리를 클립보드에 복사한다 */
+  onCopySeed(): void
   onToggleFavorite(): void
 }
 
+/** 작은 버튼 안의 선 아이콘(SVG)에 공통으로 쓰는 속성 */
+const ICON_PROPS = {
+  viewBox: '0 0 24 24',
+  width: 16,
+  height: 16,
+  fill: 'none',
+  stroke: 'currentColor',
+  strokeWidth: 2,
+  strokeLinecap: 'round',
+  strokeLinejoin: 'round',
+  'aria-hidden': true,
+} as const
+
+/** 복사 버튼에 보이는 글자. 글자 수를 같게 해서 버튼 폭이 변하지 않는다 */
+const COPY_LABEL: Record<CopyState, string> = { idle: '복사', copied: '완료', failed: '실패' }
+
 /**
- * 시드 입력창과 [생성] [🎲 랜덤] [링크 복사] [☆ 관심 추가] 버튼, 그 아래 한 줄에 "움직임 줄이기"와 "맵 미리보기" 체크박스.
- * 입력 형식 안내는 입력창이 비었을 때만 placeholder 로 보인다.
+ * "시드 생성" 구역. 옵션 패널(OptionsPanel) 안에 놓인다.
+ * - 제목 줄
+ * - 한 박스: 시드 입력칸 | 생성(→) 칸. 박스 폭은 아래 버튼 줄과 같다. 입력칸에는 8칸 안내(굵은 점)가 있고 글자를 칠수록 줄어든다
+ * - 버튼 줄: [주사위 랜덤] [클립보드 복사] [별 관심 추가/해제] (아이콘과 글자)
+ * - 관심 시드를 더 넣을 수 없으면 별 버튼을 막고 이유를 버튼 줄 아래에 보여 준다
+ * 복사하면 복사 버튼이 잠깐 강조되고 글자가 "완료"(실패면 "실패")로 바뀌었다가 돌아온다.
  */
 export default function SeedBar({
   value,
@@ -41,14 +56,10 @@ export default function SeedBar({
   copyState,
   isFavorite,
   favoriteBlockedMessage,
-  reducedMotion,
-  onReducedMotionChange,
-  mapPreview,
-  onMapPreviewChange,
   onChange,
   onGenerate,
   onRandom,
-  onCopyLink,
+  onCopySeed,
   onToggleFavorite,
 }: SeedBarProps) {
   const inputRef = useRef<HTMLInputElement>(null)
@@ -75,81 +86,116 @@ export default function SeedBar({
     return () => input.removeEventListener('beforeinput', onBeforeInput)
   }, [])
 
+  // 8칸 안내의 점을 화면의 실제 점(물리 픽셀) 단위에 맞추기 위해, 물리 픽셀 하나의 CSS 크기를 알려 준다.
+  // (화면 배율이 125% 같을 때도 점마다 번져 보이는 정도가 같아서 크기가 고르게 보인다. 배율이 바뀌면 다시 알려 준다)
+  const slotsRef = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    const update = () =>
+      slotsRef.current?.style.setProperty('--device-px', `${1 / window.devicePixelRatio}px`)
+    update()
+    window.addEventListener('resize', update)
+    return () => window.removeEventListener('resize', update)
+  }, [])
+
+  const copyClass =
+    copyState === 'copied' ? styles.actionDone : copyState === 'failed' ? styles.actionFailed : ''
+
   return (
-    <form
-      className={styles.seedBar}
-      onSubmit={(event) => {
-        event.preventDefault()
-        if (canGenerate) onGenerate()
-      }}
-    >
-      <div className={styles.seedRow}>
-        <input
-          ref={inputRef}
-          className={styles.seedInput}
-          aria-label="시드"
-          value={value}
-          onChange={(event) => {
-            const raw = event.target.value
-            const next = normalizeSeedWithCaret(raw, event.target.selectionStart ?? raw.length)
-            onChange(next.value)
-            setCaret({ position: next.caret })
-          }}
-          placeholder={`${SEED_LENGTH}자리 · 0-9, A-Z`}
-          spellCheck={false}
-          autoComplete="off"
-          autoCapitalize="characters"
-        />
-        <button type="submit" className={styles.button} disabled={!canGenerate}>
-          생성
+    <section className={styles.seedSection} aria-label="시드 생성">
+      <h3 className={styles.sectionTitle}>시드 생성</h3>
+      <form
+        className={styles.seedField}
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (canGenerate) onGenerate()
+        }}
+      >
+        <div className={styles.seedInputWrap}>
+          <input
+            ref={inputRef}
+            className={styles.seedInput}
+            aria-label="시드"
+            value={value}
+            onChange={(event) => {
+              const raw = event.target.value
+              const next = normalizeSeedWithCaret(raw, event.target.selectionStart ?? raw.length)
+              onChange(next.value)
+              setCaret({ position: next.caret })
+            }}
+            title={`${SEED_LENGTH}자리 · 숫자와 영문 (소문자는 대문자로 바뀝니다)`}
+            spellCheck={false}
+            autoComplete="off"
+            autoCapitalize="characters"
+          />
+          {/* 8칸 안내: 아직 안 채운 칸에만 점을 찍는다. 점의 자리는 글자 칸과 같아서 글자를 칠 때마다 점이 하나씩 줄어든다 */}
+          <span ref={slotsRef} className={styles.seedSlots} aria-hidden="true">
+            {Array.from({ length: SEED_LENGTH }, (_, index) =>
+              index < value.length ? null : (
+                <span
+                  key={index}
+                  className={styles.slotDot}
+                  style={{ '--i': index } as CSSProperties}
+                />
+              ),
+            )}
+          </span>
+        </div>
+        <button
+          type="submit"
+          className={styles.seedGo}
+          aria-label="생성"
+          title="생성"
+          disabled={!canGenerate}
+        >
+          {/* 오른쪽 화살표 */}
+          <svg {...ICON_PROPS}>
+            <path d="M5 12h14" />
+            <path d="m12 5 7 7-7 7" />
+          </svg>
         </button>
-        <button type="button" className={styles.button} onClick={onRandom}>
-          🎲 랜덤
-        </button>
-        <button type="button" className={styles.button} onClick={onCopyLink}>
-          링크 복사
+      </form>
+      <div className={styles.actions}>
+        <button type="button" className={styles.actionButton} onClick={onRandom}>
+          {/* 주사위 */}
+          <svg {...ICON_PROPS}>
+            <rect x="3" y="3" width="18" height="18" rx="2" />
+            <path d="M8 8h.01M16 8h.01M12 12h.01M8 16h.01M16 16h.01" strokeWidth={3} />
+          </svg>
+          랜덤
         </button>
         <button
           type="button"
-          className={`${styles.button} ${isFavorite ? styles.favoriteOn : ''}`}
+          className={`${styles.actionButton} ${copyClass}`}
+          title="현재 시드 복사"
+          onClick={onCopySeed}
+        >
+          {/* 클립보드 */}
+          <svg {...ICON_PROPS}>
+            <rect x="8" y="2" width="8" height="4" rx="1" />
+            <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+          </svg>
+          <span role="status">{COPY_LABEL[copyState]}</span>
+        </button>
+        <button
+          type="button"
+          className={`${styles.actionButton} ${isFavorite ? styles.favoriteOn : ''}`}
+          aria-pressed={isFavorite}
           disabled={favoriteBlockedMessage !== null}
           aria-describedby={favoriteBlockedMessage !== null ? 'favorite-blocked' : undefined}
           onClick={onToggleFavorite}
         >
-          {isFavorite ? '★ 관심 해제' : '☆ 관심 추가'}
+          {/* 별: 관심 시드면 속을 채운다 */}
+          <svg {...ICON_PROPS} fill={isFavorite ? 'currentColor' : 'none'}>
+            <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
+          </svg>
+          {isFavorite ? '관심 해제' : '관심 추가'}
         </button>
-        {copyState !== 'idle' && (
-          <span role="status" className={styles.status}>
-            {copyState === 'copied' ? '복사됨' : '복사 실패'}
-          </span>
-        )}
-        {favoriteBlockedMessage !== null && (
-          <span id="favorite-blocked" className={styles.status}>
-            {favoriteBlockedMessage}
-          </span>
-        )}
       </div>
-      <div className={styles.options}>
-        <label className={styles.option}>
-          <input
-            type="checkbox"
-            checked={reducedMotion}
-            onChange={(event) => onReducedMotionChange(event.target.checked)}
-          />
-          움직임 줄이기
-        </label>
-        <label
-          className={styles.option}
-          title="아직 모르는 방도 지도에 아주 투명하게 보여 줍니다 (시드 테스트용, 임시)"
-        >
-          <input
-            type="checkbox"
-            checked={mapPreview}
-            onChange={(event) => onMapPreviewChange(event.target.checked)}
-          />
-          맵 미리보기
-        </label>
-      </div>
-    </form>
+      {favoriteBlockedMessage !== null && (
+        <p id="favorite-blocked" className={styles.favoriteBlocked}>
+          {favoriteBlockedMessage}
+        </p>
+      )}
+    </section>
   )
 }

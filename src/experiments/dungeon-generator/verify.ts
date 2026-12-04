@@ -2113,33 +2113,33 @@ check('motion: 저장하고 다시 읽으면 같은 값, 저장소가 막혀도 
 })
 
 // ---- 맵 미리보기 옵션(임시): 모르는 방을 투명하게 깔지 ----
-check('mapPreview: 저장된 값이 없거나 망가졌으면 켜짐(기본값)', () => {
-  equal(loadMapPreview(null), true, '저장소 없음')
-  equal(loadMapPreview(fakeStorage()), true, '값 없음')
+check('mapPreview: 저장된 값이 없거나 망가졌으면 꺼짐(기본값)', () => {
+  equal(loadMapPreview(null), false, '저장소 없음')
+  equal(loadMapPreview(fakeStorage()), false, '값 없음')
   for (const raw of ['', '1', 'yes', 'TRUE', '{}']) {
-    equal(loadMapPreview(fakeStorage({ [MAP_PREVIEW_KEY]: raw })), true, `망가진 값 ${raw}`)
+    equal(loadMapPreview(fakeStorage({ [MAP_PREVIEW_KEY]: raw })), false, `망가진 값 ${raw}`)
   }
-  equal(loadMapPreview(fakeStorage({}, true)), true, '읽기 실패')
+  equal(loadMapPreview(fakeStorage({}, true)), false, '읽기 실패')
 })
 
-check('mapPreview: 끈 것은 저장되고 다시 읽으면 꺼짐, 다시 켜면 켜짐', () => {
+check('mapPreview: 켠 것은 저장되고 다시 읽으면 켜짐, 다시 끄면 꺼짐', () => {
   const storage = fakeStorage()
-  saveMapPreview(storage, false)
-  equal(storage.data.get(MAP_PREVIEW_KEY), 'false', '저장된 글자')
-  equal(loadMapPreview(storage), false, '꺼짐')
   saveMapPreview(storage, true)
+  equal(storage.data.get(MAP_PREVIEW_KEY), 'true', '저장된 글자')
   equal(loadMapPreview(storage), true, '켜짐')
+  saveMapPreview(storage, false)
+  equal(loadMapPreview(storage), false, '꺼짐')
 })
 
 check('mapPreview: 저장소가 막혀도 던지지 않고, 움직임 줄이기와 다른 칸에 저장됨', () => {
-  saveMapPreview(fakeStorage({}, true), false)
-  saveMapPreview(null, false)
+  saveMapPreview(fakeStorage({}, true), true)
+  saveMapPreview(null, true)
   assert((MAP_PREVIEW_KEY as string) !== REDUCED_MOTION_KEY, '같은 키')
   const storage = fakeStorage()
-  saveMapPreview(storage, false)
+  saveMapPreview(storage, true)
   equal(loadReducedMotion(storage), null, '움직임 줄이기는 건드리지 않음')
-  saveReducedMotion(storage, true)
-  equal(loadMapPreview(storage), false, '맵 미리보기는 건드리지 않음')
+  saveReducedMotion(storage, false)
+  equal(loadMapPreview(storage), true, '맵 미리보기는 건드리지 않음')
 })
 
 report()
