@@ -1,7 +1,11 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import styles from './DungeonGenerator.module.css'
 
 interface OptionsPanelProps {
+  /** 지금 보고 있는 시드. 머리줄과 첫 줄에 보인다 */
+  seed: string
+  /** 시드 입력과 버튼들(SeedBar). 펼쳤을 때 두 번째 줄에 놓인다 */
+  children: ReactNode
   /** 움직임 줄이기: 켜면 방을 옮길 때 연출 없이 바로 바뀐다 */
   reducedMotion: boolean
   onReducedMotionChange(value: boolean): void
@@ -12,58 +16,63 @@ interface OptionsPanelProps {
 
 /**
  * 옵션 패널. 다른 실험의 옵션 패널(머리줄을 눌러 접고 펴는 어두운 반투명 상자)과 같은 모양이다.
- * 접으면 머리줄 아래에 켜 둔 옵션의 이름이 요약으로 보인다.
+ * 처음엔 접혀 있고(제목 "옵션 · 시드"), 펼쳐도 자리를 차지하지 않고 아래 화면 위에 겹쳐 보인다(바깥 .toolbar 가 접힌 높이만큼만 자리를 잡는다).
+ * 접어도 펴도 가로 길이는 같다. 펼치면 제목은 "옵션"만 남고, 첫 줄에 현재 시드, 둘째 줄에 시드 입력과 버튼들, 그 아래에 옵션 체크박스가 있다.
  */
 export default function OptionsPanel({
+  seed,
+  children,
   reducedMotion,
   onReducedMotionChange,
   mapPreview,
   onMapPreviewChange,
 }: OptionsPanelProps) {
-  const [open, setOpen] = useState(true)
-  const on = [reducedMotion && '움직임 줄이기', mapPreview && '맵 미리보기'].filter(Boolean)
+  const [open, setOpen] = useState(false)
 
   return (
-    <section className={styles.optionsPanel} aria-label="옵션">
-      <button
-        type="button"
-        className={styles.optionsToggle}
-        data-testid="options-toggle"
-        aria-expanded={open}
-        aria-controls="dungeon-options-body"
-        onClick={() => setOpen((value) => !value)}
-      >
-        <span>옵션</span>
-        <span aria-hidden="true">{open ? '▾' : '▸'}</span>
-        {!open && (
-          <span className={styles.optionsSummary} data-testid="options-summary">
-            {on.length > 0 ? on.join(' · ') : '모두 꺼짐'}
-          </span>
+    <div className={styles.toolbar}>
+      <section className={styles.optionsPanel} aria-label="옵션">
+        <button
+          type="button"
+          className={styles.optionsToggle}
+          data-testid="options-toggle"
+          aria-expanded={open}
+          aria-controls="dungeon-options-body"
+          onClick={() => setOpen((value) => !value)}
+        >
+          <span>{open ? '옵션' : `옵션 · ${seed}`}</span>
+          <span aria-hidden="true">{open ? '▾' : '▸'}</span>
+        </button>
+        {open && (
+          <div id="dungeon-options-body" className={styles.optionsBody}>
+            <p className={styles.currentSeed} data-testid="current-seed">
+              현재 시드: <span className={styles.currentSeedValue}>{seed}</span>
+            </p>
+            {children}
+            <div className={styles.optionsChecks}>
+              <label className={styles.check}>
+                <input
+                  type="checkbox"
+                  checked={reducedMotion}
+                  onChange={(event) => onReducedMotionChange(event.target.checked)}
+                />
+                움직임 줄이기
+              </label>
+              <label
+                className={styles.check}
+                title="아직 모르는 방도 지도에 아주 투명하게 보여 줍니다 (시드 테스트용, 임시)"
+              >
+                <input
+                  type="checkbox"
+                  checked={mapPreview}
+                  onChange={(event) => onMapPreviewChange(event.target.checked)}
+                />
+                맵 미리보기
+              </label>
+            </div>
+          </div>
         )}
-      </button>
-      {open && (
-        <div id="dungeon-options-body" className={styles.optionsBody}>
-          <label className={styles.check}>
-            <input
-              type="checkbox"
-              checked={reducedMotion}
-              onChange={(event) => onReducedMotionChange(event.target.checked)}
-            />
-            움직임 줄이기
-          </label>
-          <label
-            className={styles.check}
-            title="아직 모르는 방도 지도에 아주 투명하게 보여 줍니다 (시드 테스트용, 임시)"
-          >
-            <input
-              type="checkbox"
-              checked={mapPreview}
-              onChange={(event) => onMapPreviewChange(event.target.checked)}
-            />
-            맵 미리보기
-          </label>
-        </div>
-      )}
-    </section>
+      </section>
+    </div>
   )
 }

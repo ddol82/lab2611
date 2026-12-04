@@ -21,7 +21,8 @@ interface SeedBarProps {
   onChange(value: string): void
   onGenerate(): void
   onRandom(): void
-  onCopyLink(): void
+  /** 지금 시드의 8자리를 클립보드에 복사한다 */
+  onCopySeed(): void
   onToggleFavorite(): void
 }
 
@@ -39,9 +40,10 @@ const ICON_PROPS = {
 } as const
 
 /**
- * 시드 입력창과 아이콘 버튼 넷: 생성(종이와 펜) · 랜덤(주사위) · 링크 복사(클립보드) · 관심 추가(별).
- * 버튼에는 글자가 없고, 마우스를 올리면 이름이 보인다(title). 입력 형식 안내는 입력창이 비었을 때만 placeholder 로 보인다.
- * 옵션(움직임 줄이기 · 맵 미리보기)은 OptionsPanel 에 있다.
+ * 시드 입력창과 아이콘 버튼 넷: 생성(종이와 펜) · 랜덤(주사위) · 시드 복사(클립보드) · 관심 추가(별).
+ * 버튼에는 글자가 없고, 마우스를 올리면 이름이 보인다(title). 입력창은 글자 8개가 딱 보이는 폭이고,
+ * 입력 형식 안내는 입력창이 비었을 때만 placeholder("0-9, A-Z")로 보이며 자세한 안내는 마우스를 올리면 보인다.
+ * 이 줄은 옵션 패널(OptionsPanel) 안에 놓인다.
  */
 export default function SeedBar({
   value,
@@ -52,7 +54,7 @@ export default function SeedBar({
   onChange,
   onGenerate,
   onRandom,
-  onCopyLink,
+  onCopySeed,
   onToggleFavorite,
 }: SeedBarProps) {
   const inputRef = useRef<HTMLInputElement>(null)
@@ -99,7 +101,8 @@ export default function SeedBar({
             onChange(next.value)
             setCaret({ position: next.caret })
           }}
-          placeholder={`${SEED_LENGTH}자리 · 0-9, A-Z`}
+          placeholder="0-9, A-Z"
+          title={`${SEED_LENGTH}자리 · 0-9, A-Z`}
           spellCheck={false}
           autoComplete="off"
           autoCapitalize="characters"
@@ -134,9 +137,9 @@ export default function SeedBar({
         <button
           type="button"
           className={styles.iconButton}
-          aria-label="링크 복사"
-          title="링크 복사"
-          onClick={onCopyLink}
+          aria-label="시드 복사"
+          title="시드 복사"
+          onClick={onCopySeed}
         >
           {/* 클립보드 */}
           <svg {...ICON_PROPS}>
