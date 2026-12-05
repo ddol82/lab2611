@@ -616,6 +616,12 @@
   animation: none;
 }
 
+/* 강조 효과를 끄면 문은 평소에 강조하지 않는다(마우스를 올릴 때의 강조는 그대로) */
+.roomGrid[data-plain] .doorHit {
+  animation: none;
+  fill: transparent;
+}
+
 [data-calm] .mapHint {
   animation: none;
   fill: rgba(124, 156, 255, 0.2);

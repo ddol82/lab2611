@@ -80,6 +80,8 @@ interface DungeonMapProps {
   showAll: boolean
   /** 움직임 줄이기: 막다른 길 강조가 깜박이지 않는다 */
   reducedMotion: boolean
+  /** 강조 효과: 꺼져 있으면 막다른 길 안내를 보이지 않는다 */
+  highlight: boolean
   /** 들어가 본 방의 칸을 눌렀을 때 */
   onTeleport: (cell: Cell) => void
 }
@@ -96,6 +98,7 @@ export default function DungeonMap({
   exploration,
   showAll,
   reducedMotion,
+  highlight,
   onTeleport,
 }: DungeonMapProps) {
   const { size, rooms, connections } = dungeon
@@ -246,7 +249,7 @@ export default function DungeonMap({
                 )
               })}
             {known && drawRoom(room)}
-            {view === 'visited' && deadEnd && <TeleportHint room={room} />}
+            {view === 'visited' && highlight && deadEnd && <TeleportHint room={room} />}
             {view === 'current' && <CurrentBorder room={room} />}
             {known &&
               room.cells.map((cell) => {

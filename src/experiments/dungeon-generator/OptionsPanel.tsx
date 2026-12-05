@@ -11,6 +11,9 @@ interface OptionsPanelProps {
   /** 움직임 줄이기: 켜면 방을 옮길 때 연출 없이 바로 바뀐다 */
   reducedMotion: boolean
   onReducedMotionChange(value: boolean): void
+  /** 강조 효과: 켜면 문과 지도의 막다른 길 안내가 깜박인다. 끄면 문은 마우스를 올릴 때만 강조된다 */
+  highlight: boolean
+  onHighlightChange(value: boolean): void
   /** 임시 "맵 미리보기": 켜면 아직 모르는 방도 지도에 아주 투명하게 보인다 (시드 테스트용) */
   mapPreview: boolean
   onMapPreviewChange(value: boolean): void
@@ -28,6 +31,8 @@ export default function OptionsPanel({
   children,
   reducedMotion,
   onReducedMotionChange,
+  highlight,
+  onHighlightChange,
   mapPreview,
   onMapPreviewChange,
 }: OptionsPanelProps) {
@@ -62,6 +67,17 @@ export default function OptionsPanel({
                   onChange={(event) => onReducedMotionChange(event.target.checked)}
                 />
                 움직임 줄이기
+              </label>
+              <label
+                className={styles.check}
+                title="문과 지도의 막다른 길 안내를 깜박이게 강조합니다"
+              >
+                <input
+                  type="checkbox"
+                  checked={highlight}
+                  onChange={(event) => onHighlightChange(event.target.checked)}
+                />
+                강조 효과
               </label>
               <label
                 className={styles.check}

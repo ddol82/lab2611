@@ -45,6 +45,8 @@ interface RoomPreviewProps {
   move: ActiveMove | null
   /** 움직임 줄이기: 문 강조가 깜박이지 않는다 */
   reducedMotion: boolean
+  /** 강조 효과: 꺼져 있으면 문은 마우스를 올릴 때만 강조된다 */
+  highlight: boolean
   /** 문 칸을 눌렀을 때 (임시 이동 방식) */
   onEnter: (door: RoomDoor) => void
 }
@@ -80,11 +82,13 @@ interface RoomGridProps {
   interactive: boolean
   /** true 면 문 강조가 깜박이지 않는다(움직임 줄이기) */
   calm: boolean
+  /** false 면 문을 평소에는 강조하지 않는다 */
+  highlight: boolean
   onEnter: (door: RoomDoor) => void
 }
 
 /** 방 하나의 안쪽: 바닥, 바깥 벽, 문. 칸 하나가 좌표 1이고, 벽은 바닥(0~size) 바깥 WALL 두께에 그린다 */
-function RoomGrid({ dungeon, room, x, y, interactive, calm, onEnter }: RoomGridProps) {
+function RoomGrid({ dungeon, room, x, y, interactive, calm, highlight, onEnter }: RoomGridProps) {
   const size = roomGridSize(room)
   const doors = roomDoors(dungeon, room.id)
   const { walls, secretWalls, openings } = ringBoxes(size, doors)
@@ -110,6 +114,7 @@ function RoomGrid({ dungeon, room, x, y, interactive, calm, onEnter }: RoomGridP
       data-testid="room-grid"
       data-size={size}
       data-calm={calm || undefined}
+      data-plain={!highlight || undefined}
       viewBox={`${-WALL} ${-WALL} ${size + 2 * WALL} ${size + 2 * WALL}`}
       role="group"
       aria-label="방 안쪽"
@@ -172,6 +177,7 @@ export default function RoomPreview({
   exploration,
   move,
   reducedMotion,
+  highlight,
   onEnter,
 }: RoomPreviewProps) {
   // 마우스가 창 안 어디에 있는지(칸 단위). 서 있는 칸이 바뀌면 버리고 들어온 쪽 끝에서 다시 시작한다
@@ -311,6 +317,7 @@ export default function RoomPreview({
                 y={y}
                 interactive={anim === null}
                 calm={reducedMotion}
+                highlight={highlight}
                 onEnter={onEnter}
               />
             ))}

@@ -31,6 +31,7 @@ import {
   isConnected,
   neighborsOf,
 } from './graph.ts'
+import { HIGHLIGHT_KEY, loadHighlight, saveHighlight } from './highlight.ts'
 import { MAP_PREVIEW_KEY, loadMapPreview, saveMapPreview } from './mapPreview.ts'
 import { RANDOM_REVEAL_MS, revealSteps } from './randomReveal.ts'
 import { createRng } from './rng.ts'
@@ -2237,6 +2238,38 @@ check('mapPreview: 저장소가 막혀도 던지지 않고, 움직임 줄이기�
   equal(loadReducedMotion(storage), null, '움직임 줄이기는 건드리지 않음')
   saveReducedMotion(storage, false)
   equal(loadMapPreview(storage), true, '맵 미리보기는 건드리지 않음')
+})
+
+// ---- 강조 효과 옵션: 문·지도의 깜박이는 강조를 켜고 끌지 ----
+check('highlight: 저장된 값이 없거나 망가졌으면 켜짐(기본값)', () => {
+  equal(loadHighlight(null), true, '저장소 없음')
+  equal(loadHighlight(fakeStorage()), true, '값 없음')
+  for (const raw of ['', '1', 'no', 'FALSE', '{}']) {
+    equal(loadHighlight(fakeStorage({ [HIGHLIGHT_KEY]: raw })), true, `망가진 값 ${raw}`)
+  }
+  equal(loadHighlight(fakeStorage({}, true)), true, '읽기 실패')
+})
+
+check('highlight: 끈 것은 저장되고 다시 읽으면 꺼짐, 다시 켜면 켜짐', () => {
+  const storage = fakeStorage()
+  saveHighlight(storage, false)
+  equal(storage.data.get(HIGHLIGHT_KEY), 'false', '저장된 글자')
+  equal(loadHighlight(storage), false, '꺼짐')
+  saveHighlight(storage, true)
+  equal(loadHighlight(storage), true, '켜짐')
+})
+
+check('highlight: 저장소가 막혀도 던지지 않고, 다른 옵션과 다른 칸에 저장됨', () => {
+  saveHighlight(fakeStorage({}, true), false)
+  saveHighlight(null, false)
+  assert((HIGHLIGHT_KEY as string) !== MAP_PREVIEW_KEY, '맵 미리보기와 같은 키')
+  assert((HIGHLIGHT_KEY as string) !== REDUCED_MOTION_KEY, '움직임 줄이기와 같은 키')
+  const storage = fakeStorage()
+  saveHighlight(storage, false)
+  equal(loadMapPreview(storage), false, '맵 미리보기는 건드리지 않음')
+  equal(loadReducedMotion(storage), null, '움직임 줄이기는 건드리지 않음')
+  saveMapPreview(storage, true)
+  equal(loadHighlight(storage), false, '강조 효과는 건드리지 않음')
 })
 
 // ---- 랜덤 연출: 시드를 한 글자씩 입력하는 일정 ----
