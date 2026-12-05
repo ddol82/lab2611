@@ -250,6 +250,7 @@ export default function DungeonGenerator() {
             dungeon={dungeon}
             exploration={exploration}
             move={activeMove}
+            reducedMotion={reducedMotion}
             onEnter={(door) => go(stepThrough(dungeon, exploration, door), { kind: 'step', door })}
           />
         )}

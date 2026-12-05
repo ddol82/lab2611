@@ -42,6 +42,8 @@ interface RoomPreviewProps {
   exploration: Exploration
   /** 방금 방을 옮겼다면 보여 줄 연출. 없으면 바로 바뀐 방을 보여 준다 */
   move: ActiveMove | null
+  /** 움직임 줄이기: 문 강조가 깜박이지 않는다 */
+  reducedMotion: boolean
   /** 문 칸을 눌렀을 때 (임시 이동 방식) */
   onEnter: (door: RoomDoor) => void
 }
@@ -75,11 +77,13 @@ interface RoomGridProps {
   y: number
   /** false 면 문을 누를 수 없다(연출 중) */
   interactive: boolean
+  /** true 면 문 강조가 깜박이지 않는다(움직임 줄이기) */
+  calm: boolean
   onEnter: (door: RoomDoor) => void
 }
 
 /** 방 하나의 안쪽: 바닥, 바깥 벽, 문. 칸 하나가 좌표 1이고, 벽은 바닥(0~size) 바깥 WALL 두께에 그린다 */
-function RoomGrid({ dungeon, room, x, y, interactive, onEnter }: RoomGridProps) {
+function RoomGrid({ dungeon, room, x, y, interactive, calm, onEnter }: RoomGridProps) {
   const size = roomGridSize(room)
   const doors = roomDoors(dungeon, room.id)
   const { walls, secretWalls, openings } = ringBoxes(size, doors)
@@ -104,6 +108,7 @@ function RoomGrid({ dungeon, room, x, y, interactive, onEnter }: RoomGridProps) 
     <svg
       data-testid="room-grid"
       data-size={size}
+      data-calm={calm || undefined}
       viewBox={`${-WALL} ${-WALL} ${size + 2 * WALL} ${size + 2 * WALL}`}
       role="group"
       aria-label="방 안쪽"
@@ -160,7 +165,13 @@ function RoomGrid({ dungeon, room, x, y, interactive, onEnter }: RoomGridProps) 
  * 방을 옮기면 연출이 나온다: 통로는 카메라 이동(0.5초), 순간이동은 투명해졌다 나타남(0.5초 + 0.5초).
  * 연출 중에는 문과 마우스 스크롤을 잠근다.
  */
-export default function RoomPreview({ dungeon, exploration, move, onEnter }: RoomPreviewProps) {
+export default function RoomPreview({
+  dungeon,
+  exploration,
+  move,
+  reducedMotion,
+  onEnter,
+}: RoomPreviewProps) {
   // 마우스가 창 안 어디에 있는지(칸 단위). 서 있는 칸이 바뀌면 버리고 들어온 쪽 끝에서 다시 시작한다
   const [pointer, setPointer] = useState<{ at: Cell; x: number; y: number } | null>(null)
   // 직전에 서 있던 칸(연출이 어디서 출발하는지), 이미 시작한 연출, 지금 보여 주는 연출
@@ -297,6 +308,7 @@ export default function RoomPreview({ dungeon, exploration, move, onEnter }: Roo
                 x={x}
                 y={y}
                 interactive={anim === null}
+                calm={reducedMotion}
                 onEnter={onEnter}
               />
             ))}
