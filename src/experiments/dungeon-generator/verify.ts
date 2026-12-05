@@ -11,6 +11,7 @@ import {
 import { compositionOf, resolveConfig, rollComposition } from './composition.ts'
 import { DUNGEON_CONFIG, DUNGEON_VARIATION, specialTotal, uniformChoices } from './config.ts'
 import {
+  isDeadEnd,
   revealOf,
   roomIdAt,
   startExploration,
@@ -30,7 +31,9 @@ import {
   isConnected,
   neighborsOf,
 } from './graph.ts'
+import { HIGHLIGHT_KEY, loadHighlight, saveHighlight } from './highlight.ts'
 import { MAP_PREVIEW_KEY, loadMapPreview, saveMapPreview } from './mapPreview.ts'
+import { RANDOM_REVEAL_MS, revealSteps } from './randomReveal.ts'
 import { createRng } from './rng.ts'
 import {
   PREVIEW_CELLS,
@@ -1679,6 +1682,101 @@ check('exploration: teleportTo — 방문한 방의 칸으로만 옮겨 가고 �
   equal(teleportTo(d, adjacent, { row: 7, col: 3 }), adjacent, '인접한 방은 그대로')
 })
 
+check('exploration: isDeadEnd — 보이는 문이 모두 들어가 본 방으로만 이어질 때 막다른 길', () => {
+  const d = merged()
+  // 시작 직후: 입구방의 문 하나가 아직 안 가 본 방으로 이어짐
+  equal(isDeadEnd(d, startExploration(d)), false, '시작 직후')
+  // 입구방의 유일한 문이 이미 들어가 본 방으로 이어짐 (입구방으로 돌아온 경우)
+  equal(
+    isDeadEnd(
+      d,
+      exploration(
+        d,
+        [7, 4],
+        [
+          [7, 4],
+          [7, 3],
+        ],
+      ),
+    ),
+    true,
+    '돌아온 입구방',
+  )
+  // 길 중간: 앞쪽에 안 가 본 방이 있음
+  equal(
+    isDeadEnd(
+      d,
+      exploration(
+        d,
+        [7, 3],
+        [
+          [7, 4],
+          [7, 3],
+        ],
+      ),
+    ),
+    false,
+    '앞이 남은 방',
+  )
+  // 길 중간 방도 양쪽 이웃을 모두 가 봤다면 더 갈 곳이 없다
+  equal(
+    isDeadEnd(
+      d,
+      exploration(
+        d,
+        [7, 3],
+        [
+          [7, 4],
+          [7, 3],
+          [7, 2],
+        ],
+      ),
+    ),
+    true,
+    '양쪽 이웃을 모두 가 봄',
+  )
+})
+
+check(
+  'exploration: isDeadEnd — 숨겨진 비밀 통로는 문으로 치지 않고, 들어가 본 비밀방은 막다른 길',
+  () => {
+    const d = merged()
+    // (0,4) 방은 일반 이웃 (0,5) 와 숨은 비밀방 (0,3) 에 이어진다. 이웃을 가 봤다면 보이는 문은 막다른 길이다
+    equal(
+      isDeadEnd(
+        d,
+        exploration(
+          d,
+          [0, 4],
+          [
+            [0, 4],
+            [0, 5],
+          ],
+        ),
+      ),
+      true,
+      '비밀 통로가 숨겨진 방',
+    )
+    equal(isDeadEnd(d, exploration(d, [0, 4], [[0, 4]])), false, '이웃을 아직 안 가 봄')
+    // 비밀방에 들어가 보면 그 방의 유일한 문은 들어가 본 방으로 이어진다
+    equal(
+      isDeadEnd(
+        d,
+        exploration(
+          d,
+          [0, 3],
+          [
+            [0, 4],
+            [0, 3],
+          ],
+        ),
+      ),
+      true,
+      '비밀방 안',
+    )
+  },
+)
+
 check('exploration: stepThrough — 현재 방의 문만 통하고 입력은 바뀌지 않음', () => {
   const d = merged()
   const exp = startExploration(d)
@@ -2113,33 +2211,88 @@ check('motion: 저장하고 다시 읽으면 같은 값, 저장소가 막혀도 
 })
 
 // ---- 맵 미리보기 옵션(임시): 모르는 방을 투명하게 깔지 ----
-check('mapPreview: 저장된 값이 없거나 망가졌으면 켜짐(기본값)', () => {
-  equal(loadMapPreview(null), true, '저장소 없음')
-  equal(loadMapPreview(fakeStorage()), true, '값 없음')
+check('mapPreview: 저장된 값이 없거나 망가졌으면 꺼짐(기본값)', () => {
+  equal(loadMapPreview(null), false, '저장소 없음')
+  equal(loadMapPreview(fakeStorage()), false, '값 없음')
   for (const raw of ['', '1', 'yes', 'TRUE', '{}']) {
-    equal(loadMapPreview(fakeStorage({ [MAP_PREVIEW_KEY]: raw })), true, `망가진 값 ${raw}`)
+    equal(loadMapPreview(fakeStorage({ [MAP_PREVIEW_KEY]: raw })), false, `망가진 값 ${raw}`)
   }
-  equal(loadMapPreview(fakeStorage({}, true)), true, '읽기 실패')
+  equal(loadMapPreview(fakeStorage({}, true)), false, '읽기 실패')
 })
 
-check('mapPreview: 끈 것은 저장되고 다시 읽으면 꺼짐, 다시 켜면 켜짐', () => {
+check('mapPreview: 켠 것은 저장되고 다시 읽으면 켜짐, 다시 끄면 꺼짐', () => {
   const storage = fakeStorage()
-  saveMapPreview(storage, false)
-  equal(storage.data.get(MAP_PREVIEW_KEY), 'false', '저장된 글자')
-  equal(loadMapPreview(storage), false, '꺼짐')
   saveMapPreview(storage, true)
+  equal(storage.data.get(MAP_PREVIEW_KEY), 'true', '저장된 글자')
   equal(loadMapPreview(storage), true, '켜짐')
+  saveMapPreview(storage, false)
+  equal(loadMapPreview(storage), false, '꺼짐')
 })
 
 check('mapPreview: 저장소가 막혀도 던지지 않고, 움직임 줄이기와 다른 칸에 저장됨', () => {
-  saveMapPreview(fakeStorage({}, true), false)
-  saveMapPreview(null, false)
+  saveMapPreview(fakeStorage({}, true), true)
+  saveMapPreview(null, true)
   assert((MAP_PREVIEW_KEY as string) !== REDUCED_MOTION_KEY, '같은 키')
   const storage = fakeStorage()
-  saveMapPreview(storage, false)
+  saveMapPreview(storage, true)
   equal(loadReducedMotion(storage), null, '움직임 줄이기는 건드리지 않음')
-  saveReducedMotion(storage, true)
+  saveReducedMotion(storage, false)
+  equal(loadMapPreview(storage), true, '맵 미리보기는 건드리지 않음')
+})
+
+// ---- 강조 효과 옵션: 문·지도의 깜박이는 강조를 켜고 끌지 ----
+check('highlight: 저장된 값이 없거나 망가졌으면 켜짐(기본값)', () => {
+  equal(loadHighlight(null), true, '저장소 없음')
+  equal(loadHighlight(fakeStorage()), true, '값 없음')
+  for (const raw of ['', '1', 'no', 'FALSE', '{}']) {
+    equal(loadHighlight(fakeStorage({ [HIGHLIGHT_KEY]: raw })), true, `망가진 값 ${raw}`)
+  }
+  equal(loadHighlight(fakeStorage({}, true)), true, '읽기 실패')
+})
+
+check('highlight: 끈 것은 저장되고 다시 읽으면 꺼짐, 다시 켜면 켜짐', () => {
+  const storage = fakeStorage()
+  saveHighlight(storage, false)
+  equal(storage.data.get(HIGHLIGHT_KEY), 'false', '저장된 글자')
+  equal(loadHighlight(storage), false, '꺼짐')
+  saveHighlight(storage, true)
+  equal(loadHighlight(storage), true, '켜짐')
+})
+
+check('highlight: 저장소가 막혀도 던지지 않고, 다른 옵션과 다른 칸에 저장됨', () => {
+  saveHighlight(fakeStorage({}, true), false)
+  saveHighlight(null, false)
+  assert((HIGHLIGHT_KEY as string) !== MAP_PREVIEW_KEY, '맵 미리보기와 같은 키')
+  assert((HIGHLIGHT_KEY as string) !== REDUCED_MOTION_KEY, '움직임 줄이기와 같은 키')
+  const storage = fakeStorage()
+  saveHighlight(storage, false)
   equal(loadMapPreview(storage), false, '맵 미리보기는 건드리지 않음')
+  equal(loadReducedMotion(storage), null, '움직임 줄이기는 건드리지 않음')
+  saveMapPreview(storage, true)
+  equal(loadHighlight(storage), false, '강조 효과는 건드리지 않음')
+})
+
+// ---- 랜덤 연출: 시드를 한 글자씩 입력하는 일정 ----
+check('randomReveal: 8글자가 0.5초에 걸쳐 한 글자씩 입력되고 마지막엔 시드 전체가 된다', () => {
+  const steps = revealSteps('F5UR68U6')
+  equal(steps.length, 8, '단계 수')
+  equal(RANDOM_REVEAL_MS, 500, '전체 시간')
+  steps.forEach((step, index) => {
+    equal(step.text, 'F5UR68U6'.slice(0, index + 1), `${index + 1}번째 단계의 입력 글자`)
+  })
+  equal(steps[0].atMs, 0, '첫 글자는 바로')
+  for (let index = 1; index < steps.length; index += 1) {
+    assert(steps[index].atMs > steps[index - 1].atMs, '시각이 계속 늘어난다')
+  }
+  assert(steps[7].atMs < RANDOM_REVEAL_MS, '마지막 글자도 끝나는 시각(0.5초)보다 앞')
+  equal(steps[7].atMs, 437.5, '글자 간격 62.5ms')
+})
+
+check('randomReveal: 글자 수가 달라도 같은 전체 시간에 맞춘다', () => {
+  const steps = revealSteps('AB')
+  equal(steps.length, 2, '단계 수')
+  equal(steps[1].atMs, RANDOM_REVEAL_MS / 2, '둘째 글자 시각')
+  equal(revealSteps('').length, 0, '빈 시드')
 })
 
 report()

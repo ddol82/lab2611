@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import DungeonMap from '@/experiments/dungeon-generator/DungeonMap'
 import RoomPreview, { type ActiveMove } from '@/experiments/dungeon-generator/RoomPreview'
-import SeedBar, { type CopyState } from '@/experiments/dungeon-generator/SeedBar'
+import OptionsPanel from '@/experiments/dungeon-generator/OptionsPanel'
+import CurrentSeed, { type CopyState } from '@/experiments/dungeon-generator/CurrentSeed'
+import SeedBar, { type RandomState } from '@/experiments/dungeon-generator/SeedBar'
 import SeedList from '@/experiments/dungeon-generator/SeedList'
 import {
   FAVORITE_LIMIT,
@@ -18,6 +20,7 @@ import {
   type Exploration,
 } from '@/experiments/dungeon-generator/exploration'
 import { generateDungeon } from '@/experiments/dungeon-generator/generate'
+import { loadHighlight, saveHighlight } from '@/experiments/dungeon-generator/highlight'
 import { loadMapPreview, saveMapPreview } from '@/experiments/dungeon-generator/mapPreview'
 import {
   loadReducedMotion,
@@ -25,6 +28,7 @@ import {
   saveReducedMotion,
   systemPrefersReducedMotion,
 } from '@/experiments/dungeon-generator/motionPreference'
+import { RANDOM_REVEAL_MS, revealSteps } from '@/experiments/dungeon-generator/randomReveal'
 import { moveDuration, planMove, type Via } from '@/experiments/dungeon-generator/roomTransition'
 import { isValidSeed, randomSeed, resolveSeedParam } from '@/experiments/dungeon-generator/seed'
 import type { Dungeon } from '@/experiments/dungeon-generator/types'
@@ -42,11 +46,11 @@ export default function DungeonGenerator() {
   const [fallbackSeed] = useState(() => randomSeed())
   // 적용된 시드는 주소(?seed=)가 기준이다. 새로고침·뒤로 가기·다른 링크로 주소가 바뀌면 따라간다
   const applied = resolveSeedParam(params.get('seed')) ?? fallbackSeed
-  // 입력창에서 고치는 중인 글자. 적용된 시드가 바뀌면 버리고 적용된 시드를 보여 준다
+  // 입력창에 치는 중인 글자. 처음엔 비어 있고(지금 시드는 옵션 패널 첫 줄에 보인다), 적용된 시드가 바뀌면 버려서 다시 빈다
   const [draft, setDraft] = useState<{ base: string; text: string } | null>(null)
   // 적용된 시드가 바뀌는 순간 버린다. (나중에 같은 시드로 돌아와도 예전 글자가 되살아나지 않게)
   if (draft !== null && draft.base !== applied) setDraft(null)
-  const input = draft !== null && draft.base === applied ? draft.text : applied
+  const input = draft !== null && draft.base === applied ? draft.text : ''
   const [copyState, setCopyState] = useState<CopyState>('idle')
 
   // 화면에 나온 시드의 기록. 이 브라우저에만 저장돼서 새로고침해도 남는다
@@ -64,10 +68,10 @@ export default function DungeonGenerator() {
     if (params.get('seed') !== applied) setParams({ seed: applied }, { replace: true })
   }, [applied, params, setParams])
 
-  // "복사됨"/"복사 실패" 표시는 잠깐 보였다가 사라진다
+  // 복사 버튼의 "완료"/"실패" 표시는 1초 동안 보였다가 원래 글자("복사")로 돌아간다
   useEffect(() => {
     if (copyState === 'idle') return
-    const timer = window.setTimeout(() => setCopyState('idle'), 1500)
+    const timer = window.setTimeout(() => setCopyState('idle'), 1000)
     return () => window.clearTimeout(timer)
   }, [copyState])
 
@@ -88,7 +92,14 @@ export default function DungeonGenerator() {
     saveReducedMotion(browserStorage(), value)
   }
 
-  // 임시 "맵 미리보기": 아직 모르는 방도 지도에 아주 투명하게 보여 줄지(시드 테스트용). 처음엔 켜짐, 바꾸면 이 브라우저에 저장한다
+  // 임시 "맵 미리보기": 아직 모르는 방도 지도에 아주 투명하게 보여 줄지(시드 테스트용). 처음엔 꺼짐, 바꾸면 이 브라우저에 저장한다
+  // 강조 효과: 문과 지도의 깜박이는 강조를 줄지. 처음엔 켜짐, 바꾸면 이 브라우저에 저장한다
+  const [highlight, setHighlight] = useState(() => loadHighlight(browserStorage()))
+  const changeHighlight = (value: boolean) => {
+    setHighlight(value)
+    saveHighlight(browserStorage(), value)
+  }
+
   const [mapPreview, setMapPreview] = useState(() => loadMapPreview(browserStorage()))
   const changeMapPreview = (value: boolean) => {
     setMapPreview(value)
@@ -129,11 +140,45 @@ export default function DungeonGenerator() {
 
   const apply = (seed: string) => setParams({ seed }, { replace: true })
 
-  const copyLink = () => {
-    const url = `${window.location.origin}${window.location.pathname}?seed=${applied}`
+  // 랜덤 연출: 새 랜덤 시드를 입력칸에 한 글자씩(0.5초에 걸쳐 8글자) 쳐 넣고, 끝나면 입력칸을 비우고 시드를 바꾼다.
+  // 연출 중에는 입력칸과 생성 칸이 잠기고 랜덤 버튼은 활성화된 모양이다. 끝난 뒤 1초 동안 완료 모양이었다가 돌아온다.
+  // "움직임 줄이기"가 켜져 있으면 입력 연출 없이 바로 바꾼다 (완료 모양은 보인다)
+  const [randomState, setRandomState] = useState<RandomState>('idle')
+  const randomTimers = useRef<number[]>([])
+  const clearRandomTimers = () => {
+    randomTimers.current.forEach((timer) => window.clearTimeout(timer))
+    randomTimers.current = []
+  }
+  useEffect(() => clearRandomTimers, [])
+  const startRandom = () => {
+    if (randomState === 'running') return
+    clearRandomTimers() // 완료 모양이 남아 있을 때 다시 누르면 그 타이머를 걷어 낸다
+    const seed = randomSeed()
+    const base = applied
+    const finish = () => {
+      setDraft(null)
+      apply(seed)
+      setRandomState('done')
+      randomTimers.current.push(window.setTimeout(() => setRandomState('idle'), 1000))
+    }
+    if (reducedMotion) {
+      finish()
+      return
+    }
+    setRandomState('running')
+    for (const step of revealSteps(seed)) {
+      randomTimers.current.push(
+        window.setTimeout(() => setDraft({ base, text: step.text }), step.atMs),
+      )
+    }
+    randomTimers.current.push(window.setTimeout(finish, RANDOM_REVEAL_MS))
+  }
+
+  // 지금 시드의 8자리만 복사한다 (주소는 복사하지 않는다)
+  const copySeed = () => {
     // 클립보드를 쓸 수 없는 환경에서 바로 던져지는 오류도 실패로 다룬다
     Promise.resolve()
-      .then(() => navigator.clipboard.writeText(url))
+      .then(() => navigator.clipboard.writeText(applied))
       .then(
         () => setCopyState('copied'),
         () => setCopyState('failed'),
@@ -142,24 +187,42 @@ export default function DungeonGenerator() {
 
   return (
     <div className={styles.root}>
-      <SeedBar
-        value={input}
-        canGenerate={isValidSeed(input)}
-        copyState={copyState}
-        isFavorite={favorites.includes(applied)}
-        favoriteBlockedMessage={
-          canToggleFavorite(favorites, applied) ? null : `관심 시드는 최대 ${FAVORITE_LIMIT}개예요`
+      <OptionsPanel
+        seed={applied}
+        current={
+          <CurrentSeed
+            seed={applied}
+            copyState={copyState}
+            isFavorite={favorites.includes(applied)}
+            favoriteBlockedMessage={
+              canToggleFavorite(favorites, applied)
+                ? null
+                : `관심 시드는 최대 ${FAVORITE_LIMIT}개예요`
+            }
+            onCopySeed={copySeed}
+            onToggleFavorite={() => setFavorites(toggleFavorite(favorites, applied))}
+          />
         }
-        onChange={(text) => setDraft({ base: applied, text })}
-        onGenerate={() => apply(input)}
-        onRandom={() => apply(randomSeed())}
-        onCopyLink={copyLink}
-        onToggleFavorite={() => setFavorites(toggleFavorite(favorites, applied))}
         reducedMotion={reducedMotion}
         onReducedMotionChange={changeReducedMotion}
+        highlight={highlight}
+        onHighlightChange={changeHighlight}
         mapPreview={mapPreview}
         onMapPreviewChange={changeMapPreview}
-      />
+      >
+        <SeedBar
+          value={input}
+          canGenerate={isValidSeed(input)}
+          locked={randomState === 'running'}
+          randomState={randomState}
+          onChange={(text) => setDraft({ base: applied, text })}
+          onGenerate={() => {
+            setDraft(null) // 같은 시드를 다시 만들어도 입력창은 비운다
+            apply(input)
+          }}
+          onRandom={startRandom}
+        />
+      </OptionsPanel>
       <div className={styles.lists}>
         <SeedList
           title={`관심 시드 ${favorites.length}/${FAVORITE_LIMIT}`}
@@ -183,6 +246,8 @@ export default function DungeonGenerator() {
               dungeon={dungeon}
               exploration={exploration}
               showAll={mapPreview}
+              highlight={highlight}
+              reducedMotion={reducedMotion}
               onTeleport={(cell) => go(teleportTo(dungeon, exploration, cell), { kind: 'jump' })}
             />
           ) : (
@@ -197,6 +262,8 @@ export default function DungeonGenerator() {
             dungeon={dungeon}
             exploration={exploration}
             move={activeMove}
+            reducedMotion={reducedMotion}
+            highlight={highlight}
             onEnter={(door) => go(stepThrough(dungeon, exploration, door), { kind: 'step', door })}
           />
         )}
