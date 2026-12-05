@@ -571,7 +571,8 @@
 
 /* 지나갈 수 있는 문은 평소에도 깜박여서 눌러서 이동할 수 있다는 것을 알린다: 밝은 상태에서 1초에 걸쳐 투명해지고,
    완전히 투명해지면 중간 과정 없이 바로 밝아지는 것을 반복한다.
-   비밀 통로(.doorHitSecret)는 벽으로 보여야 하므로 강조하지 않는다 */
+   비밀 통로(.doorHitSecret)는 벽으로 보여야 하므로 강조하지 않는다.
+   모든 문이 같은 박자로 깜박이도록 시작 시각은 RoomPreview 가 시계의 0 으로 맞춘다 */
 .doorHit {
   fill: rgba(124, 156, 255, 0.12);
   animation: doorPulse 1s linear infinite;
@@ -587,22 +588,16 @@
   }
 }
 
-/* 마우스를 올리거나 키보드로 고르면 깜박임을 멈추고 한결같이 진하게 보여 준다 */
+/* 마우스를 올리거나 키보드로 고르면 한결같이 진하게 보여 준다.
+   애니메이션을 끄지 않고 !important 로 덮어서, 뒤에서는 깜박임이 계속 돌아 손을 떼면 다른 문과 같은 박자로 이어진다 */
 .doorHit:hover,
 .doorHit:focus-visible {
-  animation: none;
-  fill: rgba(124, 156, 255, 0.3);
+  fill: rgba(124, 156, 255, 0.3) !important;
 }
 
 /* 움직임 줄이기: 깜박이지 않고 가장 밝을 때의 약한 강조로 켜 둔다 */
 .roomGrid[data-calm] .doorHit {
   animation: none;
-  fill: rgba(124, 156, 255, 0.12);
-}
-
-.roomGrid[data-calm] .doorHit:hover,
-.roomGrid[data-calm] .doorHit:focus-visible {
-  fill: rgba(124, 156, 255, 0.3);
 }
 
 .error {

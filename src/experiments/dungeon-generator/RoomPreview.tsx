@@ -69,6 +69,16 @@ function doorBox(door: RoomDoor, size: number) {
   }
 }
 
+/**
+ * 문 깜박임(1초 주기)을 모든 방·모든 문이 같은 박자로 하도록, 시작 시각을 시계의 0 으로 맞춘다.
+ * 문이 새로 생길 때마다 깜박임이 처음부터 다시 시작해 어긋나는 것을 막는다.
+ */
+function syncDoorPulse(element: SVGRectElement | null) {
+  element?.getAnimations().forEach((animation) => {
+    animation.startTime = 0
+  })
+}
+
 interface RoomGridProps {
   dungeon: Dungeon
   room: Room
@@ -136,6 +146,7 @@ function RoomGrid({ dungeon, room, x, y, interactive, calm, onEnter }: RoomGridP
           <g key={`door-${room.id}-${i}`} data-secret={door.secret}>
             {interactive && (
               <rect
+                ref={door.secret ? undefined : syncDoorPulse}
                 className={door.secret ? styles.doorHitSecret : styles.doorHit}
                 {...doorBox(door, size)}
                 role="button"
