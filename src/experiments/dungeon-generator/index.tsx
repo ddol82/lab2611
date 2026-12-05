@@ -3,7 +3,8 @@ import { useSearchParams } from 'react-router-dom'
 import DungeonMap from '@/experiments/dungeon-generator/DungeonMap'
 import RoomPreview, { type ActiveMove } from '@/experiments/dungeon-generator/RoomPreview'
 import OptionsPanel from '@/experiments/dungeon-generator/OptionsPanel'
-import SeedBar, { type CopyState } from '@/experiments/dungeon-generator/SeedBar'
+import CurrentSeed, { type CopyState } from '@/experiments/dungeon-generator/CurrentSeed'
+import SeedBar, { type RandomState } from '@/experiments/dungeon-generator/SeedBar'
 import SeedList from '@/experiments/dungeon-generator/SeedList'
 import {
   FAVORITE_LIMIT,
@@ -26,6 +27,7 @@ import {
   saveReducedMotion,
   systemPrefersReducedMotion,
 } from '@/experiments/dungeon-generator/motionPreference'
+import { RANDOM_REVEAL_MS, revealSteps } from '@/experiments/dungeon-generator/randomReveal'
 import { moveDuration, planMove, type Via } from '@/experiments/dungeon-generator/roomTransition'
 import { isValidSeed, randomSeed, resolveSeedParam } from '@/experiments/dungeon-generator/seed'
 import type { Dungeon } from '@/experiments/dungeon-generator/types'
@@ -130,6 +132,40 @@ export default function DungeonGenerator() {
 
   const apply = (seed: string) => setParams({ seed }, { replace: true })
 
+  // 랜덤 연출: 새 랜덤 시드를 입력칸에 한 글자씩(0.5초에 걸쳐 8글자) 쳐 넣고, 끝나면 입력칸을 비우고 시드를 바꾼다.
+  // 연출 중에는 입력칸과 생성 칸이 잠기고 랜덤 버튼은 활성화된 모양이다. 끝난 뒤 1초 동안 완료 모양이었다가 돌아온다.
+  // "움직임 줄이기"가 켜져 있으면 입력 연출 없이 바로 바꾼다 (완료 모양은 보인다)
+  const [randomState, setRandomState] = useState<RandomState>('idle')
+  const randomTimers = useRef<number[]>([])
+  const clearRandomTimers = () => {
+    randomTimers.current.forEach((timer) => window.clearTimeout(timer))
+    randomTimers.current = []
+  }
+  useEffect(() => clearRandomTimers, [])
+  const startRandom = () => {
+    if (randomState === 'running') return
+    clearRandomTimers() // 완료 모양이 남아 있을 때 다시 누르면 그 타이머를 걷어 낸다
+    const seed = randomSeed()
+    const base = applied
+    const finish = () => {
+      setDraft(null)
+      apply(seed)
+      setRandomState('done')
+      randomTimers.current.push(window.setTimeout(() => setRandomState('idle'), 1000))
+    }
+    if (reducedMotion) {
+      finish()
+      return
+    }
+    setRandomState('running')
+    for (const step of revealSteps(seed)) {
+      randomTimers.current.push(
+        window.setTimeout(() => setDraft({ base, text: step.text }), step.atMs),
+      )
+    }
+    randomTimers.current.push(window.setTimeout(finish, RANDOM_REVEAL_MS))
+  }
+
   // 지금 시드의 8자리만 복사한다 (주소는 복사하지 않는다)
   const copySeed = () => {
     // 클립보드를 쓸 수 없는 환경에서 바로 던져지는 오류도 실패로 다룬다
@@ -145,6 +181,20 @@ export default function DungeonGenerator() {
     <div className={styles.root}>
       <OptionsPanel
         seed={applied}
+        current={
+          <CurrentSeed
+            seed={applied}
+            copyState={copyState}
+            isFavorite={favorites.includes(applied)}
+            favoriteBlockedMessage={
+              canToggleFavorite(favorites, applied)
+                ? null
+                : `관심 시드는 최대 ${FAVORITE_LIMIT}개예요`
+            }
+            onCopySeed={copySeed}
+            onToggleFavorite={() => setFavorites(toggleFavorite(favorites, applied))}
+          />
+        }
         reducedMotion={reducedMotion}
         onReducedMotionChange={changeReducedMotion}
         mapPreview={mapPreview}
@@ -153,21 +203,14 @@ export default function DungeonGenerator() {
         <SeedBar
           value={input}
           canGenerate={isValidSeed(input)}
-          copyState={copyState}
-          isFavorite={favorites.includes(applied)}
-          favoriteBlockedMessage={
-            canToggleFavorite(favorites, applied)
-              ? null
-              : `관심 시드는 최대 ${FAVORITE_LIMIT}개예요`
-          }
+          locked={randomState === 'running'}
+          randomState={randomState}
           onChange={(text) => setDraft({ base: applied, text })}
           onGenerate={() => {
             setDraft(null) // 같은 시드를 다시 만들어도 입력창은 비운다
             apply(input)
           }}
-          onRandom={() => apply(randomSeed())}
-          onCopySeed={copySeed}
-          onToggleFavorite={() => setFavorites(toggleFavorite(favorites, applied))}
+          onRandom={startRandom}
         />
       </OptionsPanel>
       <div className={styles.lists}>

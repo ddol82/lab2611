@@ -31,6 +31,7 @@ import {
   neighborsOf,
 } from './graph.ts'
 import { MAP_PREVIEW_KEY, loadMapPreview, saveMapPreview } from './mapPreview.ts'
+import { RANDOM_REVEAL_MS, revealSteps } from './randomReveal.ts'
 import { createRng } from './rng.ts'
 import {
   PREVIEW_CELLS,
@@ -2140,6 +2141,29 @@ check('mapPreview: 저장소가 막혀도 던지지 않고, 움직임 줄이기�
   equal(loadReducedMotion(storage), null, '움직임 줄이기는 건드리지 않음')
   saveReducedMotion(storage, false)
   equal(loadMapPreview(storage), true, '맵 미리보기는 건드리지 않음')
+})
+
+// ---- 랜덤 연출: 시드를 한 글자씩 입력하는 일정 ----
+check('randomReveal: 8글자가 0.5초에 걸쳐 한 글자씩 입력되고 마지막엔 시드 전체가 된다', () => {
+  const steps = revealSteps('F5UR68U6')
+  equal(steps.length, 8, '단계 수')
+  equal(RANDOM_REVEAL_MS, 500, '전체 시간')
+  steps.forEach((step, index) => {
+    equal(step.text, 'F5UR68U6'.slice(0, index + 1), `${index + 1}번째 단계의 입력 글자`)
+  })
+  equal(steps[0].atMs, 0, '첫 글자는 바로')
+  for (let index = 1; index < steps.length; index += 1) {
+    assert(steps[index].atMs > steps[index - 1].atMs, '시각이 계속 늘어난다')
+  }
+  assert(steps[7].atMs < RANDOM_REVEAL_MS, '마지막 글자도 끝나는 시각(0.5초)보다 앞')
+  equal(steps[7].atMs, 437.5, '글자 간격 62.5ms')
+})
+
+check('randomReveal: 글자 수가 달라도 같은 전체 시간에 맞춘다', () => {
+  const steps = revealSteps('AB')
+  equal(steps.length, 2, '단계 수')
+  equal(steps[1].atMs, RANDOM_REVEAL_MS / 2, '둘째 글자 시각')
+  equal(revealSteps('').length, 0, '빈 시드')
 })
 
 report()
