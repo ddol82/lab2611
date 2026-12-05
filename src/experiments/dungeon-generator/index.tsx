@@ -20,6 +20,7 @@ import {
   type Exploration,
 } from '@/experiments/dungeon-generator/exploration'
 import { generateDungeon } from '@/experiments/dungeon-generator/generate'
+import { loadHighlight, saveHighlight } from '@/experiments/dungeon-generator/highlight'
 import { loadMapPreview, saveMapPreview } from '@/experiments/dungeon-generator/mapPreview'
 import {
   loadReducedMotion,
@@ -92,6 +93,13 @@ export default function DungeonGenerator() {
   }
 
   // 임시 "맵 미리보기": 아직 모르는 방도 지도에 아주 투명하게 보여 줄지(시드 테스트용). 처음엔 꺼짐, 바꾸면 이 브라우저에 저장한다
+  // 강조 효과: 문과 지도의 깜박이는 강조를 줄지. 처음엔 켜짐, 바꾸면 이 브라우저에 저장한다
+  const [highlight, setHighlight] = useState(() => loadHighlight(browserStorage()))
+  const changeHighlight = (value: boolean) => {
+    setHighlight(value)
+    saveHighlight(browserStorage(), value)
+  }
+
   const [mapPreview, setMapPreview] = useState(() => loadMapPreview(browserStorage()))
   const changeMapPreview = (value: boolean) => {
     setMapPreview(value)
@@ -197,6 +205,8 @@ export default function DungeonGenerator() {
         }
         reducedMotion={reducedMotion}
         onReducedMotionChange={changeReducedMotion}
+        highlight={highlight}
+        onHighlightChange={changeHighlight}
         mapPreview={mapPreview}
         onMapPreviewChange={changeMapPreview}
       >
@@ -236,6 +246,8 @@ export default function DungeonGenerator() {
               dungeon={dungeon}
               exploration={exploration}
               showAll={mapPreview}
+              highlight={highlight}
+              reducedMotion={reducedMotion}
               onTeleport={(cell) => go(teleportTo(dungeon, exploration, cell), { kind: 'jump' })}
             />
           ) : (
@@ -250,6 +262,8 @@ export default function DungeonGenerator() {
             dungeon={dungeon}
             exploration={exploration}
             move={activeMove}
+            reducedMotion={reducedMotion}
+            highlight={highlight}
             onEnter={(door) => go(stepThrough(dungeon, exploration, door), { kind: 'step', door })}
           />
         )}
