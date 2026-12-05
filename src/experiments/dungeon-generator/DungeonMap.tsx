@@ -1,6 +1,7 @@
 import { DUNGEON_CONFIG } from '@/experiments/dungeon-generator/config'
-import { revealOf, type Exploration } from '@/experiments/dungeon-generator/exploration'
+import { isDeadEnd, revealOf, type Exploration } from '@/experiments/dungeon-generator/exploration'
 import { cellKey } from '@/experiments/dungeon-generator/graph'
+import { syncPulse } from '@/experiments/dungeon-generator/pulseSync'
 import type { Cell, Dungeon, Room } from '@/experiments/dungeon-generator/types'
 import styles from './DungeonGenerator.module.css'
 
@@ -54,11 +55,31 @@ function CurrentBorder({ room }: { room: Room }) {
   )
 }
 
+/** 막다른 길에서 옮겨 갈 수 있는 방을 알리는 깜박이는 강조. 큰 방은 2×2 전체를 덮는다 */
+function TeleportHint({ room }: { room: Room }) {
+  const { x, y, width, height } = boxOf(room)
+  return (
+    <rect
+      ref={syncPulse}
+      data-testid="teleport-hint"
+      className={styles.mapHint}
+      x={x}
+      y={y}
+      width={width}
+      height={height}
+      rx={room.cells.length > 1 ? 9 : 7}
+      pointerEvents="none"
+    />
+  )
+}
+
 interface DungeonMapProps {
   dungeon: Dungeon
   exploration: Exploration
   /** 임시 "맵 미리보기": 아직 모르는 방과 길도 아주 투명하게 전부 보여 줄지 */
   showAll: boolean
+  /** 움직임 줄이기: 막다른 길 강조가 깜박이지 않는다 */
+  reducedMotion: boolean
   /** 들어가 본 방의 칸을 눌렀을 때 */
   onTeleport: (cell: Cell) => void
 }
@@ -68,12 +89,20 @@ interface DungeonMapProps {
  * 지금 있는 방은 밝은 테두리, 들어가 본 방은 종류별 색과 이모지, 인접한 방은 한 가지 색의 실루엣 위에 종류별 이모지
  * (큰 방도 통로가 닿은 한 칸), 길은 회색 선(비밀방 쪽은 점선)이다.
  * 이모지는 글자라서 드래그하면 선택되므로, 지도 전체에서 글자 선택을 막는다. 들어가 본 방의 칸을 누르면 그 칸으로 순간이동한다.
+ * 막다른 길(더 갈 곳이 없는 방)에 서 있으면, 지금 방을 뺀 들어가 본 방 전부가 문 강조와 같은 박자로 깜박여서 어디로든 옮겨 갈 수 있다고 알린다.
  */
-export default function DungeonMap({ dungeon, exploration, showAll, onTeleport }: DungeonMapProps) {
+export default function DungeonMap({
+  dungeon,
+  exploration,
+  showAll,
+  reducedMotion,
+  onTeleport,
+}: DungeonMapProps) {
   const { size, rooms, connections } = dungeon
   const roomStyles = DUNGEON_CONFIG.styles
   const extent = size * PITCH + PAD * 2 - (PITCH - SIZE)
   const reveal = revealOf(dungeon, exploration)
+  const deadEnd = isDeadEnd(dungeon, exploration)
   // 방이 그려지는 칸에는 점선 빈 칸을 그리지 않는다. 아직 모르는 방의 자리를 구멍 모양으로 알리지 않도록,
   // 그려지지 않는 방(모름)의 칸은 "맵 미리보기"가 꺼져 있으면 빈 칸과 똑같이 점선으로 그린다.
   const occupied = new Set(
@@ -129,6 +158,7 @@ export default function DungeonMap({ dungeon, exploration, showAll, onTeleport }
   return (
     <svg
       data-testid="dungeon-map"
+      data-calm={reducedMotion || undefined}
       viewBox={`0 0 ${extent} ${extent}`}
       role="group"
       aria-label={`던전 지도 (시드 ${dungeon.seed})`}
@@ -216,6 +246,7 @@ export default function DungeonMap({ dungeon, exploration, showAll, onTeleport }
                 )
               })}
             {known && drawRoom(room)}
+            {view === 'visited' && deadEnd && <TeleportHint room={room} />}
             {view === 'current' && <CurrentBorder room={room} />}
             {known &&
               room.cells.map((cell) => {

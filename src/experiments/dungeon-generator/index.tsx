@@ -236,6 +236,7 @@ export default function DungeonGenerator() {
               dungeon={dungeon}
               exploration={exploration}
               showAll={mapPreview}
+              reducedMotion={reducedMotion}
               onTeleport={(cell) => go(teleportTo(dungeon, exploration, cell), { kind: 'jump' })}
             />
           ) : (

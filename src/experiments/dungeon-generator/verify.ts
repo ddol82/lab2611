@@ -11,6 +11,7 @@ import {
 import { compositionOf, resolveConfig, rollComposition } from './composition.ts'
 import { DUNGEON_CONFIG, DUNGEON_VARIATION, specialTotal, uniformChoices } from './config.ts'
 import {
+  isDeadEnd,
   revealOf,
   roomIdAt,
   startExploration,
@@ -1679,6 +1680,101 @@ check('exploration: teleportTo — 방문한 방의 칸으로만 옮겨 가고 �
   const adjacent = exploration(d, [7, 4], [[7, 4]])
   equal(teleportTo(d, adjacent, { row: 7, col: 3 }), adjacent, '인접한 방은 그대로')
 })
+
+check('exploration: isDeadEnd — 보이는 문이 모두 들어가 본 방으로만 이어질 때 막다른 길', () => {
+  const d = merged()
+  // 시작 직후: 입구방의 문 하나가 아직 안 가 본 방으로 이어짐
+  equal(isDeadEnd(d, startExploration(d)), false, '시작 직후')
+  // 입구방의 유일한 문이 이미 들어가 본 방으로 이어짐 (입구방으로 돌아온 경우)
+  equal(
+    isDeadEnd(
+      d,
+      exploration(
+        d,
+        [7, 4],
+        [
+          [7, 4],
+          [7, 3],
+        ],
+      ),
+    ),
+    true,
+    '돌아온 입구방',
+  )
+  // 길 중간: 앞쪽에 안 가 본 방이 있음
+  equal(
+    isDeadEnd(
+      d,
+      exploration(
+        d,
+        [7, 3],
+        [
+          [7, 4],
+          [7, 3],
+        ],
+      ),
+    ),
+    false,
+    '앞이 남은 방',
+  )
+  // 길 중간 방도 양쪽 이웃을 모두 가 봤다면 더 갈 곳이 없다
+  equal(
+    isDeadEnd(
+      d,
+      exploration(
+        d,
+        [7, 3],
+        [
+          [7, 4],
+          [7, 3],
+          [7, 2],
+        ],
+      ),
+    ),
+    true,
+    '양쪽 이웃을 모두 가 봄',
+  )
+})
+
+check(
+  'exploration: isDeadEnd — 숨겨진 비밀 통로는 문으로 치지 않고, 들어가 본 비밀방은 막다른 길',
+  () => {
+    const d = merged()
+    // (0,4) 방은 일반 이웃 (0,5) 와 숨은 비밀방 (0,3) 에 이어진다. 이웃을 가 봤다면 보이는 문은 막다른 길이다
+    equal(
+      isDeadEnd(
+        d,
+        exploration(
+          d,
+          [0, 4],
+          [
+            [0, 4],
+            [0, 5],
+          ],
+        ),
+      ),
+      true,
+      '비밀 통로가 숨겨진 방',
+    )
+    equal(isDeadEnd(d, exploration(d, [0, 4], [[0, 4]])), false, '이웃을 아직 안 가 봄')
+    // 비밀방에 들어가 보면 그 방의 유일한 문은 들어가 본 방으로 이어진다
+    equal(
+      isDeadEnd(
+        d,
+        exploration(
+          d,
+          [0, 3],
+          [
+            [0, 4],
+            [0, 3],
+          ],
+        ),
+      ),
+      true,
+      '비밀방 안',
+    )
+  },
+)
 
 check('exploration: stepThrough — 현재 방의 문만 통하고 입력은 바뀌지 않음', () => {
   const d = merged()

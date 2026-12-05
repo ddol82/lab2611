@@ -575,10 +575,10 @@
    모든 문이 같은 박자로 깜박이도록 시작 시각은 RoomPreview 가 시계의 0 으로 맞춘다 */
 .doorHit {
   fill: rgba(124, 156, 255, 0.12);
-  animation: doorPulse 1s linear infinite;
+  animation: highlightPulse 1s linear infinite;
 }
 
-@keyframes doorPulse {
+@keyframes highlightPulse {
   from {
     fill: rgba(124, 156, 255, 0.12);
   }
@@ -595,9 +595,30 @@
   fill: rgba(124, 156, 255, 0.3) !important;
 }
 
-/* 움직임 줄이기: 깜박이지 않고 가장 밝을 때의 약한 강조로 켜 둔다 */
+/* 막다른 길에서 지도의 들어가 본 방(지금 방 제외)에 겹쳐, 옮겨 갈 수 있다고 알리는 강조. 문 강조와 박자는 같고, 방 색 위에 얹히므로 더 진하다 */
+.mapHint {
+  fill: rgba(124, 156, 255, 0.4);
+  animation: mapHintPulse 1s linear infinite;
+}
+
+@keyframes mapHintPulse {
+  from {
+    fill: rgba(124, 156, 255, 0.4);
+  }
+
+  to {
+    fill: rgba(124, 156, 255, 0);
+  }
+}
+
+/* 움직임 줄이기: 깜박이지 않고 켜 둔다. 문은 가장 밝을 때와 같은 약한 강조, 지도는 방 색 위라 조금 더 진하게 */
 .roomGrid[data-calm] .doorHit {
   animation: none;
+}
+
+[data-calm] .mapHint {
+  animation: none;
+  fill: rgba(124, 156, 255, 0.2);
 }
 
 .error {
