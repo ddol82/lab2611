@@ -2,9 +2,11 @@ import { useState, type ReactNode } from 'react'
 import styles from './DungeonGenerator.module.css'
 
 interface OptionsPanelProps {
-  /** 지금 보고 있는 시드. 머리줄과 첫 줄에 보인다 */
+  /** 지금 보고 있는 시드. 접었을 때 머리줄에 보인다 */
   seed: string
-  /** 시드 입력과 버튼들(SeedBar). 펼쳤을 때 두 번째 줄에 놓인다 */
+  /** "현재 시드" 구역(CurrentSeed): 현재 시드와 복사·관심 추가 버튼 */
+  current: ReactNode
+  /** "시드 생성" 구역(SeedBar): 시드 입력, 생성, 랜덤 */
   children: ReactNode
   /** 움직임 줄이기: 켜면 방을 옮길 때 연출 없이 바로 바뀐다 */
   reducedMotion: boolean
@@ -18,10 +20,11 @@ interface OptionsPanelProps {
  * 옵션 패널. 다른 실험의 옵션 패널(머리줄을 눌러 접고 펴는 어두운 반투명 상자)과 같은 모양이다.
  * 처음엔 접혀 있고(제목 "옵션 · 시드"), 펼쳐도 자리를 차지하지 않고 아래 화면 위에 겹쳐 보인다(바깥 .toolbar 가 접힌 높이만큼만 자리를 잡는다).
  * 접어도 펴도 가로 길이는 같다. 펼치면 제목은 "옵션"만 남고, 구역이 가로선으로 나뉜다:
- * 현재 시드 / 시드 생성(children = SeedBar) / 기타 옵션(체크박스).
+ * 현재 시드(current = CurrentSeed) / 시드 생성(children = SeedBar) / 기타 옵션(체크박스).
  */
 export default function OptionsPanel({
   seed,
+  current,
   children,
   reducedMotion,
   onReducedMotionChange,
@@ -46,9 +49,7 @@ export default function OptionsPanel({
         </button>
         {open && (
           <div id="dungeon-options-body" className={styles.optionsBody}>
-            <p className={styles.currentSeed} data-testid="current-seed">
-              현재 시드: <span className={styles.currentSeedValue}>{seed}</span>
-            </p>
+            {current}
             <hr className={styles.divider} />
             {children}
             <hr className={styles.divider} />
