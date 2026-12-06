@@ -84,13 +84,11 @@ export interface Dummy2 {
   level: Big
   /** 이번 레벨에서 이미 입힌 피해 */
   taken: Big
-  totalDamage: Big
-  hits: number
   last: Hit | null
 }
 
 export function newDummy2(): Dummy2 {
-  return { level: ONE, taken: ZERO, totalDamage: ZERO, hits: 0, last: null }
+  return { level: ONE, taken: ZERO, last: null }
 }
 
 /**
@@ -109,8 +107,6 @@ function strike2(dummy: Dummy2, hit: Hit): { dummy: Dummy2; cleared: Big } {
     dummy: {
       level: next.level,
       taken: next.taken,
-      totalDamage: add(dummy.totalDamage, hit.damage),
-      hits: dummy.hits + 1,
       last: hit,
     },
     cleared: next.cleared,

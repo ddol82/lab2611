@@ -1,3 +1,5 @@
+import type { Hit } from './combat.ts'
+
 /** 포인터가 치기 영역 밖에 있을 때 게이지가 줄어드는 속도: 초당 1.0(1초에 100%) */
 export const GAUGE_DRAIN_PER_SECOND = 1
 
@@ -59,10 +61,11 @@ export function trailAfterChange(
 }
 
 /**
- * 맞은 번쩍임 횟수. 타수가 `previous` 에서 `hits` 로 바뀐 뒤의 횟수를 돌려준다. 타수가 늘 때만 한 번 오르고,
- * 그대로거나 줄면(더미 초기화) 그대로다. 번쩍임은 횟수가 0 보다 클 때만 그리고 횟수가 오를 때마다 처음부터 다시 시작하는데,
- * 화면이 열릴 때는 횟수가 0 에서 시작해서 저장된 더미(타수가 이미 있음)를 불러와도 번쩍이지 않는다.
+ * 맞은 번쩍임 횟수. 마지막 타가 `previous` 에서 `last` 로 바뀐 뒤의 횟수를 돌려준다. 새 타가 들어와 마지막 타가 바뀔 때만 한 번 오르고,
+ * 그대로거나 없어지면(더미 초기화) 그대로다. 타는 칠 때마다 새로 만들어지는 값이라 같은 피해여도 다른 타로 센다.
+ * 번쩍임은 횟수가 0 보다 클 때만 그리고 횟수가 오를 때마다 처음부터 다시 시작하는데, 화면이 열릴 때는 횟수가 0 에서 시작해서
+ * 저장된 더미(마지막 타가 이미 있음)를 불러와도 번쩍이지 않는다.
  */
-export function flashesAfter(flashes: number, previous: number, hits: number): number {
-  return hits > previous ? flashes + 1 : flashes
+export function flashesAfter(flashes: number, previous: Hit | null, last: Hit | null): number {
+  return last !== null && last !== previous ? flashes + 1 : flashes
 }

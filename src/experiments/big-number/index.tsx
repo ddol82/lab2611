@@ -13,12 +13,7 @@ import {
 import { DEFAULT_AMOUNT, STATS, type Amount } from '@/experiments/big-number/config'
 import DummyPanel from '@/experiments/big-number/DummyPanel'
 import { newGame, type Game } from '@/experiments/big-number/game'
-import {
-  averageDamage,
-  dummyHealth,
-  hitDummyWithReward,
-  newDummy,
-} from '@/experiments/big-number/dummy'
+import { dummyHealth, hitDummyWithReward, newDummy } from '@/experiments/big-number/dummy'
 import { dummy2Health, hitDummy2WithReward, newDummy2 } from '@/experiments/big-number/dummy2'
 import { loadGame } from '@/experiments/big-number/save'
 import StatRow from '@/experiments/big-number/StatRow'
@@ -154,9 +149,6 @@ export default function BigNumberExperiment() {
             health={dummyHealth(dummy.level)}
             taken={dummy.taken}
             last={dummy.last}
-            hits={dummy.hits}
-            totalDamage={dummy.totalDamage}
-            average={averageDamage(dummy)}
             intervalSeconds={interval}
             onHit={hit}
             onReset={() => commit({ ...latest.current, dummy: newDummy() })}
@@ -169,9 +161,6 @@ export default function BigNumberExperiment() {
             health={dummy2Health(dummy2.level)}
             taken={dummy2.taken}
             last={dummy2.last}
-            hits={dummy2.hits}
-            totalDamage={dummy2.totalDamage}
-            average={averageDamage(dummy2)}
             intervalSeconds={interval}
             onHit={hit2}
             onReset={() => commit({ ...latest.current, dummy2: newDummy2() })}

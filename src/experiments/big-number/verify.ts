@@ -62,7 +62,6 @@ import {
   DUMMY_GROWTH,
   DUMMY_GROWTH_RATE,
   applyDamage,
-  averageDamage,
   dummyHealth,
   dummyReward,
   hitDummy,
@@ -2524,21 +2523,28 @@ check('dummy: 상태 갱신', () => {
   const H = DUMMY_BASE_HEALTH
   const fresh = newDummy()
   equal(fresh.level, 1)
-  equal(fresh.hits, 0)
   equal(fresh.last, null)
-  same(averageDamage(fresh), 0, 0)
-  const once = hitDummy(fresh, hitOf(H)) // 레벨 1 의 체력만큼
+  const first = hitOf(H) // 레벨 1 의 체력만큼
+  const once = hitDummy(fresh, first)
   equal(once.level, 2)
-  equal(once.hits, 1)
-  nearly(once.totalDamage, H, 1e-15, '누적')
+  equal(once.last, first, '마지막 타')
   const twice = hitDummy(once, hitOf(50, 1))
-  equal(twice.hits, 2)
-  nearly(twice.totalDamage, H + 50, 1e-15, '누적')
   assert(twice.last !== null && twice.last.crits === 1, '마지막이 치명타 1번')
-  nearly(averageDamage(twice), (H + 50) / 2, 1e-15, '평균')
   equal(fresh.level, 1) // 입력은 바뀌지 않음
-  equal(once.hits, 1)
+  equal(fresh.last, null)
+  equal(once.last, first)
 })
+
+check(
+  'dummy: 타수·누적 피해·평균 피해는 따로 기록하지 않는다 (레벨, 입힌 피해, 마지막 타뿐)',
+  () => {
+    const keys = (o: object) => Object.keys(o).sort().join()
+    equal(keys(newDummy()), 'last,level,taken', '더미1')
+    equal(keys(hitDummy(newDummy(), hitOf(5))), 'last,level,taken', '더미1 을 친 뒤')
+    equal(keys(newDummy2()), 'last,level,taken', '더미2')
+    equal(keys(hitDummy2(newDummy2(), hitOf(5))), 'last,level,taken', '더미2 를 친 뒤')
+  },
+)
 
 // ---- 더미2 (체력이 레벨마다 일정하게 늘고, 레벨이 큰 수) ----
 // 체력 증가량은 손으로 조정하는 값이라, 검사는 상수에서 기댓값을 계산한다
@@ -2714,20 +2720,16 @@ check(
 check('dummy2: 상태 갱신', () => {
   const fresh = newDummy2()
   same(fresh.level, 1, 0)
-  equal(fresh.hits, 0)
   equal(fresh.last, null)
-  same(averageDamage(fresh), 0, 0)
-  const once = hitDummy2(fresh, hitOf(100))
+  const first = hitOf(100)
+  const once = hitDummy2(fresh, first)
   same(once.level, 2, 0)
-  equal(once.hits, 1)
-  nearly(once.totalDamage, 100, 1e-15, '누적 100')
+  equal(once.last, first, '마지막 타')
   const twice = hitDummy2(once, hitOf(50, 1))
-  equal(twice.hits, 2)
-  nearly(twice.totalDamage, 150, 1e-15, '누적 150')
   assert(twice.last !== null && twice.last.crits === 1, '마지막이 치명타 1번')
-  nearly(averageDamage(twice), 75, 1e-15, '평균')
   same(fresh.level, 1, 0) // 입력은 바뀌지 않음
-  equal(once.hits, 1)
+  equal(fresh.last, null)
+  equal(once.last, first)
 })
 
 // ---- 강화 연출 ----
@@ -2870,7 +2872,7 @@ check('reward: 더미1 — 체력을 다 깎아 레벨이 오를 때 보상, 못
   // hitDummy 와 같은 더미 상태
   const plain = hitDummy(fresh, hitOf(H))
   equal(clear.dummy.level, plain.level)
-  equal(clear.dummy.hits, plain.hits)
+  equal(JSON.stringify(clear.dummy.last), JSON.stringify(plain.last), '같은 마지막 타')
   equal(fresh.level, 1, '입력은 바뀌지 않음')
 })
 
@@ -2897,28 +2899,34 @@ check('reward: 현재 설정의 보상은 한 타가 한 레벨을 깰 때 양�
   assert(compare(two.reward, ZERO) > 0 && !isLimit(two.reward), '더미2')
 })
 
-// ---- 맞은 번쩍임: 화면이 열린 뒤에 타수가 늘 때만 일어난다 (저장된 더미를 불러올 때는 없음) ----
-check('flash: 타수가 늘 때마다 번쩍임 횟수가 한 번 오른다', () => {
-  equal(flashesAfter(0, 0, 1), 1, '첫 타')
-  equal(flashesAfter(1, 1, 2), 2, '다음 타')
-  equal(flashesAfter(7, 3, 4), 8, '이미 타수가 있던 더미의 다음 타')
+// ---- 맞은 번쩍임: 화면이 열린 뒤에 새 타가 들어올 때만 일어난다 (저장된 더미를 불러올 때는 없음) ----
+check('flash: 새 타가 들어올 때마다 번쩍임 횟수가 한 번 오른다', () => {
+  const a = hitOf(5)
+  const b = hitOf(5) // 같은 값이어도 다른 타
+  equal(flashesAfter(0, null, a), 1, '첫 타')
+  equal(flashesAfter(1, a, b), 2, '다음 타')
+  equal(flashesAfter(7, a, b), 8, '이미 타가 있던 더미의 다음 타')
 })
 
-check('flash: 타수가 그대로이거나 줄면(더미 초기화) 오르지 않는다', () => {
-  equal(flashesAfter(0, 5, 5), 0, '그대로: 불러온 직후')
-  equal(flashesAfter(3, 5, 5), 3, '그대로')
-  equal(flashesAfter(3, 5, 0), 3, '더미 초기화')
+check('flash: 마지막 타가 그대로이거나 없어지면(더미 초기화) 오르지 않는다', () => {
+  const a = hitOf(5)
+  equal(flashesAfter(0, a, a), 0, '그대로: 불러온 직후')
+  equal(flashesAfter(3, a, a), 3, '그대로')
+  equal(flashesAfter(3, a, null), 3, '더미 초기화')
+  equal(flashesAfter(0, null, null), 0, '둘 다 없음')
 })
 
 check('flash: 불러온 더미는 번쩍임 0 에서 시작해 첫 타부터 일어난다', () => {
-  // 타수 12 인 저장된 더미를 열었다: 열린 순간의 번쩍임 횟수는 0 (그리지 않음)
+  // 마지막 타가 있는 저장된 더미를 열었다: 열린 순간의 번쩍임 횟수는 0 (그리지 않음)
+  const loaded = hitOf(12)
   let flashes = 0
-  equal(flashesAfter(flashes, 12, 12), 0, '열린 직후 같은 타수가 다시 들어와도')
-  flashes = flashesAfter(flashes, 12, 13)
+  equal(flashesAfter(flashes, loaded, loaded), 0, '열린 직후 같은 타가 다시 들어와도')
+  const next = hitOf(13)
+  flashes = flashesAfter(flashes, loaded, next)
   equal(flashes, 1, '첫 타')
-  // 초기화 뒤 다시 치기 시작해도 일어난다 (예전 타수를 넘어야만 일어나지 않는다)
-  flashes = flashesAfter(flashes, 13, 0)
-  flashes = flashesAfter(flashes, 0, 1)
+  // 초기화 뒤 다시 치기 시작해도 일어난다
+  flashes = flashesAfter(flashes, next, null)
+  flashes = flashesAfter(flashes, null, hitOf(1))
   equal(flashes, 2, '초기화 뒤 첫 타')
 })
 
@@ -3017,17 +3025,26 @@ check('save: 큰 수가 틀렸으면 null (음수 재화, 지수 범위, 정수�
   )
 })
 
+check('save: 타수·누적 피해는 저장하지 않고, 예전에 저장된 그 값들이 남아 있어도 읽힌다', () => {
+  const saved = JSON.parse(serializeGame(playedGame())) as SavedShape
+  equal('hits' in saved.dummy || 'totalDamage' in saved.dummy, false, '더미1')
+  equal('hits' in (saved.dummy2 ?? {}) || 'totalDamage' in (saved.dummy2 ?? {}), false, '더미2')
+  const withOld = tampered((s) => {
+    s.dummy.hits = 5
+    s.dummy.totalDamage = { mantissa: 1, exponent: 0 }
+  })
+  equal(parseGame(withOld) !== null, true, '남은 값은 무시하고 읽음')
+})
+
 check('save: 큰 수는 읽을 때 정규화 규칙에 맞게 다시 맞춘다', () => {
   const loaded = parseGame(tampered((s) => (s.balance = { mantissa: 5000, exponent: 1 })))
   assert(loaded !== null, '읽혀야 함')
   same(loaded.balance, 5, 2, '5000 × 1000^1')
 })
 
-check('save: 더미 값이 틀렸으면 null (레벨 1 미만, 소수, 타수, 마지막 타)', () => {
+check('save: 더미 값이 틀렸으면 null (레벨 1 미만, 소수, 마지막 타)', () => {
   equal(parseGame(tampered((s) => (s.dummy.level = 0))), null, '더미1 레벨 0')
   equal(parseGame(tampered((s) => (s.dummy.level = 2.5))), null, '더미1 레벨 소수')
-  equal(parseGame(tampered((s) => (s.dummy.hits = -1))), null, '타수 음수')
-  equal(parseGame(tampered((s) => (s.dummy.hits = 0.5))), null, '타수 소수')
   equal(
     parseGame(tampered((s) => (s.dummy2 = { ...s.dummy2, level: { mantissa: 0, exponent: 0 } }))),
     null,
