@@ -57,3 +57,12 @@ export function trailAfterChange(
 ): number {
   return levelChanged || fraction > previous ? 1 : trail
 }
+
+/**
+ * 맞은 번쩍임 횟수. 타수가 `previous` 에서 `hits` 로 바뀐 뒤의 횟수를 돌려준다. 타수가 늘 때만 한 번 오르고,
+ * 그대로거나 줄면(더미 초기화) 그대로다. 번쩍임은 횟수가 0 보다 클 때만 그리고 횟수가 오를 때마다 처음부터 다시 시작하는데,
+ * 화면이 열릴 때는 횟수가 0 에서 시작해서 저장된 더미(타수가 이미 있음)를 불러와도 번쩍이지 않는다.
+ */
+export function flashesAfter(flashes: number, previous: number, hits: number): number {
+  return hits > previous ? flashes + 1 : flashes
+}

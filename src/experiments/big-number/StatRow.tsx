@@ -12,7 +12,7 @@ import BigText from '@/experiments/big-number/BigText'
 import { isHoldBroken, nextRepeatDelay } from '@/experiments/big-number/holdRepeat'
 import { tierInfo, tierOf } from '@/experiments/big-number/tiers'
 import { levelCap, previewPurchase, segmentOf } from '@/experiments/big-number/upgrade'
-import { fxAfter, type Fx } from '@/experiments/big-number/upgradeFx'
+import { fxAfter, startFx, type Fx } from '@/experiments/big-number/upgradeFx'
 import styles from './BigNumber.module.css'
 
 interface Props {
@@ -22,11 +22,13 @@ interface Props {
   /** 위쪽에서 고른 강화 배율. 강화 버튼이 이만큼 올리고, 비용 미리보기도 이 배율로 보여 준다 */
   amount: number
   /** amount 단계 강화를 시도한다. 구매가 되면 true, 안 되면 false(재화 부족·최대 레벨 등) */
+  /** 이 칸이 화면이 열린 뒤에 나타났는가. 열 때 불러온 게임에 이미 있던 칸이면 false (나타나는 연출을 하지 않는다) */
+  appearing: boolean
   onBuy(amount: number): boolean
 }
 
 /** 스탯 한 줄: 이름, 레벨, 강화 버튼(고른 배율만큼 올리고, 누르고 있으면 반복), 그 배율의 비용 */
-export default function StatRow({ stat, level, balance, amount, onBuy }: Props) {
+export default function StatRow({ stat, level, balance, amount, appearing, onBuy }: Props) {
   const timer = useRef<number | null>(null)
   const stop = useCallback(() => {
     if (timer.current !== null) {
@@ -43,9 +45,10 @@ export default function StatRow({ stat, level, balance, amount, onBuy }: Props) 
   // 강화 연출: 레벨이 오르면 칸이 잠깐 밝아졌다 돌아오고, 티어(구간) 끝이나 최대 레벨에 닿는 순간에는 완전히 하얘졌다 돌아온다(시간은 2배).
   // 레벨이 바뀐 것을 렌더 중에 알아채서(이전 레벨을 상태로 들고 있다가 비교) 연출 횟수를 올린다. 횟수는 오버레이의 key 가 되어 연출을 다시 시작한다
   const [prevLevel, setPrevLevel] = useState(level)
-  // 다른 스탯 대신 나오는 칸(`replaces`)은 대상을 모두 올린 순간에 처음 그려지므로, 나타나면서 최대 레벨 연출을 한 번 보여 준다
+  // 다른 스탯 대신 나오는 칸(`replaces`)은 대상을 모두 올린 순간에 처음 그려지므로, 나타나면서 최대 레벨 연출을 한 번 보여 준다.
+  // 저장된 게임을 열 때부터 있던 칸은 연출 없이 시작한다(`appearing` 이 false)
   const revealed = stat.tiers === undefined && stat.replaces !== undefined
-  const [fx, setFx] = useState<Fx>({ flash: revealed ? 1 : 0, full: revealed })
+  const [fx, setFx] = useState<Fx>(() => startFx(revealed, appearing))
   if (level !== prevLevel) {
     setPrevLevel(level)
     setFx(fxAfter(fx, prevLevel, level, segmentOf(stat, prevLevel).end))

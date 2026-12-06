@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react'
-import { ZERO, add, type Big } from '@/experiments/big-number/bigNumber'
+import { useEffect, useRef, useState } from 'react'
+import { add } from '@/experiments/big-number/bigNumber'
+import { createAutosave } from '@/experiments/big-number/autosave'
 import AmountPicker from '@/experiments/big-number/AmountPicker'
 import BigText from '@/experiments/big-number/BigText'
 import CombatPower from '@/experiments/big-number/CombatPower'
@@ -11,51 +12,52 @@ import {
 } from '@/experiments/big-number/combat'
 import { DEFAULT_AMOUNT, STATS, type Amount } from '@/experiments/big-number/config'
 import DummyPanel from '@/experiments/big-number/DummyPanel'
+import { newGame, type Game } from '@/experiments/big-number/game'
 import {
   averageDamage,
   dummyHealth,
   hitDummyWithReward,
   newDummy,
-  type Dummy,
 } from '@/experiments/big-number/dummy'
-import {
-  dummy2Health,
-  hitDummy2WithReward,
-  newDummy2,
-  type Dummy2,
-} from '@/experiments/big-number/dummy2'
+import { dummy2Health, hitDummy2WithReward, newDummy2 } from '@/experiments/big-number/dummy2'
+import { loadGame } from '@/experiments/big-number/save'
 import StatRow from '@/experiments/big-number/StatRow'
+import { browserStorage } from '@/experiments/big-number/storage'
 import { planPurchase, visibleStats } from '@/experiments/big-number/upgrade'
 import Wallet from '@/experiments/big-number/Wallet'
 import styles from './BigNumber.module.css'
 
-interface Game {
-  balance: Big
-  /** STATS 와 같은 순서의 현재 레벨 */
-  levels: number[]
-  dummy: Dummy
-  /** 체력이 레벨당 +10 으로 늘고 레벨이 큰 수인 두 번째 더미 */
-  dummy2: Dummy2
-}
-
-const START: Game = {
-  balance: ZERO,
-  levels: STATS.map(() => 0),
-  dummy: newDummy(),
-  dummy2: newDummy2(),
-}
-
 export default function BigNumberExperiment() {
-  const [game, setGame] = useState<Game>(START)
+  // 재화·스탯 레벨·더미 현황은 이 브라우저에 저장된다. 저장된 것이 없거나 망가졌으면 새 게임으로 시작한다
+  const [initial] = useState<Game>(() => loadGame(browserStorage()) ?? newGame())
+  const [game, setGame] = useState<Game>(initial)
   // 롱터치 반복처럼 렌더보다 먼저 이어서 일어나는 구매가 최신 상태를 보도록, 같은 값을 ref 에도 둔다.
   // ref 는 이벤트 핸들러 안에서만 읽고 쓴다.
-  const latest = useRef<Game>(START)
+  const latest = useRef<Game>(initial)
   // 강화 버튼이 한 번에 올리는 단계 수. 게임 상태가 아니라 설정이라 [초기화]로 바뀌지 않는다
   const [amount, setAmount] = useState<Amount>(DEFAULT_AMOUNT)
+
+  // 저장은 바뀔 때마다 쓰지 않고 처음 바뀐 뒤 0.5초마다 한 번 쓴다(강화를 꾹 누르거나 빠르게 칠 때 너무 자주 쓰지 않게).
+  // 탭을 닫거나 숨길 때와 화면에서 사라질 때는 아직 안 쓴 것을 바로 쓴다
+  const [autosave] = useState(() => createAutosave(browserStorage()))
+  useEffect(() => {
+    const flush = () => autosave.flush()
+    const flushWhenHidden = () => {
+      if (document.visibilityState === 'hidden') autosave.flush()
+    }
+    window.addEventListener('pagehide', flush)
+    document.addEventListener('visibilitychange', flushWhenHidden)
+    return () => {
+      window.removeEventListener('pagehide', flush)
+      document.removeEventListener('visibilitychange', flushWhenHidden)
+      autosave.flush()
+    }
+  }, [autosave])
 
   function commit(next: Game) {
     latest.current = next
     setGame(next)
+    autosave.request(next)
   }
 
   /** statIndex 번 스탯을 amount 단계 올린다. 구매가 되면 true */
@@ -122,12 +124,23 @@ export default function BigNumberExperiment() {
                 level={game.levels[i]}
                 balance={game.balance}
                 amount={amount}
+                // 열 때 불러온 게임 그대로면(아직 아무것도 안 바뀜) 지금 보이는 칸은 이미 있던 것이라 나타나는 연출을 하지 않는다.
+                // 무언가 바뀐 뒤에 새로 나오는 칸(대상을 모두 올린 순간, 초기화 뒤 다시 나올 때)은 연출을 한다
+                appearing={game !== initial}
                 onBuy={(count) => buy(i, count)}
               />
             ))}
           </ul>
           <div>
-            <button type="button" className={styles.button} onClick={() => commit(START)}>
+            <button
+              type="button"
+              className={styles.button}
+              onClick={() => {
+                const fresh = newGame()
+                commit(fresh)
+                autosave.saveNow(fresh) // 초기화는 기다리지 않고 바로 저장한다
+              }}
+            >
               초기화
             </button>
           </div>

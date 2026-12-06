@@ -14,3 +14,12 @@ export function fxAfter(fx: Fx, prevLevel: number, level: number, cap: number): 
   if (!(level > prevLevel)) return fx
   return { flash: fx.flash + 1, full: level >= cap && prevLevel < cap }
 }
+
+/**
+ * 칸이 처음 그려질 때의 연출 상태. 다른 스탯 대신 나오는 칸(`revealed`)은 대상을 모두 올린 순간에 처음 그려지므로
+ * 나타나면서 최대 레벨 연출(하얗게)을 한 번 보여 준다. 다만 저장된 게임을 열 때부터 있던 칸은(`appearing` 이 false)
+ * 열 때마다 번쩍이지 않게 연출 없이 시작한다. 나머지 칸은 늘 연출 없이 시작한다.
+ */
+export function startFx(revealed: boolean, appearing: boolean): Fx {
+  return revealed && appearing ? { flash: 1, full: true } : { flash: 0, full: false }
+}

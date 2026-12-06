@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import {
   ZERO,
   compare,
@@ -9,6 +9,7 @@ import {
 } from '@/experiments/big-number/bigNumber'
 import BigText from '@/experiments/big-number/BigText'
 import type { Hit } from '@/experiments/big-number/combat'
+import { flashesAfter } from '@/experiments/big-number/gauge'
 import { useAutoHit } from '@/experiments/big-number/useAutoHit'
 import { useHealthTrail } from '@/experiments/big-number/useHealthTrail'
 import styles from './BigNumber.module.css'
@@ -60,6 +61,15 @@ export default function DummyPanel({
   const fraction = Math.min(1, Math.max(0, toNumber(divide(remaining, health))))
   const trail = useHealthTrail(fraction, levelKey)
 
+  // 맞은 번쩍임: 이 화면이 열린 뒤에 타수가 늘 때만 일어난다. 저장된 더미를 불러와 타수가 이미 있어도(처음 그릴 때는 횟수 0) 번쩍이지 않는다.
+  // 타수가 바뀐 것을 렌더 중에 알아채서(이전 타수를 상태로 들고 비교) 횟수를 올린다. 횟수는 번쩍임의 key 가 되어 타마다 연출을 처음부터 다시 시작한다
+  const [prevHits, setPrevHits] = useState(hits)
+  const [flashes, setFlashes] = useState(0)
+  if (hits !== prevHits) {
+    setPrevHits(hits)
+    setFlashes(flashesAfter(flashes, prevHits, hits))
+  }
+
   return (
     <section className={`${styles.panel} ${styles.dummy}`} aria-label={title}>
       <h2 className={styles.panelTitle}>{title}</h2>
@@ -91,11 +101,11 @@ export default function DummyPanel({
           data-testid={`${testId}-gauge`}
           style={{ width: `${gauge * 100}%` }}
         />
-        {hits > 0 && (
-          // 한 타를 칠 때마다 게이지보다 약간 밝은 색이 영역을 덮었다가 0.5초에 걸쳐 투명해진다. 타수가 key 라서 타마다 연출이 처음부터 다시 시작한다.
+        {flashes > 0 && hits > 0 && (
+          // 한 타를 칠 때마다 게이지보다 약간 밝은 색이 영역을 덮었다가 0.5초에 걸쳐 투명해진다. 번쩍임 횟수가 key 라서 타마다 연출이 처음부터 다시 시작한다.
           // 공격이 빨라 연출이 덜 사라진 채 다시 시작하면 밝은 덮개가 거의 그대로 남아서, 게이지가 번쩍이는 느낌이 줄어든다
           <div
-            key={hits}
+            key={flashes}
             className={styles.hitFlash}
             data-testid={`${testId}-flash`}
             aria-hidden="true"
