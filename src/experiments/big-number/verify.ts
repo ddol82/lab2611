@@ -109,6 +109,10 @@ import {
   trailAfterChange,
 } from './gauge.ts'
 import { fxAfter, type Fx } from './upgradeFx.ts'
+import { newGame, type Game } from './game.ts'
+import { AUTOSAVE_DELAY_MS, createAutosave, type Timers } from './autosave.ts'
+import { SAVE_KEY, loadGame, parseGame, saveGame, serializeGame } from './save.ts'
+import type { GameStorage } from './storage.ts'
 import { MAX_EXPONENT, UNIT_LETTERS, unitIndex, unitName } from './units.ts'
 
 const results: { name: string; error?: string }[] = []
@@ -2879,6 +2883,271 @@ check('reward: 현재 설정의 보상은 한 타가 한 레벨을 깰 때 양�
   assert(compare(one.reward, ZERO) > 0 && !isLimit(one.reward), '더미1')
   const two = hitDummy2WithReward(newDummy2(), hitOf(100))
   assert(compare(two.reward, ZERO) > 0 && !isLimit(two.reward), '더미2')
+})
+
+// ---- 저장: 재화, 스탯 레벨, 더미 현황을 이 브라우저에 남긴다 ----
+/** 몇 번 친 뒤의 게임: 재화가 있고, 스탯 레벨이 다 다르고, 두 더미가 레벨이 오르고 치명타 기록까지 있다 */
+function playedGame(): Game {
+  const first = hitDummyWithReward(newDummy(), hitOf(30, 1))
+  const second = hitDummyWithReward(first.dummy, hitOf(5e6))
+  const third = hitDummy2WithReward(newDummy2(), hitOf(4e9, 2))
+  return {
+    balance: fromParts(123.456, 3),
+    levels: STATS.map((stat, i) => Math.min(i + 3, levelCap(stat))),
+    dummy: second.dummy,
+    dummy2: third.dummy,
+  }
+}
+
+function memoryStorage(initial: Record<string, string> = {}, broken = false): GameStorage {
+  const data = { ...initial }
+  return {
+    getItem: (key) => {
+      if (broken) throw new Error('저장소를 읽을 수 없음')
+      return data[key] ?? null
+    },
+    setItem: (key, value) => {
+      if (broken) throw new Error('저장소가 가득 참')
+      data[key] = value
+    },
+  }
+}
+
+/** 저장된 JSON 의 모양. 검사에서 값을 마음대로 망가뜨릴 수 있게 값 칸은 unknown 으로 둔다 */
+interface SavedShape {
+  version: unknown
+  balance: unknown
+  levels: unknown[]
+  dummy: Record<string, unknown>
+  dummy2?: Record<string, unknown>
+}
+
+/** 저장한 글자를 객체로 풀어 한 곳을 고쳐 다시 글자로 만든다. 망가진 저장값을 만드는 데 쓴다 */
+function tampered(change: (saved: SavedShape) => void): string {
+  const saved = JSON.parse(serializeGame(playedGame())) as SavedShape
+  change(saved)
+  return JSON.stringify(saved)
+}
+
+check('save: 저장했다가 읽으면 같은 게임 (재화·스탯·두 더미의 모든 값, 마지막 타까지)', () => {
+  const game = playedGame()
+  assert(game.dummy.level > 1 && game.dummy.last !== null, '검사용 게임에 진행이 있어야 함')
+  const loaded = parseGame(serializeGame(game))
+  assert(loaded !== null, '읽혀야 함')
+  equal(JSON.stringify(loaded), JSON.stringify(game), '게임')
+  equal(JSON.stringify(parseGame(serializeGame(newGame()))), JSON.stringify(newGame()), '새 게임')
+})
+
+check('save: 없거나 망가진 저장값은 null (새로 시작)', () => {
+  for (const raw of [null, '', 'not json', '[]', '{}', 'null', '3']) {
+    equal(parseGame(raw), null, `${raw}`)
+  }
+  equal(parseGame(tampered((s) => (s.version = 999))), null, '모르는 버전')
+  equal(parseGame(tampered((s) => delete s.dummy2)), null, '더미2 없음')
+  equal(parseGame(tampered((s) => (s.balance = 'a lot'))), null, '재화가 글자')
+})
+
+check('save: 스탯 레벨이 틀렸으면 null (개수, 음수, 소수, 최대 레벨 초과)', () => {
+  equal(parseGame(tampered((s) => s.levels.pop())), null, '개수가 모자람')
+  equal(parseGame(tampered((s) => s.levels.push(1))), null, '개수가 넘침')
+  equal(parseGame(tampered((s) => (s.levels[0] = -1))), null, '음수')
+  equal(parseGame(tampered((s) => (s.levels[0] = 1.5))), null, '소수')
+  equal(parseGame(tampered((s) => (s.levels[0] = null))), null, '숫자가 아님')
+  equal(parseGame(tampered((s) => (s.levels[0] = levelCap(STATS[0]) + 1))), null, '최대 레벨 초과')
+})
+
+check('save: 큰 수가 틀렸으면 null (음수 재화, 지수 범위, 정수가 아닌 지수)', () => {
+  equal(parseGame(tampered((s) => (s.balance = { mantissa: -1, exponent: 0 }))), null, '음수 재화')
+  equal(
+    parseGame(tampered((s) => (s.balance = { mantissa: 1, exponent: MAX_EXPONENT + 1 }))),
+    null,
+    '지수가 큼',
+  )
+  equal(
+    parseGame(tampered((s) => (s.balance = { mantissa: 1, exponent: 1.5 }))),
+    null,
+    '지수가 소수',
+  )
+  equal(
+    parseGame(tampered((s) => (s.balance = { mantissa: null, exponent: 1 }))),
+    null,
+    '가수가 null',
+  )
+  equal(
+    parseGame(tampered((s) => (s.dummy.taken = { mantissa: -5, exponent: 0 }))),
+    null,
+    '음수 입힌 피해',
+  )
+})
+
+check('save: 큰 수는 읽을 때 정규화 규칙에 맞게 다시 맞춘다', () => {
+  const loaded = parseGame(tampered((s) => (s.balance = { mantissa: 5000, exponent: 1 })))
+  assert(loaded !== null, '읽혀야 함')
+  same(loaded.balance, 5, 2, '5000 × 1000^1')
+})
+
+check('save: 더미 값이 틀렸으면 null (레벨 1 미만, 소수, 타수, 마지막 타)', () => {
+  equal(parseGame(tampered((s) => (s.dummy.level = 0))), null, '더미1 레벨 0')
+  equal(parseGame(tampered((s) => (s.dummy.level = 2.5))), null, '더미1 레벨 소수')
+  equal(parseGame(tampered((s) => (s.dummy.hits = -1))), null, '타수 음수')
+  equal(parseGame(tampered((s) => (s.dummy.hits = 0.5))), null, '타수 소수')
+  equal(
+    parseGame(tampered((s) => (s.dummy2 = { ...s.dummy2, level: { mantissa: 0, exponent: 0 } }))),
+    null,
+    '더미2 레벨 0',
+  )
+  equal(parseGame(tampered((s) => (s.dummy.last = { damage: 'x', crits: 0 }))), null, '마지막 타')
+  equal(
+    parseGame(
+      tampered((s) => (s.dummy.last = { damage: { mantissa: 1, exponent: 0 }, crits: -1 })),
+    ),
+    null,
+    '치명타 횟수 음수',
+  )
+  equal(parseGame(tampered((s) => (s.dummy.last = null))) !== null, true, '마지막 타 없음은 정상')
+})
+
+check('save: 저장소에 남기고 불러온다. 없거나 막힌 저장소에서도 던지지 않음', () => {
+  const storage = memoryStorage()
+  equal(loadGame(storage), null, '비어 있음')
+  const game = playedGame()
+  saveGame(storage, game)
+  equal(JSON.stringify(loadGame(storage)), JSON.stringify(game), '저장 뒤 읽기')
+  equal(storage.getItem(SAVE_KEY) !== null, true, '정해진 키에 저장')
+  saveGame(storage, newGame()) // 덮어쓴다
+  equal(JSON.stringify(loadGame(storage)), JSON.stringify(newGame()), '덮어쓴 뒤 읽기')
+  const broken = memoryStorage({}, true)
+  equal(loadGame(broken), null, '읽기가 막힘')
+  saveGame(broken, game) // 던지면 검사 실패
+  equal(loadGame(null), null, '저장소가 없는 환경')
+  saveGame(null, game)
+  equal(loadGame(memoryStorage({ [SAVE_KEY]: 'garbage' })), null, '망가진 저장값')
+})
+
+// ---- 자동 저장: 바뀔 때마다 쓰지 않고, 처음 바뀐 뒤 AUTOSAVE_DELAY_MS 가 지나면 한 번 쓴다 ----
+/** 검사용 가짜 시계: advance 로 시간을 흘리면 그 사이에 올 예약을 시간순으로 실행한다 */
+function fakeClock() {
+  let now = 0
+  let nextId = 1
+  const jobs = new Map<number, { at: number; run: () => void }>()
+  const timers: Timers = {
+    set: (run, ms) => {
+      const id = nextId++
+      jobs.set(id, { at: now + ms, run })
+      return id
+    },
+    clear: (id) => {
+      jobs.delete(id as number)
+    },
+  }
+  function advance(ms: number) {
+    const end = now + ms
+    for (;;) {
+      const due = [...jobs.entries()]
+        .filter(([, job]) => job.at <= end)
+        .sort((a, b) => a[1].at - b[1].at)[0]
+      if (due === undefined) break
+      jobs.delete(due[0])
+      now = due[1].at
+      due[1].run()
+    }
+    now = end
+  }
+  return { timers, advance, pending: () => jobs.size }
+}
+
+/** 쓰기를 세고 마지막으로 쓴 글자를 기억하는 저장소 */
+function countingStorage() {
+  const state = { writes: 0, last: null as string | null }
+  const storage: GameStorage = {
+    getItem: () => state.last,
+    setItem: (_key, value) => {
+      state.writes += 1
+      state.last = value
+    },
+  }
+  return { storage, state }
+}
+
+/** 재화만 다른 게임들 */
+const gameWith = (m: number): Game => ({ ...newGame(), balance: fromNumber(m) })
+const balanceSaved = (last: string | null) => parseGame(last)?.balance.mantissa
+
+check('autosave: 바뀐 직후에는 쓰지 않고, 기다린 시간이 지나면 가장 최근 값을 한 번 쓴다', () => {
+  const clock = fakeClock()
+  const { storage, state } = countingStorage()
+  const autosave = createAutosave(storage, AUTOSAVE_DELAY_MS, clock.timers)
+  equal(AUTOSAVE_DELAY_MS, 500, '기다리는 시간')
+  autosave.request(gameWith(1))
+  autosave.request(gameWith(2))
+  autosave.request(gameWith(3))
+  equal(state.writes, 0, '바로는 안 씀')
+  clock.advance(AUTOSAVE_DELAY_MS - 1)
+  equal(state.writes, 0, '시간이 차기 직전')
+  clock.advance(1)
+  equal(state.writes, 1, '한 번만 씀')
+  equal(balanceSaved(state.last), 3, '가장 최근 값')
+  clock.advance(5000)
+  equal(state.writes, 1, '더 바뀌지 않으면 더 쓰지 않음')
+})
+
+check('autosave: 계속 이어지는 변경에도 기다린 시간마다 쓴다 (미루기만 하지 않음)', () => {
+  const clock = fakeClock()
+  const { storage, state } = countingStorage()
+  const autosave = createAutosave(storage, AUTOSAVE_DELAY_MS, clock.timers)
+  // 100ms 마다 3초 동안 바뀐다 (강화를 꾹 누르거나 빠르게 치는 경우)
+  for (let i = 1; i <= 30; i++) {
+    autosave.request(gameWith(i))
+    clock.advance(100)
+  }
+  assert(state.writes >= 5 && state.writes <= 6, `3초에 5~6번 써야 하는데 ${state.writes}번`)
+  assert(Number(balanceSaved(state.last)) >= 25, '마지막에 가까운 값까지 저장됨')
+})
+
+check('autosave: flush 는 아직 안 쓴 값을 바로 쓰고 예약을 지운다', () => {
+  const clock = fakeClock()
+  const { storage, state } = countingStorage()
+  const autosave = createAutosave(storage, AUTOSAVE_DELAY_MS, clock.timers)
+  autosave.request(gameWith(7))
+  autosave.flush()
+  equal(state.writes, 1, '바로 씀')
+  equal(balanceSaved(state.last), 7, '값')
+  equal(clock.pending(), 0, '예약이 지워짐')
+  clock.advance(5000)
+  equal(state.writes, 1, '예약된 쓰기가 다시 일어나지 않음')
+  autosave.flush()
+  equal(state.writes, 1, '쓸 것이 없으면 쓰지 않음')
+})
+
+check('autosave: saveNow 는 기다리지 않고 바로 쓴다 (초기화처럼 한 번에 끝나는 동작)', () => {
+  const clock = fakeClock()
+  const { storage, state } = countingStorage()
+  const autosave = createAutosave(storage, AUTOSAVE_DELAY_MS, clock.timers)
+  autosave.request(gameWith(5)) // 아직 안 쓴 값이 있어도
+  autosave.saveNow(gameWith(0))
+  equal(state.writes, 1, '한 번')
+  equal(balanceSaved(state.last), 0, '새로 준 값이 남음')
+  clock.advance(5000)
+  equal(state.writes, 1, '예전 값이 뒤늦게 덮어쓰지 않음')
+})
+
+check('autosave: 쓴 뒤에 바뀌면 새로 기다린다. 저장소가 막혀도 던지지 않음', () => {
+  const clock = fakeClock()
+  const { storage, state } = countingStorage()
+  const autosave = createAutosave(storage, AUTOSAVE_DELAY_MS, clock.timers)
+  autosave.request(gameWith(1))
+  clock.advance(AUTOSAVE_DELAY_MS)
+  autosave.request(gameWith(2))
+  clock.advance(AUTOSAVE_DELAY_MS - 1)
+  equal(state.writes, 1, '새 기다림 중')
+  clock.advance(1)
+  equal(state.writes, 2, '새 기다림이 끝남')
+  equal(balanceSaved(state.last), 2, '값')
+  const broken = createAutosave(memoryStorage({}, true), AUTOSAVE_DELAY_MS, clock.timers)
+  broken.request(gameWith(1))
+  clock.advance(AUTOSAVE_DELAY_MS) // 던지면 검사 실패
+  broken.flush()
+  createAutosave(null, AUTOSAVE_DELAY_MS, clock.timers).saveNow(gameWith(1))
 })
 
 report()
