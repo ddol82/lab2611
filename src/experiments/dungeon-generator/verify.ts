@@ -40,6 +40,7 @@ import {
   VIEW_CELLS,
   WALL,
   entryOffset,
+  exitBox,
   ringBoxes,
   roomDoors,
   roomGridSize,
@@ -1433,6 +1434,19 @@ const OPPOSITE: Record<Side, Side> = { N: 'S', E: 'W', S: 'N', W: 'E' }
 const STEP: Record<Side, [number, number]> = { N: [-1, 0], E: [0, 1], S: [1, 0], W: [0, -1] }
 const walkDungeons = SAMPLE.map((seed) => generateDungeon(seed))
 
+check('roomView: exitBox — 출구 방 가운데의 2×2 칸, 다른 방에는 없음', () => {
+  const d = merged()
+  const exit = d.rooms.find((room) => room.kind === 'end')!
+  equal(
+    JSON.stringify(exitBox(exit)),
+    JSON.stringify({ x: 3, y: 3, width: 2, height: 2 }),
+    '출구 방',
+  )
+  for (const room of d.rooms) {
+    if (room.kind !== 'end') equal(exitBox(room), null, `${room.kind} 방`)
+  }
+})
+
 check('roomView: 1×1 방은 8칸, 큰 방은 16칸 격자', () => {
   const d = merged()
   equal(PREVIEW_CELLS, 8, '화면에 보이는 칸')
@@ -1682,43 +1696,13 @@ check('exploration: teleportTo — 방문한 방의 칸으로만 옮겨 가고 �
   equal(teleportTo(d, adjacent, { row: 7, col: 3 }), adjacent, '인접한 방은 그대로')
 })
 
-check('exploration: isDeadEnd — 보이는 문이 모두 들어가 본 방으로만 이어질 때 막다른 길', () => {
+check('exploration: isDeadEnd — 연결이 하나뿐인 방이 막다른 길 (입구 방 포함)', () => {
   const d = merged()
-  // 시작 직후: 입구방의 문 하나가 아직 안 가 본 방으로 이어짐
-  equal(isDeadEnd(d, startExploration(d)), false, '시작 직후')
-  // 입구방의 유일한 문이 이미 들어가 본 방으로 이어짐 (입구방으로 돌아온 경우)
-  equal(
-    isDeadEnd(
-      d,
-      exploration(
-        d,
-        [7, 4],
-        [
-          [7, 4],
-          [7, 3],
-        ],
-      ),
-    ),
-    true,
-    '돌아온 입구방',
-  )
-  // 길 중간: 앞쪽에 안 가 본 방이 있음
-  equal(
-    isDeadEnd(
-      d,
-      exploration(
-        d,
-        [7, 3],
-        [
-          [7, 4],
-          [7, 3],
-        ],
-      ),
-    ),
-    false,
-    '앞이 남은 방',
-  )
-  // 길 중간 방도 양쪽 이웃을 모두 가 봤다면 더 갈 곳이 없다
+  // 입구 방(7,4): 연결 하나. 입구 방은 제외하지 않는다
+  equal(isDeadEnd(d, startExploration(d)), true, '입구 방')
+  // 큰 방 (5,0): 연결이 여럿
+  equal(isDeadEnd(d, exploration(d, [5, 0], [[5, 0]])), false, '큰 방')
+  // 길 중간 방은 연결이 둘이라 이웃을 모두 가 봐도 막다른 길이 아님
   equal(
     isDeadEnd(
       d,
@@ -1732,50 +1716,74 @@ check('exploration: isDeadEnd — 보이는 문이 모두 들어가 본 방으�
         ],
       ),
     ),
-    true,
-    '양쪽 이웃을 모두 가 봄',
+    false,
+    '양쪽 이웃을 모두 가 본 길 중간 방',
   )
+  // 이벤트 방 (3,0): 연결 하나
+  equal(isDeadEnd(d, exploration(d, [3, 0], [[3, 0]])), true, '막다른 이벤트 방')
 })
 
-check(
-  'exploration: isDeadEnd — 숨겨진 비밀 통로는 문으로 치지 않고, 들어가 본 비밀방은 막다른 길',
-  () => {
-    const d = merged()
-    // (0,4) 방은 일반 이웃 (0,5) 와 숨은 비밀방 (0,3) 에 이어진다. 이웃을 가 봤다면 보이는 문은 막다른 길이다
-    equal(
-      isDeadEnd(
+check('exploration: isDeadEnd — 출구 방은 막다른 길로 치지 않는다', () => {
+  const d = merged()
+  const exit = d.rooms.find((room) => room.kind === 'end')!
+  equal(degreeOf(d, exit.id), 1, '기준 던전의 출구는 연결이 하나')
+  equal(isDeadEnd(d, exploration(d, [1, 7], [[1, 7]])), false, '출구 방')
+})
+
+check('exploration: isDeadEnd — 아직 안 가 본 비밀방으로 가는 숨은 통로는 세지 않는다', () => {
+  const d = merged()
+  // (0,4) 방은 일반 이웃 (0,5) 와 숨은 비밀방 (0,3) 에 이어진다. 비밀 통로가 숨겨져 있는 동안 보이는 문은 하나뿐이다
+  equal(
+    isDeadEnd(
+      d,
+      exploration(
         d,
-        exploration(
-          d,
+        [0, 4],
+        [
           [0, 4],
-          [
-            [0, 4],
-            [0, 5],
-          ],
-        ),
+          [0, 5],
+        ],
       ),
-      true,
-      '비밀 통로가 숨겨진 방',
-    )
-    equal(isDeadEnd(d, exploration(d, [0, 4], [[0, 4]])), false, '이웃을 아직 안 가 봄')
-    // 비밀방에 들어가 보면 그 방의 유일한 문은 들어가 본 방으로 이어진다
-    equal(
-      isDeadEnd(
+    ),
+    true,
+    '비밀 통로가 숨겨진 방',
+  )
+  // 판정은 이웃을 가 봤는지와 무관하다
+  equal(isDeadEnd(d, exploration(d, [0, 4], [[0, 4]])), true, '이웃을 아직 안 가 봄')
+  // 비밀방에 들어가 봤다면 그 통로도 보이는 길이라 문이 둘이 되어 막다른 길이 아니다
+  equal(
+    isDeadEnd(
+      d,
+      exploration(
         d,
-        exploration(
-          d,
+        [0, 4],
+        [
+          [0, 4],
+          [0, 5],
           [0, 3],
-          [
-            [0, 4],
-            [0, 3],
-          ],
-        ),
+        ],
       ),
-      true,
-      '비밀방 안',
-    )
-  },
-)
+    ),
+    false,
+    '비밀방을 가 본 뒤',
+  )
+  // 비밀방 자체는 연결이 하나
+  equal(
+    isDeadEnd(
+      d,
+      exploration(
+        d,
+        [0, 3],
+        [
+          [0, 4],
+          [0, 3],
+        ],
+      ),
+    ),
+    true,
+    '비밀방 안',
+  )
+})
 
 check('exploration: stepThrough — 현재 방의 문만 통하고 입력은 바뀌지 않음', () => {
   const d = merged()

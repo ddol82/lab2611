@@ -29,7 +29,12 @@ import {
   systemPrefersReducedMotion,
 } from '@/experiments/dungeon-generator/motionPreference'
 import { RANDOM_REVEAL_MS, revealSteps } from '@/experiments/dungeon-generator/randomReveal'
-import { moveDuration, planMove, type Via } from '@/experiments/dungeon-generator/roomTransition'
+import {
+  FADE_MS,
+  moveDuration,
+  planMove,
+  type Via,
+} from '@/experiments/dungeon-generator/roomTransition'
 import { isValidSeed, randomSeed, resolveSeedParam } from '@/experiments/dungeon-generator/seed'
 import type { Dungeon } from '@/experiments/dungeon-generator/types'
 import {
@@ -139,6 +144,33 @@ export default function DungeonGenerator() {
   }
 
   const apply = (seed: string) => setParams({ seed }, { replace: true })
+
+  // 출구: 눌러서 나가면 방이 까매졌다가(FADE_MS) 새 랜덤 시드로 바뀌고 다시 밝아진다(FADE_MS).
+  // "움직임 줄이기"가 켜져 있으면 암전 없이 바로 바꾼다
+  const [curtain, setCurtain] = useState<'closing' | 'opening' | null>(null)
+  const exitTimers = useRef<number[]>([])
+  const clearExitTimers = () => {
+    exitTimers.current.forEach((timer) => window.clearTimeout(timer))
+    exitTimers.current = []
+  }
+  useEffect(() => clearExitTimers, [])
+  const leaveThroughExit = () => {
+    if (curtain !== null || performance.now() < busyUntil.current) return
+    const seed = randomSeed()
+    if (reducedMotion) {
+      apply(seed)
+      return
+    }
+    busyUntil.current = performance.now() + FADE_MS * 2
+    setCurtain('closing')
+    exitTimers.current.push(
+      window.setTimeout(() => {
+        apply(seed)
+        setCurtain('opening')
+      }, FADE_MS),
+      window.setTimeout(() => setCurtain(null), FADE_MS * 2),
+    )
+  }
 
   // 랜덤 연출: 새 랜덤 시드를 입력칸에 한 글자씩(0.5초에 걸쳐 8글자) 쳐 넣고, 끝나면 입력칸을 비우고 시드를 바꾼다.
   // 연출 중에는 입력칸과 생성 칸이 잠기고 랜덤 버튼은 활성화된 모양이다. 끝난 뒤 1초 동안 완료 모양이었다가 돌아온다.
@@ -264,7 +296,9 @@ export default function DungeonGenerator() {
             move={activeMove}
             reducedMotion={reducedMotion}
             highlight={highlight}
+            curtain={curtain}
             onEnter={(door) => go(stepThrough(dungeon, exploration, door), { kind: 'step', door })}
+            onExit={leaveThroughExit}
           />
         )}
       </div>
