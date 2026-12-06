@@ -79,15 +79,18 @@ export function revealOf(dungeon: Dungeon, exp: Exploration): Reveal {
 }
 
 /**
- * 막다른 길인지: 지금 방에서 보이는 길이 모두 이미 들어가 본 방으로만 이어질 때다.
- * 숨겨진 비밀 통로는 보이지 않는 길이라 치지 않는다(지도에 보이는 것만으로 따진다).
+ * 맵의 끝(막다른 길)인지: 지금 방에 이어진 연결이 하나뿐일 때다. 입구 방도 해당한다.
+ * 출구 방은 던전의 끝이라 따로 안내할 필요가 없어서 제외한다.
+ * 이웃을 가 봤는지는 따지지 않는다. 다만 아직 들어가 보지 않은 비밀방으로 가는 숨은 통로는
+ * 플레이어에게 보이지 않는 길이라 세지 않는다(지도에 길이 그려지는 기준과 같다).
  */
 export function isDeadEnd(dungeon: Dungeon, exp: Exploration): boolean {
   const current = roomIdAt(dungeon, exp.at)
-  const { connectionShown } = revealOf(dungeon, exp)
-  return dungeon.connections.every((cn, index) => {
-    if (!connectionShown[index]) return true
-    if (cn.a !== current && cn.b !== current) return true
-    return exp.visited.has(cn.a === current ? cn.b : cn.a)
+  if (dungeon.rooms[current].kind === 'end') return false
+  const visibleLinks = dungeon.connections.filter((cn) => {
+    if (cn.a !== current && cn.b !== current) return false
+    const other = dungeon.rooms[cn.a === current ? cn.b : cn.a]
+    return other.kind !== 'secret' || exp.visited.has(other.id)
   })
+  return visibleLinks.length === 1
 }

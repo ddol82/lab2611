@@ -13,6 +13,7 @@ import {
   VIEW_CELLS,
   WALL,
   entryOffset,
+  exitBox,
   ringBoxes,
   roomDoors,
   roomGridSize,
@@ -49,6 +50,10 @@ interface RoomPreviewProps {
   highlight: boolean
   /** 문 칸을 눌렀을 때 (임시 이동 방식) */
   onEnter: (door: RoomDoor) => void
+  /** 출구 방의 출구를 눌렀을 때 */
+  onExit: () => void
+  /** 출구로 나가는 중의 암전: 'closing' 은 까매지는 중, 'opening' 은 새 던전이 밝아지는 중. 이 동안 아무것도 누를 수 없다 */
+  curtain: 'closing' | 'opening' | null
 }
 
 /** 지금 보여 주는 연출. 슬라이드는 두 방을 이어 붙인 판 위를 카메라가, 페이드는 방 하나가 투명해졌다 돌아온다 */
@@ -85,13 +90,25 @@ interface RoomGridProps {
   /** false 면 문을 평소에는 강조하지 않는다 */
   highlight: boolean
   onEnter: (door: RoomDoor) => void
+  onExit: () => void
 }
 
 /** 방 하나의 안쪽: 바닥, 바깥 벽, 문. 칸 하나가 좌표 1이고, 벽은 바닥(0~size) 바깥 WALL 두께에 그린다 */
-function RoomGrid({ dungeon, room, x, y, interactive, calm, highlight, onEnter }: RoomGridProps) {
+function RoomGrid({
+  dungeon,
+  room,
+  x,
+  y,
+  interactive,
+  calm,
+  highlight,
+  onEnter,
+  onExit,
+}: RoomGridProps) {
   const size = roomGridSize(room)
   const doors = roomDoors(dungeon, room.id)
   const { walls, secretWalls, openings } = ringBoxes(size, doors)
+  const exit = exitBox(room)
 
   const floor = []
   for (let row = 0; row < size; row++) {
@@ -136,6 +153,29 @@ function RoomGrid({ dungeon, room, x, y, interactive, calm, highlight, onEnter }
       {secretWalls.map((box, i) => (
         <rect key={`secret-${i}`} className={styles.wallSecret} {...box} />
       ))}
+      {/* 출구 방 가운데의 2×2 출구. 누르면 던전을 나가 새 시드로 바뀐다 */}
+      {exit !== null && (
+        <g data-testid="exit">
+          <rect className={styles.exitTile} {...exit} rx={0.2} />
+          {interactive && (
+            <rect
+              className={styles.exitHit}
+              {...exit}
+              rx={0.2}
+              role="button"
+              tabIndex={0}
+              aria-label="출구"
+              onClick={onExit}
+              onKeyDown={(event: KeyboardEvent) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault()
+                  onExit()
+                }
+              }}
+            />
+          )}
+        </g>
+      )}
       {doors.map((door, i) => {
         const activate = () => onEnter(door)
         return (
@@ -171,6 +211,7 @@ function RoomGrid({ dungeon, room, x, y, interactive, calm, highlight, onEnter }
  * 큰 방은 16×16 칸이고, 마우스 위치에 비례해 창이 움직인다. 문 칸을 누르면 건너편 방으로 간다.
  * 방을 옮기면 연출이 나온다: 통로는 카메라 이동(0.5초), 순간이동은 투명해졌다 나타남(0.5초 + 0.5초).
  * 연출 중에는 문과 마우스 스크롤을 잠근다.
+ * 출구 방에는 가운데에 2×2 출구가 있고, 누르면 화면이 까매졌다가(curtain) 새 시드의 던전이 밝아진다.
  */
 export default function RoomPreview({
   dungeon,
@@ -179,6 +220,8 @@ export default function RoomPreview({
   reducedMotion,
   highlight,
   onEnter,
+  onExit,
+  curtain,
 }: RoomPreviewProps) {
   // 마우스가 창 안 어디에 있는지(칸 단위). 서 있는 칸이 바뀌면 버리고 들어온 쪽 끝에서 다시 시작한다
   const [pointer, setPointer] = useState<{ at: Cell; x: number; y: number } | null>(null)
@@ -315,14 +358,23 @@ export default function RoomPreview({
                 room={room}
                 x={x}
                 y={y}
-                interactive={anim === null}
+                interactive={anim === null && curtain === null}
                 calm={reducedMotion}
                 highlight={highlight}
                 onEnter={onEnter}
+                onExit={onExit}
               />
             ))}
           </div>
         </div>
+        {curtain !== null && (
+          <div
+            data-testid="room-curtain"
+            data-curtain={curtain}
+            className={`${styles.curtain} ${curtain === 'closing' ? styles.curtainClose : styles.curtainOpen}`}
+            style={{ animationDuration: `${FADE_MS}ms` }}
+          />
+        )}
       </div>
     </aside>
   )

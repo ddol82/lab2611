@@ -154,6 +154,16 @@ export function ringBoxes(
   return { walls, secretWalls, openings }
 }
 
+/** 출구의 한 변 길이(칸). 출구 방 바닥 가운데에 이 크기의 정사각형으로 놓인다 */
+export const EXIT_SIZE = 2
+
+/** 출구 방 가운데의 2×2 칸 자리(방 바닥 기준). 출구 방이 아니면 null */
+export function exitBox(room: Room): Box | null {
+  if (room.kind !== 'end') return null
+  const start = (roomGridSize(room) - EXIT_SIZE) / 2
+  return { x: start, y: start, width: EXIT_SIZE, height: EXIT_SIZE }
+}
+
 /**
  * 마우스 위치(화면 안, 칸 단위 0~8)에 따른 스크롤 위치(칸 단위).
  * 첫째·둘째 칸 사이 선에서 0, 일곱째·여덟째 칸 사이 선에서 최대이고 그 사이는 선형이다.

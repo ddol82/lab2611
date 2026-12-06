@@ -550,6 +550,43 @@
   fill: #9b92c2;
 }
 
+/* 출구 방 가운데의 2×2 출구. 문 강조와 구분되도록 따뜻한 색으로 칠한다 */
+.exitTile {
+  fill: rgba(255, 207, 112, 0.28);
+  stroke: #ffcf70;
+  stroke-width: 0.08;
+  pointer-events: none;
+}
+
+.exitHit {
+  fill: transparent;
+  cursor: pointer;
+  outline: none;
+}
+
+.exitHit:hover,
+.exitHit:focus-visible {
+  fill: rgba(255, 207, 112, 0.35);
+}
+
+/* 출구로 나갈 때의 암전: 방 위를 어두운 바깥색 막이 덮는다. 까매질 때와 밝아질 때 모두 순간이동 페이드와 같은 시간이다 */
+.curtain {
+  position: absolute;
+  inset: 0;
+  background: var(--bg);
+  pointer-events: none;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+}
+
+.curtainClose {
+  animation-name: fadeIn;
+}
+
+.curtainOpen {
+  animation-name: fadeOut;
+}
+
 /* 지도에서 들어가 본 방의 칸을 누르는 자리. 기본 포커스 링은 "지금 있는 방" 테두리와 헷갈려서 끄고 옅은 색으로 대신한다 */
 .mapHit {
   fill: transparent;
