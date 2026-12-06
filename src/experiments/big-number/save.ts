@@ -45,14 +45,12 @@ function readHit(value: unknown): Hit | null | undefined {
   return { damage, crits: value.crits }
 }
 
-/** 더미 둘이 같이 가진 값: 입힌 피해, 총 피해, 타수, 마지막 타. 하나라도 틀리면 null */
+/** 더미 둘이 같이 가진 값: 입힌 피해, 마지막 타. 하나라도 틀리면 null. 예전에 저장된 타수와 누적 피해가 남아 있어도 무시한다 */
 function readCommon(value: Json) {
   const taken = readBig(value.taken)
-  const totalDamage = readBig(value.totalDamage)
   const last = readHit(value.last)
-  if (taken === null || totalDamage === null || last === undefined) return null
-  if (!isCount(value.hits)) return null
-  return { taken, totalDamage, hits: value.hits, last }
+  if (taken === null || last === undefined) return null
+  return { taken, last }
 }
 
 function readDummy(value: unknown): Dummy | null {

@@ -9,6 +9,7 @@ import {
 import type { Big } from '@/experiments/big-number/bigNumber'
 import type { StatSpec } from '@/experiments/big-number/config'
 import BigText from '@/experiments/big-number/BigText'
+import { formatCount } from '@/experiments/big-number/format'
 import { isHoldBroken, nextRepeatDelay } from '@/experiments/big-number/holdRepeat'
 import { tierInfo, tierOf } from '@/experiments/big-number/tiers'
 import { levelCap, previewPurchase, segmentOf } from '@/experiments/big-number/upgrade'
@@ -64,7 +65,9 @@ export default function StatRow({ stat, level, balance, amount, appearing, onBuy
   const preview = previewPurchase(stat, level, amount, balance)
   const blocked = preview === null
   const count = preview === null ? 0 : preview.count
-  const label = preview === null ? '-' : `+${count}`
+  // 무한 공격력은 MAX 로 수천~수천조 단계가 한 번에 오를 수 있어, 1000 이상이면 큰 수 단위로 쓴다(`+1.23A`). 다른 스탯은 정수 그대로
+  const countText = stat.id === 'infinite' ? formatCount(count) : String(count)
+  const label = preview === null ? '-' : `+${countText}`
   const dimmed = preview !== null && !preview.affordable
 
   function handlePointerDown(event: PointerEvent<HTMLButtonElement>) {
@@ -156,7 +159,7 @@ export default function StatRow({ stat, level, balance, amount, appearing, onBuy
         className={`${styles.upgrade} ${dimmed ? styles.dim : ''}`}
         disabled={blocked}
         aria-label={
-          preview === null ? `${segment.name} 최대 레벨` : `${segment.name} ${count}단계 강화`
+          preview === null ? `${segment.name} 최대 레벨` : `${segment.name} ${countText}단계 강화`
         }
         data-testid={`upgrade-${stat.id}`}
         onPointerDown={handlePointerDown}

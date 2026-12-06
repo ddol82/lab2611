@@ -69,13 +69,11 @@ export interface Dummy {
   level: number
   /** 이번 레벨에서 이미 입힌 피해 */
   taken: Big
-  totalDamage: Big
-  hits: number
   last: Hit | null
 }
 
 export function newDummy(): Dummy {
-  return { level: 1, taken: ZERO, totalDamage: ZERO, hits: 0, last: null }
+  return { level: 1, taken: ZERO, last: null }
 }
 
 /**
@@ -105,8 +103,6 @@ function strike(dummy: Dummy, hit: Hit): { dummy: Dummy; cleared: number } {
     dummy: {
       level: next.level,
       taken: next.taken,
-      totalDamage: add(dummy.totalDamage, hit.damage),
-      hits: dummy.hits + 1,
       last: hit,
     },
     cleared: next.cleared,
@@ -127,9 +123,4 @@ export function hitDummyWithReward(
 ): { dummy: Dummy; reward: Big } {
   const { dummy: next, cleared } = strike(dummy, hit)
   return { dummy: next, reward: dummyReward(dummy.level, cleared, base, growth) }
-}
-
-/** 한 타 평균 피해. 아직 안 쳤으면 0 */
-export function averageDamage(dummy: { totalDamage: Big; hits: number }): Big {
-  return dummy.hits === 0 ? ZERO : divide(dummy.totalDamage, fromNumber(dummy.hits))
 }

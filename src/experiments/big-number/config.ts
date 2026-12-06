@@ -102,8 +102,11 @@ export function tieredStat(
   return { id, name, effect, tiers: [first, ...rest] }
 }
 
+/** MAX 배율: 재화로 살 수 있는 만큼 전부. 요청 단계 수를 가장 큰 안전한 정수로 두면, 재화·티어 끝·레벨 상한 중 먼저 닿는 곳까지만 산다 */
+export const MAX_AMOUNT = Number.MAX_SAFE_INTEGER
+
 /** 한 번에 올릴 수 있는 단계 수의 선택지. 화면 위쪽에서 하나를 골라 두면 강화 버튼이 그만큼 올린다 */
-export const AMOUNTS = [1, 10, 100, 1000, 10000, 100000] as const
+export const AMOUNTS = [1, 10, 100, 1000, MAX_AMOUNT] as const
 export type Amount = (typeof AMOUNTS)[number]
 /** 처음 선택돼 있는 배율 */
 export const DEFAULT_AMOUNT: Amount = 1

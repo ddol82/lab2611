@@ -199,7 +199,8 @@ export function affordableCount(
   let low = 1 // 살 수 있음
   let high = room - 1 // room 은 못 삼
   while (low < high) {
-    const mid = Math.ceil((low + high) / 2)
+    // low + high 는 2^53 을 넘으면 정밀도를 잃어 mid 가 low 와 같아지고 탐색이 끝나지 않는다(MAX 는 단계 수가 9e15 까지 간다). 차이로 구한다
+    const mid = low + Math.ceil((high - low) / 2)
     if (fits(mid)) low = mid
     else high = mid - 1
   }

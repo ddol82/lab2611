@@ -17,7 +17,7 @@ import styles from './BigNumber.module.css'
 interface Props {
   /** 칸의 제목. 접근성 이름에도 쓴다 (예: `더미1`) */
   title: string
-  /** `data-testid` 접두사. `{testId}-level`, `-health`, `-hit`, `-last`, `-hits`, `-total`, `-average`, `-reset` */
+  /** `data-testid` 접두사. `{testId}-level`, `-health`, `-hit`, `-last`, `-reset` */
   testId: string
   /** 레벨 표시 (더미1은 일반 숫자, 더미2는 큰 수) */
   level: ReactNode
@@ -28,9 +28,6 @@ interface Props {
   /** 이번 레벨에서 이미 입힌 피해 */
   taken: Big
   last: Hit | null
-  hits: number
-  totalDamage: Big
-  average: Big
   /** 공격 간격(초): 치기 영역에 포인터를 올려 둔 동안 이만큼마다 한 타 친다 */
   intervalSeconds: number
   /** 더미를 한 번 친다 */
@@ -48,9 +45,6 @@ export default function DummyPanel({
   health,
   taken,
   last,
-  hits,
-  totalDamage,
-  average,
   intervalSeconds,
   onHit,
   onReset,
@@ -61,13 +55,13 @@ export default function DummyPanel({
   const fraction = Math.min(1, Math.max(0, toNumber(divide(remaining, health))))
   const trail = useHealthTrail(fraction, levelKey)
 
-  // 맞은 번쩍임: 이 화면이 열린 뒤에 타수가 늘 때만 일어난다. 저장된 더미를 불러와 타수가 이미 있어도(처음 그릴 때는 횟수 0) 번쩍이지 않는다.
-  // 타수가 바뀐 것을 렌더 중에 알아채서(이전 타수를 상태로 들고 비교) 횟수를 올린다. 횟수는 번쩍임의 key 가 되어 타마다 연출을 처음부터 다시 시작한다
-  const [prevHits, setPrevHits] = useState(hits)
+  // 맞은 번쩍임: 이 화면이 열린 뒤에 새 타가 들어올 때만 일어난다. 저장된 더미를 불러와 마지막 타가 이미 있어도(처음 그릴 때는 횟수 0) 번쩍이지 않는다.
+  // 마지막 타가 바뀐 것을 렌더 중에 알아채서(이전 타를 상태로 들고 비교) 횟수를 올린다. 횟수는 번쩍임의 key 가 되어 타마다 연출을 처음부터 다시 시작한다
+  const [prevLast, setPrevLast] = useState(last)
   const [flashes, setFlashes] = useState(0)
-  if (hits !== prevHits) {
-    setPrevHits(hits)
-    setFlashes(flashesAfter(flashes, prevHits, hits))
+  if (last !== prevLast) {
+    setPrevLast(last)
+    setFlashes(flashesAfter(flashes, prevLast, last))
   }
 
   return (
@@ -101,7 +95,7 @@ export default function DummyPanel({
           data-testid={`${testId}-gauge`}
           style={{ width: `${gauge * 100}%` }}
         />
-        {flashes > 0 && hits > 0 && (
+        {flashes > 0 && last !== null && (
           // 한 타를 칠 때마다 게이지보다 약간 밝은 색이 영역을 덮었다가 0.5초에 걸쳐 투명해진다. 번쩍임 횟수가 key 라서 타마다 연출이 처음부터 다시 시작한다.
           // 공격이 빨라 연출이 덜 사라진 채 다시 시작하면 밝은 덮개가 거의 그대로 남아서, 게이지가 번쩍이는 느낌이 줄어든다
           <div
@@ -129,22 +123,6 @@ export default function DummyPanel({
                 )}
               </>
             )}
-          </dd>
-        </div>
-        <div>
-          <dt>타수</dt>
-          <dd data-testid={`${testId}-hits`}>{hits}</dd>
-        </div>
-        <div>
-          <dt>누적 피해</dt>
-          <dd data-testid={`${testId}-total`}>
-            <BigText value={totalDamage} />
-          </dd>
-        </div>
-        <div>
-          <dt>평균 피해</dt>
-          <dd data-testid={`${testId}-average`}>
-            <BigText value={average} />
           </dd>
         </div>
       </dl>
