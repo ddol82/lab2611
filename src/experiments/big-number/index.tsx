@@ -124,6 +124,9 @@ export default function BigNumberExperiment() {
                 level={game.levels[i]}
                 balance={game.balance}
                 amount={amount}
+                // 열 때 불러온 게임 그대로면(아직 아무것도 안 바뀜) 지금 보이는 칸은 이미 있던 것이라 나타나는 연출을 하지 않는다.
+                // 무언가 바뀐 뒤에 새로 나오는 칸(대상을 모두 올린 순간, 초기화 뒤 다시 나올 때)은 연출을 한다
+                appearing={game !== initial}
                 onBuy={(count) => buy(i, count)}
               />
             ))}

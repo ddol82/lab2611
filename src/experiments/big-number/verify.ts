@@ -104,11 +104,12 @@ import { MAX_TIER, TIERS, tierInfo, tierOf } from './tiers.ts'
 import {
   GAUGE_DRAIN_PER_SECOND,
   TRAIL_DRAIN_PER_SECOND,
+  flashesAfter,
   stepGauge,
   stepTrail,
   trailAfterChange,
 } from './gauge.ts'
-import { fxAfter, type Fx } from './upgradeFx.ts'
+import { fxAfter, startFx, type Fx } from './upgradeFx.ts'
 import { newGame, type Game } from './game.ts'
 import { AUTOSAVE_DELAY_MS, createAutosave, type Timers } from './autosave.ts'
 import { SAVE_KEY, loadGame, parseGame, saveGame, serializeGame } from './save.ts'
@@ -2761,6 +2762,17 @@ check('upgradeFx: 최대 레벨에 닿는 순간의 깜빡임만 하얗게', () 
   equal(fxAfter(reach, 0, 5, 100).full, false, '하얗던 뒤의 일반 강화는 다시 일반 깜빡임')
 })
 
+check(
+  'upgradeFx: startFx — 게임 중에 나타난 대체 칸만 나타나면서 하얗게 한 번, 나머지는 연출 없이 시작',
+  () => {
+    equal(JSON.stringify(startFx(true, true)), JSON.stringify({ flash: 1, full: true }), '나타남')
+    // 저장된 게임을 열 때부터 있던 대체 칸은 열 때마다 번쩍이면 안 된다
+    equal(JSON.stringify(startFx(true, false)), JSON.stringify(FX0), '열 때부터 있던 칸')
+    equal(JSON.stringify(startFx(false, true)), JSON.stringify(FX0), '대체 칸이 아닌 칸')
+    equal(JSON.stringify(startFx(false, false)), JSON.stringify(FX0), '대체 칸이 아니고 열 때부터')
+  },
+)
+
 check('upgradeFx: 입력을 바꾸지 않음', () => {
   const input: Fx = { flash: 1, full: false }
   fxAfter(input, 1, 2, 2)
@@ -2883,6 +2895,31 @@ check('reward: 현재 설정의 보상은 한 타가 한 레벨을 깰 때 양�
   assert(compare(one.reward, ZERO) > 0 && !isLimit(one.reward), '더미1')
   const two = hitDummy2WithReward(newDummy2(), hitOf(100))
   assert(compare(two.reward, ZERO) > 0 && !isLimit(two.reward), '더미2')
+})
+
+// ---- 맞은 번쩍임: 화면이 열린 뒤에 타수가 늘 때만 일어난다 (저장된 더미를 불러올 때는 없음) ----
+check('flash: 타수가 늘 때마다 번쩍임 횟수가 한 번 오른다', () => {
+  equal(flashesAfter(0, 0, 1), 1, '첫 타')
+  equal(flashesAfter(1, 1, 2), 2, '다음 타')
+  equal(flashesAfter(7, 3, 4), 8, '이미 타수가 있던 더미의 다음 타')
+})
+
+check('flash: 타수가 그대로이거나 줄면(더미 초기화) 오르지 않는다', () => {
+  equal(flashesAfter(0, 5, 5), 0, '그대로: 불러온 직후')
+  equal(flashesAfter(3, 5, 5), 3, '그대로')
+  equal(flashesAfter(3, 5, 0), 3, '더미 초기화')
+})
+
+check('flash: 불러온 더미는 번쩍임 0 에서 시작해 첫 타부터 일어난다', () => {
+  // 타수 12 인 저장된 더미를 열었다: 열린 순간의 번쩍임 횟수는 0 (그리지 않음)
+  let flashes = 0
+  equal(flashesAfter(flashes, 12, 12), 0, '열린 직후 같은 타수가 다시 들어와도')
+  flashes = flashesAfter(flashes, 12, 13)
+  equal(flashes, 1, '첫 타')
+  // 초기화 뒤 다시 치기 시작해도 일어난다 (예전 타수를 넘어야만 일어나지 않는다)
+  flashes = flashesAfter(flashes, 13, 0)
+  flashes = flashesAfter(flashes, 0, 1)
+  equal(flashes, 2, '초기화 뒤 첫 타')
 })
 
 // ---- 저장: 재화, 스탯 레벨, 더미 현황을 이 브라우저에 남긴다 ----
