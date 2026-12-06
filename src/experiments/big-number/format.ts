@@ -1,4 +1,4 @@
-import { toNumber, type Big } from './bigNumber.ts'
+import { fromNumber, toNumber, type Big } from './bigNumber.ts'
 import type { Effect } from './config.ts'
 import { unitName } from './units.ts'
 
@@ -25,6 +25,11 @@ function truncate2(size: number): { text: string; zero: boolean } {
 export function formatBig(x: Big): string {
   const { number, unit } = formatBigParts(x)
   return `${number}${unit}`
+}
+
+/** 강화 버튼의 단계 수 글자: 1000 미만은 정수 그대로, 1000 이상은 큰 수 단위로 쓴다(`1.23A`) */
+export function formatCount(count: number): string {
+  return count >= 1000 ? formatBig(fromNumber(count)) : String(count)
 }
 
 /** 1000분율을 퍼센트 글자로 쓴다. 정수라 소수 첫째 자리까지 항상 정확하다 (`123` → `12.3%`) */

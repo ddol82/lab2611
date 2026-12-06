@@ -42,6 +42,7 @@ import {
 import {
   AMOUNTS,
   DEFAULT_AMOUNT,
+  MAX_AMOUNT,
   STATS,
   tieredStat,
   type StatSpec,
@@ -70,6 +71,7 @@ import {
 } from './dummy.ts'
 import {
   formatBig,
+  formatCount,
   formatBigParts,
   formatInternalParts,
   formatPermille,
@@ -95,6 +97,7 @@ import {
   bonusOf,
   previewPurchase,
   segmentOf,
+  stepsLeft,
   startAfter,
   stepCost,
   visibleStats,
@@ -1732,14 +1735,91 @@ check('upgrade: 임의의 구매 800번 뒤에도 재화는 음수가 아니고 
 })
 
 // ---- Task 9: 강화 배율과 롱터치 시점 ----
+check('config: 강화 배율 선택지는 +1 · +10 · +100 · +1000 · MAX 이고 기본은 +1', () => {
+  equal(JSON.stringify(AMOUNTS), JSON.stringify([1, 10, 100, 1000, MAX_AMOUNT]))
+  equal(
+    MAX_AMOUNT,
+    Number.MAX_SAFE_INTEGER,
+    'MAX 는 가장 큰 안전한 정수(단계 수는 레벨 상한을 못 넘음)',
+  )
+  equal(DEFAULT_AMOUNT, 1)
+  assert(AMOUNTS.includes(DEFAULT_AMOUNT), '기본 배율이 선택지 안에 있음')
+})
+
+check('MAX 배율: 재화로 살 수 있는 만큼 사고, 한 단계 더는 못 산다 (무한 공격력)', () => {
+  const infinite = STATS.find((stat) => stat.id === 'infinite')
+  assert(infinite !== undefined, '무한 공격력 스탯')
+  for (const balance of [
+    fromParts(1, 131),
+    fromParts(5, 140),
+    fromParts(1, 200),
+    fromParts(7.7, 600),
+    fromParts(9, 1000),
+  ]) {
+    const preview = previewPurchase(infinite, 0, MAX_AMOUNT, balance)
+    assert(preview !== null && preview.affordable, '살 수 있음')
+    assert(preview.count >= 1, '1단계 이상')
+    assert(compare(preview.cost, balance) <= 0, '비용이 재화 이하')
+    assert(compare(costOf(infinite, 0, preview.count + 1), balance) > 0, '한 단계 더는 못 삼')
+    const plan = planPurchase(infinite, 0, MAX_AMOUNT, balance)
+    assert(plan.ok, '구매됨')
+    equal(plan.count, preview.count, '미리보기와 실제 구매 단계 수가 같음')
+  }
+})
+
 check(
-  'config: 강화 배율 선택지는 +1 · +10 · +100 · +1000 · +10000 · +100000 이고 기본은 +1',
+  'MAX 배율: 단계 수가 2^53 근처로 커도 탐색이 끝나고 정확하다 (재화를 단위 ZZZZZZZZZZ 로 설정)',
   () => {
-    equal(JSON.stringify(AMOUNTS), JSON.stringify([1, 10, 100, 1000, 10000, 100000]))
-    equal(DEFAULT_AMOUNT, 1)
-    assert(AMOUNTS.includes(DEFAULT_AMOUNT), '기본 배율이 선택지 안에 있음')
+    const infinite = STATS.find((stat) => stat.id === 'infinite')
+    assert(infinite !== undefined, '무한 공격력 스탯')
+    const unitOf = (letters: string) => {
+      const exponent = readUnit(letters)
+      assert(exponent !== null, `단위 ${letters}`)
+      return exponent
+    }
+    for (const letters of ['ZZZZZZZZZZZ', 'ZZZZZZZZZZ', 'ZZZZZZZZZ', 'ZZZZZZ', 'ZZZ']) {
+      for (const mantissa of [1, 5.5, 999.99]) {
+        const balance = fromParts(mantissa, unitOf(letters))
+        const count = affordableCount(infinite, 0, MAX_AMOUNT, balance)
+        assert(count >= 1, `${mantissa}${letters}: 살 수 있음`)
+        assert(
+          !isLimit(costOf(infinite, 0, count)),
+          `${mantissa}${letters}: 비용이 한계에 닿지 않음`,
+        )
+        assert(
+          compare(costOf(infinite, 0, count), balance) <= 0,
+          `${mantissa}${letters}: 비용 ≤ 재화`,
+        )
+        const room = stepsLeft(infinite, 0)
+        assert(
+          count === room ||
+            isLimit(costOf(infinite, 0, count + 1)) ||
+            compare(costOf(infinite, 0, count + 1), balance) > 0,
+          `${mantissa}${letters}: 한 단계 더는 못 삼`,
+        )
+      }
+    }
   },
 )
+
+check('MAX 배율: 일반 스탯은 티어 끝까지만, 재화가 모자라면 못 사는 1단계를 흐리게 보여 줌', () => {
+  const attack = STATS[0]
+  const rich = previewPurchase(attack, 0, MAX_AMOUNT, LIMIT)
+  assert(rich !== null, '미리보기')
+  equal(rich.count, stepsLeft(attack, 0), '티어 끝까지')
+  const poor = previewPurchase(attack, 0, MAX_AMOUNT, ZERO)
+  assert(poor !== null && !poor.affordable && poor.count === 1, '못 살 때는 1단계')
+})
+
+check('formatCount: 1000 미만은 정수 그대로, 1000 이상은 큰 수 단위로 쓴다', () => {
+  equal(formatCount(0), '0')
+  equal(formatCount(7), '7')
+  equal(formatCount(999), '999')
+  equal(formatCount(1000), '1.00A')
+  equal(formatCount(1234), '1.23A')
+  equal(formatCount(1_234_567), '1.23B')
+  equal(formatCount(Number.MAX_SAFE_INTEGER), '9.00E', '가장 큰 단계 수도 쓸 수 있음')
+})
 
 // 간격은 손으로 조정하는 값이라, 검사는 상수에서 기댓값을 계산한다
 check('holdRepeat: 누른 시간별 구매 횟수 (누른 순간 1회 포함)', () => {
