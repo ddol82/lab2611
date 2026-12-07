@@ -53,9 +53,19 @@ export function formatSpeed(speed: number): string {
   return fraction === '' ? String(whole) : `${whole}.${fraction}`
 }
 
+/**
+ * 퍼센트 값(`150` = 150%)의 글자를 숫자 부분과 단위 부분으로 나눈다(`%` 는 붙이지 않는다). 1000 미만은 소수 첫째 자리까지(`150.3`), 그 위는 큰 수 표기(`1.50`, `A`).
+ * 단위만 다른 색으로 쓰려고 나눈다.
+ */
+export function formatPercentParts(percent: Big): { number: string; unit: string } {
+  if (percent.exponent === 0) return { number: toNumber(percent).toFixed(1), unit: '' }
+  return formatBigParts(percent)
+}
+
 /** 퍼센트 값(`150` = 150%)을 글자로 쓴다. 1000 미만은 소수 첫째 자리까지(`150.3%`), 그 위는 큰 수 표기에 `%` 를 붙인다 */
 export function formatPercent(percent: Big): string {
-  return percent.exponent === 0 ? `${toNumber(percent).toFixed(1)}%` : `${formatBig(percent)}%`
+  const { number, unit } = formatPercentParts(percent)
+  return `${number}${unit}%`
 }
 
 /** 효과 글자에 쓰는 크기: 1000 미만은 소수 셋째 자리까지 버리고 끝의 0 을 지우며(`1`, `0.029`), 그 위는 큰 수 표기 */
@@ -94,9 +104,9 @@ export function formatBigParts(x: Big): { number: string; unit: string } {
 }
 
 /**
- * 큰 수의 내부 값을 두 글자로 나눈다: 가수 `4.2` 와 곱하는 수 `1000^2` (값 = 가수 × 1000^지수).
+ * 큰 수의 내부 값을 두 글자로 나눈다: 가수 `4.2` 와 곱하는 수 `10^6` (값 = 가수 × 1000^지수 = 가수 × 10^(3 × 지수)).
  * 가수는 버림·보정 없이 저장된 그대로다. 화면의 폭이 좁아서 한 줄로 잇지 않고 따로 돌려준다.
  */
 export function formatInternalParts(x: Big): { mantissa: string; multiple: string } {
-  return { mantissa: String(x.mantissa), multiple: `1000^${x.exponent}` }
+  return { mantissa: String(x.mantissa), multiple: `10^${3 * x.exponent}` }
 }

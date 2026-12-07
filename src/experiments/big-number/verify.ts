@@ -77,6 +77,7 @@ import {
   formatPermille,
   effectText,
   formatPercent,
+  formatPercentParts,
   formatSpeed,
 } from './format.ts'
 import {
@@ -461,19 +462,21 @@ check('format: 설계 문서의 예시와 1000 미만', () => {
   for (const [value, text] of table) equal(formatBig(value), text, `${text}`)
 })
 
-check('format: formatInternalParts — 내부 값을 가수 글자와 1000 의 거듭제곱 글자로 나눔', () => {
+check('format: formatInternalParts — 내부 값을 가수 글자와 10 의 거듭제곱 글자로 나눔', () => {
   const parts = (x: Big) => JSON.stringify(formatInternalParts(x))
-  equal(parts(fromParts(4.2, 2)), JSON.stringify({ mantissa: '4.2', multiple: '1000^2' }))
-  equal(parts(fromParts(0, 0)), JSON.stringify({ mantissa: '0', multiple: '1000^0' }))
-  equal(parts(fromParts(999, 0)), JSON.stringify({ mantissa: '999', multiple: '1000^0' }))
+  // 값 = 가수 × 1000^지수 = 가수 × 10^(3 × 지수)
+  equal(parts(fromParts(4.2, 2)), JSON.stringify({ mantissa: '4.2', multiple: '10^6' }))
+  equal(parts(fromParts(0, 0)), JSON.stringify({ mantissa: '0', multiple: '10^0' }))
+  equal(parts(fromParts(999, 0)), JSON.stringify({ mantissa: '999', multiple: '10^0' }))
+  equal(parts(fromParts(1, 1)), JSON.stringify({ mantissa: '1', multiple: '10^3' }))
   equal(
     parts(fromParts(4200, 2)),
-    JSON.stringify({ mantissa: '4.2', multiple: '1000^3' }),
+    JSON.stringify({ mantissa: '4.2', multiple: '10^9' }),
     '정규화한 뒤의 값',
   )
   equal(
     formatInternalParts(fromParts(1, MAX_EXPONENT)).multiple,
-    `1000^${MAX_EXPONENT}`,
+    `10^${3 * MAX_EXPONENT}`,
     '가장 큰 지수',
   )
   // 가수는 버림 없이 저장된 그대로 (큰 수 표기와 달리 소수점을 줄이지 않는다)
@@ -2481,6 +2484,21 @@ check('format: formatPercent — 1000 미만은 소수 한 자리, 그 위는 �
   ]
   for (const [value, text] of table) equal(formatPercent(value), text, text)
 })
+
+check(
+  'format: formatPercentParts — 숫자와 단위를 나눠 줌 (단위만 다른 색으로 쓰기 위함, 글자는 formatPercent 와 같음)',
+  () => {
+    const parts = (x: Big) => JSON.stringify(formatPercentParts(x))
+    equal(parts(fromNumber(150.3)), JSON.stringify({ number: '150.3', unit: '' }))
+    equal(parts(fromNumber(0)), JSON.stringify({ number: '0.0', unit: '' }))
+    equal(parts(fromParts(1.5, 1)), JSON.stringify({ number: '1.50', unit: 'A' }))
+    equal(parts(fromParts(2, 7)), JSON.stringify({ number: '2.00', unit: 'G' }))
+    for (const value of [fromNumber(999.9), fromParts(1.5, 1), fromParts(7.77, 40), LIMIT]) {
+      const { number, unit } = formatPercentParts(value)
+      equal(`${number}${unit}%`, formatPercent(value), '이어 붙이면 formatPercent')
+    }
+  },
+)
 
 check('format: effectText — 레벨당 효과의 글자를 값에서 만듦', () => {
   const add = { label: '공격력', kind: 'add' } as const
