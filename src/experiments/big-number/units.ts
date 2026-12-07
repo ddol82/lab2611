@@ -1,7 +1,7 @@
 /** 단위 글자 수의 한계. 이 값 하나로 숫자의 최대 크기가 정해진다 */
-export const UNIT_LETTERS = 11
+export const UNIT_LETTERS = 10
 
-/** 가장 큰 지수 = `ZZZZZZZZZZZ`. 1글자부터 UNIT_LETTERS 글자까지 가능한 단위 개수의 합(26¹ + … + 26¹¹) */
+/** 가장 큰 지수 = `ZZZZZZZZZZ`. 1글자부터 UNIT_LETTERS 글자까지 가능한 단위 개수의 합(26¹ + … + 26¹⁰) */
 export const MAX_EXPONENT = (() => {
   let sum = 0
   for (let i = 1; i <= UNIT_LETTERS; i++) sum += 26 ** i
