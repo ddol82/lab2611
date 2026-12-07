@@ -151,7 +151,8 @@ export default function StatRow({ stat, level, balance, amount, appearing, onBuy
       </span>
       <span className={styles.statLevel} data-testid={`level-${stat.id}`}>
         레벨 {level - segment.start}
-        {segment.maxLevel === undefined ? '' : `/${segment.maxLevel}`}
+        {/* 다른 스탯 대신 나오는 칸(무한 공격력)은 최대 레벨이 16자리라 칸에 안 들어가서 현재 레벨만 쓴다. 최대에 닿으면 (최대)가 붙는다 */}
+        {segment.maxLevel === undefined || revealed ? '' : `/${segment.maxLevel}`}
         {maxed ? ' (최대)' : ''}
       </span>
       <button

@@ -479,6 +479,9 @@ export const STATS: readonly StatSpec[] = [
     baseCost: fromParts(1, 131), // 1.00EA
     ratio: 1.15,
     perLevel: fromParts(1.007),
+    // 한계 재화(`999.99ZZZZZZZZZZ`)로 레벨 0 에서 MAX 를 눌러 살 수 있는 마지막 레벨. 총비용이 한계에 닿는 레벨은 살 수 없으므로,
+    // 한 단계 비용이 한계에 닿는 레벨(비용 공식으로 구한 값)이 아니라 이 값이 최대다. 큰 수의 한계(`UNIT_LETTERS`)를 바꾸면 같이 다시 구한다
+    maxLevel: 7_256_293_401_416_415,
     replaces: 'attack',
     fixedTier: 11,
   },

@@ -249,12 +249,12 @@ function exactRatioPower(p: bigint, q: bigint, n: number): Expected {
 }
 
 // ---- Task 1: 단위 ----
-check('units: 한계는 Z 11개 = 26¹+…+26¹¹', () => {
-  equal(UNIT_LETTERS, 11)
+check('units: 한계는 Z 10개 = 26¹+…+26¹⁰', () => {
+  equal(UNIT_LETTERS, 10)
   let sum = 0
   for (let i = 1; i <= UNIT_LETTERS; i++) sum += 26 ** i
   equal(MAX_EXPONENT, sum)
-  equal(MAX_EXPONENT, 3_817_158_266_467_286)
+  equal(MAX_EXPONENT, 146_813_779_479_510)
 })
 
 check('units: unitName 경계 값', () => {
@@ -268,7 +268,7 @@ check('units: unitName 경계 값', () => {
   equal(unitName(53), 'BA')
   equal(unitName(702), 'ZZ')
   equal(unitName(703), 'AAA')
-  equal(unitName(MAX_EXPONENT), 'Z'.repeat(11))
+  equal(unitName(MAX_EXPONENT), 'Z'.repeat(10))
 })
 
 check('units: 범위 밖 지수는 RangeError', () => {
@@ -279,11 +279,12 @@ check('units: 범위 밖 지수는 RangeError', () => {
 })
 
 check('units: unitIndex 읽기와 잘못된 입력', () => {
-  equal(unitIndex('ZZZZZZZZZZZ'), MAX_EXPONENT)
+  equal(unitIndex('ZZZZZZZZZZ'), MAX_EXPONENT)
+  equal(unitIndex('ZZZZZZZZZZZ'), null, '11글자')
   equal(unitIndex(''), 0)
   equal(unitIndex('A'), 1)
   equal(unitIndex('AA'), 27)
-  equal(unitIndex('AAAAAAAAAAAA'), null, '12글자')
+  equal(unitIndex('AAAAAAAAAAA'), null, '11글자')
   equal(unitIndex('a'), null, '소문자')
   equal(unitIndex('A1'), null, '숫자')
   equal(unitIndex(' A'), null, '공백')
@@ -436,7 +437,7 @@ check('bigNumber: log10Big', () => {
   assert(near(log10Big(fromNumber(1000)), 3), '1000')
   assert(near(log10Big(fromNumber(1)), 0) || log10Big(ONE) === 0, '1')
   assert(near(log10Big(fromParts(1, 2)), 6), '1.00B')
-  assert(near(log10Big(LIMIT), 1.145147479940186e16), '한계')
+  assert(near(log10Big(LIMIT), 3 * MAX_EXPONENT + 3), '한계: 3 × 지수 + 가수의 로그(약 3)')
   throws(() => log10Big(ZERO), RangeError, '0')
   throws(() => log10Big(fromNumber(-5)), RangeError, '음수')
 })
@@ -498,8 +499,8 @@ check('format: 사람이 쓴 값이 내부 오차 때문에 한 칸 낮게 보�
 })
 
 check('format: 한계값은 999.99 로 끝나고 1000.00 으로 올라가지 않음', () => {
-  equal(formatBig(LIMIT), '999.99ZZZZZZZZZZZ')
-  equal(formatBig(negate(LIMIT)), '-999.99ZZZZZZZZZZZ')
+  equal(formatBig(LIMIT), '999.99ZZZZZZZZZZ')
+  equal(formatBig(negate(LIMIT)), '-999.99ZZZZZZZZZZ')
   equal(formatBig(fromParts(999.9999999999999, 0)), '999.99')
 })
 
@@ -529,7 +530,7 @@ check('format: 숫자 부분과 단위 부분을 나눠서 줌 (단위만 다른
     [fromNumber(0), '0', ''],
     [fromNumber(0.5), '0.50', ''],
     [fromNumber(-0.0001), '0.00', ''],
-    [LIMIT, '999.99', 'ZZZZZZZZZZZ'],
+    [LIMIT, '999.99', 'ZZZZZZZZZZ'],
     [fromParts(1, 27), '1.00', 'AA'],
   ]
   for (const [value, number, unit] of table) {
@@ -814,8 +815,8 @@ check('parseAmount: 성공', () => {
   same(parsedValue('5', '').value, 5, 0)
   same(parsedValue('0.5', '').value, 0.5, 0)
   same(parsedValue(' 4.2 ', 'b').value, 4.2, 2)
-  same(parsedValue('1', 'ZZZZZZZZZZZ').value, 1, MAX_EXPONENT)
-  same(parsedValue('999999', 'ZZZZZZZZZZZ').value, MAX_MANTISSA, MAX_EXPONENT) // 한계 보정
+  same(parsedValue('1', 'ZZZZZZZZZZ').value, 1, MAX_EXPONENT)
+  same(parsedValue('999999', 'ZZZZZZZZZZ').value, MAX_MANTISSA, MAX_EXPONENT) // 한계 보정
 })
 
 check('parseAmount: 읽은 단위의 지수를 함께 돌려줌', () => {
@@ -823,7 +824,7 @@ check('parseAmount: 읽은 단위의 지수를 함께 돌려줌', () => {
   equal(parsedValue('4.2', 'b').unitExponent, 2)
   equal(parsedValue('4.2', '').unitExponent, 0)
   equal(parsedValue('1', 'AA').unitExponent, 27)
-  equal(parsedValue('1', 'ZZZZZZZZZZZ').unitExponent, MAX_EXPONENT)
+  equal(parsedValue('1', 'ZZZZZZZZZZ').unitExponent, MAX_EXPONENT)
 })
 
 check('parseAmount: 잘못된 입력은 던지지 않고 오류 문구 없이 실패만 돌려줌', () => {
@@ -840,7 +841,7 @@ check('parseAmount: 잘못된 입력은 던지지 않고 오류 문구 없이 �
     '+3',
     '9'.repeat(400),
   ]
-  const badUnits = ['AAAAAAAAAAAA', 'A1', '가', 'A B', '-', 'ß']
+  const badUnits = ['AAAAAAAAAAA', 'A1', '가', 'A B', '-', 'ß']
   for (const text of badMantissas) {
     const result = parseAmount(text, 'A')
     assert(!result.ok, `숫자 칸 '${text}' 는 실패여야 함`)
@@ -853,9 +854,9 @@ check('parseAmount: 잘못된 입력은 던지지 않고 오류 문구 없이 �
   }
 })
 
-check('입력 글자 수 제한: 숫자 칸 11글자, 단위 칸 11글자', () => {
+check('입력 글자 수 제한: 숫자 칸 11글자, 단위 칸 10글자', () => {
   equal(MANTISSA_MAX_LENGTH, 11, '숫자 칸')
-  equal(UNIT_LETTERS, 11, '단위 칸')
+  equal(UNIT_LETTERS, 10, '단위 칸')
   // 한도 글자 수의 입력은 그대로 읽는다 (칸이 막아 주지만, 읽기도 같은 한도를 받아들인다)
   same(
     parsedValue('9'.repeat(MANTISSA_MAX_LENGTH), 'Z'.repeat(UNIT_LETTERS)).value,
@@ -869,10 +870,11 @@ check('readUnit: 단위 칸 글자를 지수로 읽음 (화면의 미리보기�
   equal(readUnit(' b '), 2)
   equal(readUnit(''), 0)
   equal(readUnit('   '), 0)
-  equal(readUnit('zzzzzzzzzzz'), MAX_EXPONENT)
+  equal(readUnit('zzzzzzzzzz'), MAX_EXPONENT)
+  equal(readUnit('zzzzzzzzzzz'), null)
   equal(readUnit('A1'), null)
   equal(readUnit('ß'), null)
-  equal(readUnit('AAAAAAAAAAAA'), null)
+  equal(readUnit('AAAAAAAAAAA'), null)
 })
 
 // ---- Task 8: 스탯 강화 로직 ----
@@ -992,9 +994,9 @@ check('config: 공격속도 강화 — 관통 강화 바로 아래의 티어 없
   assert(!isLimit(stepCost(stat, maxLevel - 1)), '마지막 단계 비용이 한계 아래')
 })
 
-check('config: 무한 공격력 — 최대 없이 레벨마다 곱하는 티어 없는 스탯', () => {
+check('config: 무한 공격력 — 레벨마다 곱하는 티어 없는 스탯(최대 레벨은 값이 아주 큼)', () => {
   const stat = plain(STATS[6])
-  equal(stat.maxLevel, undefined)
+  equal(stat.maxLevel, 7_256_293_401_416_415)
   assert(stat.ratio > 1, `비용 배율 ${stat.ratio}`)
   assert(stat.perLevel !== undefined && compare(stat.perLevel, ONE) > 0, '레벨당 배율은 1 보다 큼')
   // 평소에는 숨고 공격력 강화를 모두 올리면 그 자리에 나온다. 티어는 없지만 가장 높은 티어의 모양을 쓴다
@@ -1097,6 +1099,19 @@ check('upgrade: startAfter 와 자동 계산한 처음 비용이 공격력 강�
   })
 })
 
+check(
+  'upgrade: 무한 공격력의 최대 레벨은 최대 재화로 레벨 0 에서 MAX 를 눌러 살 수 있는 마지막 레벨',
+  () => {
+    const infinite = STATS.find((stat) => stat.id === 'infinite')
+    assert(infinite !== undefined, '무한 공격력 스탯')
+    equal(levelCap(infinite), 7_256_293_401_416_415)
+    const reachable = affordableCount(infinite, 0, Number.MAX_SAFE_INTEGER, LIMIT)
+    equal(reachable, levelCap(infinite), '한계 재화로 살 수 있는 만큼이 최대 레벨과 같음')
+    assert(isLimit(costOf(infinite, 0, reachable + 1)), '한 단계 더는 총비용이 한계에 닿음')
+    assert(!isLimit(stepCost(infinite, levelCap(infinite))), '최대 레벨의 한 단계 비용은 한계 아래')
+  },
+)
+
 check('upgrade: 최대 레벨은 maxLevel 과 비용 한계 중 작은 값', () => {
   for (const stat of STATS) {
     if (stat.tiers !== undefined) {
@@ -1106,8 +1121,8 @@ check('upgrade: 최대 레벨은 maxLevel 과 비용 한계 중 작은 값', () 
       equal(levelCap(stat), stat.maxLevel, `${stat.name} 은 maxLevel`)
     }
   }
-  equal(levelCap(STATS[6]), Number.MAX_SAFE_INTEGER) // 최대가 없으면 비용 한계(정수 한계)까지
-  equal(levelCap(TEST_STATS[0]), Number.MAX_SAFE_INTEGER)
+  equal(levelCap(STATS[6]), 7_256_293_401_416_415) // 최대가 없으면 비용 한계까지: 한계값(Z 10개)에 닿기 직전의 레벨
+  equal(levelCap(TEST_STATS[0]), 7_256_293_401_422_886) // 비용 한계 레벨이 정수 한계보다 작아서 비용 한계가 먼저
 })
 
 check(
@@ -1535,7 +1550,7 @@ function relativeErrorBetween(a: Big, b: Big): number {
 }
 
 check('upgrade: 최대 레벨', () => {
-  equal(levelCap(TEST_STATS[0]), Number.MAX_SAFE_INTEGER) // 비용 한계 레벨(약 1.9e17)이 더 커서 정수 한계가 먼저
+  equal(levelCap(TEST_STATS[0]), 7_256_293_401_422_886) // 한 단계 비용이 한계에 닿는 레벨
   equal(levelCap(edgeStat), EDGE_N + 1)
   assert(isLimit(stepCost(edgeStat, EDGE_N + 3)), '최대 레벨을 넘으면 한 단계 비용이 한계')
   assert(!isLimit(stepCost(edgeStat, EDGE_N - 2)), '최대 레벨 바로 아래는 한계가 아님')
@@ -1777,7 +1792,7 @@ check(
       assert(exponent !== null, `단위 ${letters}`)
       return exponent
     }
-    for (const letters of ['ZZZZZZZZZZZ', 'ZZZZZZZZZZ', 'ZZZZZZZZZ', 'ZZZZZZ', 'ZZZ']) {
+    for (const letters of ['ZZZZZZZZZZ', 'ZZZZZZZZZ', 'ZZZZZZZZ', 'ZZZZZZ', 'ZZZ']) {
       for (const mantissa of [1, 5.5, 999.99]) {
         const balance = fromParts(mantissa, unitOf(letters))
         const count = affordableCount(infinite, 0, MAX_AMOUNT, balance)
